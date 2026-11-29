@@ -241,6 +241,7 @@ export class CockpitMfd {
     const ap = document.body.dataset.autopilot === 'true';
     const items: Array<[string, string, boolean]> = [
       ['CANOPY', document.body.dataset.canopyOpen === 'true' ? 'OPEN' : 'CLOSED', document.body.dataset.canopyOpen === 'true'],
+      ['CANOPY DRAG', document.body.dataset.canopyOpen === 'true' ? '+0.045 CD' : 'NOMINAL', document.body.dataset.canopyOpen === 'true'],
       ['LANDING GEAR', document.body.dataset.gearDown === 'true' ? 'DOWN' : 'UP', document.body.dataset.gearDown === 'true'],
       ['AUTOPILOT', ap ? 'ENGAGED' : 'STANDBY', ap],
       ['AP TARGET ALT', `${readSetting('ap-alt', '3000')} m`, ap],
@@ -249,7 +250,7 @@ export class CockpitMfd {
       ['FLIGHT COMPUTER', this.snapshot ? 'ONLINE' : 'STANDBY', Boolean(this.snapshot)],
     ];
     items.forEach(([label, value, active], index) => {
-      const y = 78 + index * 31;
+      const y = 74 + index * 27;
       ctx.fillStyle = '#729783';
       ctx.font = '14px ui-monospace, monospace';
       ctx.textAlign = 'left';
