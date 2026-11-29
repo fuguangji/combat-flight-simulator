@@ -7,6 +7,7 @@ type Control = {
   toggle?: boolean;
   lever?: THREE.Object3D;
   state?: boolean;
+  kind?: 'throttle';
 };
 
 const click = (selector: string): void => {
@@ -17,6 +18,8 @@ const click = (selector: string): void => {
 export class CockpitSceneControls {
   private readonly groups: THREE.Group[] = [];
   private readonly style = document.createElement('style');
+  private throttleHandle: THREE.Group | null = null;
+  private activeThrottle: { pointerId: number; startY: number; startValue: number } | null = null;
 
   constructor(private readonly host: HTMLElement, private readonly aircraftView: AircraftView) {
     this.groups.push(this.createSwitchBank([
@@ -37,8 +40,15 @@ export class CockpitSceneControls {
     ]);
     mfdPages.userData.cockpitAnchor = 'left';
     this.groups.push(mfdPages);
+    const throttle = this.createThrottleLever();
+    throttle.userData.cockpitAnchor = 'right';
+    this.groups.push(throttle);
+    window.addEventListener('cfs:throttle-state', this.onThrottleState);
     this.aircraftView.setCockpitControls(this.groups);
     this.host.addEventListener('pointerdown', this.onPointerDown, true);
+    this.host.addEventListener('pointermove', this.onPointerMove);
+    this.host.addEventListener('pointerup', this.onPointerEnd);
+    this.host.addEventListener('pointercancel', this.onPointerEnd);
     window.addEventListener('cfs:touch-mode', this.onTouchMode);
     this.onTouchMode();
     this.style.dataset.cfs3dControls = 'true';
@@ -76,6 +86,58 @@ export class CockpitSceneControls {
 
     document.head.append(this.style);
   }
+
+  private createThrottleLever(): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'cockpit-throttle-lever';
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.34, 0.13),
+      new THREE.MeshStandardMaterial({ color: 0x1b2922, metalness: 0.62, roughness: 0.4 }),
+    );
+    group.add(plate);
+    const rail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.25, 8),
+      new THREE.MeshStandardMaterial({ color: 0x87958c, metalness: 0.86, roughness: 0.25 }),
+    );
+    rail.position.set(0, 0, 0.078);
+    group.add(rail);
+    const handle = new THREE.Group();
+    handle.name = 'throttle-grip';
+    const grip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.055, 0.07),
+      new THREE.MeshStandardMaterial({ color: 0x303b34, metalness: 0.38, roughness: 0.62 }),
+    );
+    grip.userData.control = { label: 'THROTTLE', action: () => undefined, kind: 'throttle' } satisfies Control;
+    handle.add(grip);
+    group.add(handle);
+    this.throttleHandle = handle;
+    this.setThrottleVisual(Number(document.body.dataset.throttle ?? 0.5));
+    return group;
+  }
+
+  private setThrottleVisual(value: number): void {
+    if (!this.throttleHandle) return;
+    const safe = THREE.MathUtils.clamp(Number.isFinite(value) ? value : 0.5, 0, 1);
+    this.throttleHandle.position.y = -0.12 + safe * 0.24;
+  }
+
+  private onThrottleState = (event: Event): void => {
+    const value = (event as CustomEvent<{ value?: number }>).detail?.value;
+    if (typeof value === 'number') this.setThrottleVisual(value);
+  };
+
+  private onPointerMove = (event: PointerEvent): void => {
+    const drag = this.activeThrottle;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.preventDefault();
+    const value = THREE.MathUtils.clamp(drag.startValue + (drag.startY - event.clientY) / 150, 0, 1);
+    this.setThrottleVisual(value);
+    window.dispatchEvent(new CustomEvent('cfs:throttle-set', { detail: { value } }));
+  };
+
+  private onPointerEnd = (event: PointerEvent): void => {
+    if (this.activeThrottle?.pointerId === event.pointerId) this.activeThrottle = null;
+  };
 
   private createSwitchBank(controls: Control[]): THREE.Group {
     const group = new THREE.Group();
@@ -175,6 +237,12 @@ export class CockpitSceneControls {
     if (!control) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (control.kind === 'throttle') {
+      const current = Number(document.body.dataset.throttle ?? 0.5);
+      this.activeThrottle = { pointerId: event.pointerId, startY: event.clientY, startValue: THREE.MathUtils.clamp(current, 0, 1) };
+      this.host.setPointerCapture(event.pointerId);
+      return;
+    }
     control.action();
     if (control.toggle && control.lever) {
       control.state = !control.state;
@@ -184,6 +252,10 @@ export class CockpitSceneControls {
 
   dispose(): void {
     this.host.removeEventListener('pointerdown', this.onPointerDown, true);
+    this.host.removeEventListener('pointermove', this.onPointerMove);
+    this.host.removeEventListener('pointerup', this.onPointerEnd);
+    this.host.removeEventListener('pointercancel', this.onPointerEnd);
+    window.removeEventListener('cfs:throttle-state', this.onThrottleState);
     window.removeEventListener('cfs:touch-mode', this.onTouchMode);
     this.style.remove();
     this.groups.forEach((group) => {
