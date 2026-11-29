@@ -97,6 +97,20 @@ export class AircraftView {
     this.attachCockpitControls();
   }
 
+  /** Handle taps on the left/right MFD glass and their integrated soft keys. */
+  handleMfdPointer(clientX: number, clientY: number): boolean {
+    if (!this.model) return false;
+    const rect = this.host.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    this.cockpitPointer.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.camera.updateMatrixWorld(true);
+    this.cockpitRaycaster.setFromCamera(this.cockpitPointer, this.camera);
+    return this.mfd.handlePointer(this.cockpitRaycaster);
+  }
+
   /** Return the control attached to the cockpit mesh under a screen pointer. */
   pickCockpitControl(clientX: number, clientY: number): unknown | null {
     if (!this.model || !this.cockpitControlGroups.length) return null;
