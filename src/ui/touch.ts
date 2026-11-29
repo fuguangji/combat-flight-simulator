@@ -68,7 +68,7 @@ export class TouchControls {
         <button type="button" class="t-btn t-down" data-dir="down" aria-label="機頭拉起">▼<small>拉</small></button>
       </div>
       <div class="t-throttle" aria-label="油門"><div class="t-ab"></div><div class="t-fill"></div><div class="t-handle"></div></div>
-      <div class="t-top"><span class="t-hint">SYSTEM SWITCHES ON 3D PANEL</span></div>`;
+`;
     parent.appendChild(this.root);
     this.fill = this.root.querySelector('.t-fill') as HTMLDivElement;
     this.handle = this.root.querySelector('.t-handle') as HTMLDivElement;
