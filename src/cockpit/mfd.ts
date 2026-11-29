@@ -1,15 +1,15 @@
 import * as THREE from 'three';
+import { quatRotate } from '../core/math';
 import type { AircraftSnapshot } from '../physics/stateLayout';
+import type { CameraState } from '../rendering/Renderer';
+import { WebGL2Renderer } from '../rendering/webgl2';
 
-/**
- * Physical multifunction displays mounted to the aircraft's instrument-panel mesh.
- * This intentionally renders flight/navigation/system information only. It does not
- * reproduce contact tracks, target selection, or weapon cueing on the cockpit displays.
- */
-export type MfdPage = 'FLIGHT' | 'SYSTEM' | 'SENSOR';
+type LeftMode = 'MAP' | 'POD';
+type RightMode = 'RADAR' | 'FLIGHT';
 
 type FlightEventDetail = { snapshot?: AircraftSnapshot; heading?: number };
 
+/** Cockpit-mounted displays. The pod feed is a second, low-resolution view of the same world renderer. */
 export class CockpitMfd {
   readonly group = new THREE.Group();
   private readonly leftCanvas = document.createElement('canvas');
@@ -18,80 +18,129 @@ export class CockpitMfd {
   private readonly rightContext: CanvasRenderingContext2D;
   private readonly leftTexture: THREE.CanvasTexture;
   private readonly rightTexture: THREE.CanvasTexture;
-  private page: MfdPage = 'FLIGHT';
+  private leftScreen!: THREE.Mesh;
+  private rightScreen!: THREE.Mesh;
+  private leftMode: LeftMode = 'MAP';
+  private rightMode: RightMode = 'RADAR';
   private snapshot: AircraftSnapshot | null = null;
   private heading = 0;
   private landing: { phase?: string; distanceToThreshold?: number; targetAltitude?: number; speed?: number; verticalSpeed?: number; lateralError?: number; glideError?: number } | null = null;
   private lastDraw = -Infinity;
   private sensorSweep = 0;
   private disposed = false;
+  private podCanvas = document.createElement('canvas');
+  private podRenderer: WebGL2Renderer | null = null;
+  private podRendererPromise: Promise<void> | null = null;
+
   private readonly frame = (): void => {
     if (this.disposed) return;
     const now = performance.now();
-    if (now - this.lastDraw >= 100) {
-      this.lastDraw = now;
-      this.drawLeft();
-      this.drawRight(now);
-      this.leftTexture.needsUpdate = true;
-      this.rightTexture.needsUpdate = true;
-    }
+    if (now - this.lastDraw < 100) return;
+    this.lastDraw = now;
+    this.drawLeft();
+    this.drawRight(now);
+    this.leftTexture.needsUpdate = true;
+    this.rightTexture.needsUpdate = true;
   };
 
   constructor() {
     this.group.name = 'cockpit-multifunction-displays';
     this.group.userData.cockpitAnchor = 'dashboard';
-
-    this.leftCanvas.width = 512;
-    this.leftCanvas.height = 320;
-    this.rightCanvas.width = 512;
-    this.rightCanvas.height = 320;
+    this.leftCanvas.width = this.rightCanvas.width = 512;
+    this.leftCanvas.height = this.rightCanvas.height = 320;
+    this.podCanvas.width = 256;
+    this.podCanvas.height = 160;
     const left = this.leftCanvas.getContext('2d');
     const right = this.rightCanvas.getContext('2d');
     if (!left || !right) throw new Error('無法建立 3D 座艙多功能顯示器');
     this.leftContext = left;
     this.rightContext = right;
-
     this.leftTexture = new THREE.CanvasTexture(this.leftCanvas);
     this.rightTexture = new THREE.CanvasTexture(this.rightCanvas);
-    this.leftTexture.colorSpace = THREE.SRGBColorSpace;
-    this.rightTexture.colorSpace = THREE.SRGBColorSpace;
-    this.leftTexture.anisotropy = 2;
-    this.rightTexture.anisotropy = 2;
-
-    this.addScreen('MFD-NAV', this.leftTexture, -0.39);
-    this.addScreen('MFD-FLIGHT', this.rightTexture, 0.39);
-
+    this.leftTexture.colorSpace = this.rightTexture.colorSpace = THREE.SRGBColorSpace;
+    this.leftTexture.anisotropy = this.rightTexture.anisotropy = 2;
+    this.leftScreen = this.addScreen('MFD-NAV', this.leftTexture, -0.39);
+    this.rightScreen = this.addScreen('MFD-RADAR', this.rightTexture, 0.39);
     this.drawLeft();
     this.drawRight(performance.now());
     window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
     window.addEventListener('cfs:landing-guidance', this.onLandingGuidance);
-    window.addEventListener('cfs:mfd-page', this.onPageEvent);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('cfs:flight-start', this.onFlightStart);
   }
 
-  setPage(page: MfdPage): void {
-    this.page = page;
-    this.drawRight(performance.now());
-    this.rightTexture.needsUpdate = true;
-  }
-
-  private addScreen(name: string, texture: THREE.CanvasTexture, lateral: number): void {
+  private addScreen(name: string, texture: THREE.CanvasTexture, lateral: number): THREE.Mesh {
     const housing = new THREE.Group();
     housing.name = name;
-    // Align with the existing cockpit-display-left/right components in aircraft body coordinates.
     housing.position.set(0.775, 0.56, lateral);
-
     const glass = new THREE.Mesh(
       new THREE.PlaneGeometry(0.40, 0.28),
       new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, toneMapped: false }),
     );
     glass.userData.cockpitMfd = true;
-    // Body +X points forward. The screen normal points -X toward the pilot.
     glass.rotation.set(0, -Math.PI / 2, 0);
     glass.position.x = -0.029;
     housing.add(glass);
     this.group.add(housing);
+    return glass;
+  }
+
+  /** Called by AircraftView after raycasting against the two actual 3D MFD glass planes. */
+  handlePointer(raycaster: THREE.Raycaster): boolean {
+    const hit = raycaster.intersectObjects([this.leftScreen, this.rightScreen], false)[0];
+    if (!hit?.uv) return false;
+    const x = hit.uv.x * 512;
+    const y = (1 - hit.uv.y) * 320;
+    if (hit.object === this.leftScreen) {
+      if (y < 264) return false;
+      this.leftMode = x < 256 ? 'MAP' : 'POD';
+      if (this.leftMode === 'POD') void this.ensurePodRenderer();
+      this.frame();
+      return true;
+    }
+    if (y >= 250 && y < 278) {
+      this.rightMode = x < 256 ? 'RADAR' : 'FLIGHT';
+      this.frame();
+      return true;
+    }
+    if (y >= 282) {
+      // These are the existing integrated controls. The MFD only relocates their visible affordances.
+      if (x < 170) document.querySelector<HTMLButtonElement>('#focus-state')?.click();
+      else if (x < 342) document.querySelector<HTMLButtonElement>('[data-fire]')?.click();
+      else document.querySelector<HTMLButtonElement>('[data-autopilot]')?.click();
+      return true;
+    }
+    return false;
+  }
+
+  private ensurePodRenderer(): Promise<void> {
+    if (this.podRenderer) return Promise.resolve();
+    if (this.podRendererPromise) return this.podRendererPromise;
+    this.podRendererPromise = WebGL2Renderer.create(this.podCanvas).then((renderer) => {
+      if (this.disposed) { renderer.dispose(); return; }
+      this.podRenderer = renderer;
+      renderer.resize(256, 160);
+      this.frame();
+    }).catch(() => {
+      // The primary flight view remains available if a second low-resolution WebGL context is unavailable.
+    });
+    return this.podRendererPromise;
+  }
+
+  private makePodCamera(): CameraState | null {
+    const s = this.snapshot;
+    if (!s) return null;
+    const q = s.orientation;
+    const offset = quatRotate(q, [1.15, -0.28, 0.48]);
+    const position = [s.position[0] + offset[0], s.position[1] + offset[1], s.position[2] + offset[2]] as [number, number, number];
+    const forward = quatRotate(q, [1, -0.10, 0]);
+    const up = quatRotate(q, [0, 1, 0]);
+    const right = quatRotate(q, [0, 0, 1]);
+    const normalize = (v: [number, number, number]): [number, number, number] => {
+      const n = Math.hypot(...v) || 1;
+      return [v[0] / n, v[1] / n, v[2] / n];
+    };
+    return { position, forward: normalize(forward), up: normalize(up), right: normalize(right), fovY: 48 * Math.PI / 180 };
   }
 
   private onFlightSnapshot = (event: Event): void => {
@@ -106,22 +155,22 @@ export class CockpitMfd {
     this.frame();
   };
 
-  private onPageEvent = (event: Event): void => {
-    const page = (event as CustomEvent<{ page?: MfdPage }>).detail?.page;
-    if (page === 'FLIGHT' || page === 'SYSTEM' || page === 'SENSOR') this.setPage(page);
-  };
-
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.code === 'F1' || event.code === 'Digit1' || event.code === 'KeyV') this.setPage('FLIGHT');
-    else if (event.code === 'F2' || event.code === 'Digit2' || event.code === 'KeyM') this.setPage('SYSTEM');
-    else if (event.code === 'F3' || event.code === 'Digit3' || event.code === 'KeyB') this.setPage('SENSOR');
+    if (event.code === 'Digit1' || event.code === 'KeyV') this.leftMode = 'MAP';
+    else if (event.code === 'Digit2' || event.code === 'KeyM') { this.leftMode = 'POD'; void this.ensurePodRenderer(); }
+    else if (event.code === 'Digit3' || event.code === 'KeyB') this.rightMode = 'RADAR';
+    else if (event.code === 'Digit4') this.rightMode = 'FLIGHT';
+    else return;
+    this.frame();
   };
 
   private onFlightStart = (): void => {
     this.snapshot = null;
     this.landing = null;
-    this.setPage('FLIGHT');
+    this.leftMode = 'MAP';
+    this.rightMode = 'RADAR';
+    this.frame();
   };
 
   private drawFrame(ctx: CanvasRenderingContext2D, title: string, subtitle: string): void {
@@ -152,37 +201,85 @@ export class CockpitMfd {
     ctx.stroke();
   }
 
+  private drawButton(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, label: string, active = false): void {
+    ctx.fillStyle = active ? 'rgba(125,255,154,.25)' : 'rgba(125,255,154,.07)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = active ? '#a8ffc9' : 'rgba(136,255,181,.4)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    ctx.fillStyle = active ? '#e4ffeb' : '#8fb69d';
+    ctx.font = 'bold 14px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h / 2);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  private drawLeftFooter(ctx: CanvasRenderingContext2D): void {
+    ctx.fillStyle = '#020907';
+    ctx.fillRect(16, 264, 480, 44);
+    this.drawButton(ctx, 20, 268, 232, 36, 'MAP', this.leftMode === 'MAP');
+    this.drawButton(ctx, 260, 268, 232, 36, 'POD CAMERA', this.leftMode === 'POD');
+  }
+
+  private drawRightFooter(ctx: CanvasRenderingContext2D): void {
+    ctx.fillStyle = '#020907';
+    ctx.fillRect(16, 248, 480, 64);
+    this.drawButton(ctx, 20, 250, 232, 26, 'RADAR', this.rightMode === 'RADAR');
+    this.drawButton(ctx, 260, 250, 232, 26, 'FLIGHT DATA', this.rightMode === 'FLIGHT');
+    this.drawButton(ctx, 20, 282, 150, 26, 'LOCK');
+    this.drawButton(ctx, 180, 282, 150, 26, 'STORE');
+    this.drawButton(ctx, 340, 282, 152, 26, 'AUTO');
+  }
+
   private drawLeft(): void {
     const ctx = this.leftContext;
-    this.drawFrame(ctx, 'NAVIGATION', 'MAP / NORTH-UP');
-    const source = document.querySelector<HTMLCanvasElement>('#navigation-display canvas');
-    if (source) {
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(source, 22, 62, 468, 204);
+    this.drawFrame(ctx, this.leftMode === 'MAP' ? 'NAVIGATION' : 'POD CAMERA', this.leftMode === 'MAP' ? 'MAP / NORTH-UP' : 'LIVE WORLD VIEW');
+    if (this.leftMode === 'MAP') {
+      const source = document.querySelector<HTMLCanvasElement>('#navigation-display canvas');
+      if (source) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(source, 22, 62, 468, 180);
+      } else {
+        ctx.fillStyle = '#789f89';
+        ctx.font = '18px ui-monospace, monospace';
+        ctx.fillText('NAV DATA INITIALIZING', 28, 105);
+      }
+      const s = this.snapshot;
+      ctx.fillStyle = '#a8ffc9';
+      ctx.font = '16px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      if (s) {
+        const hdg = ((Math.round(this.heading * 180 / Math.PI) % 360) + 360) % 360;
+        ctx.fillText(`OWN ${Math.round(s.position[0])} / ${Math.round(s.position[2])}`, 24, 252);
+        ctx.textAlign = 'right';
+        ctx.fillText(`HDG ${String(hdg).padStart(3, '0')}°`, 488, 252);
+      } else ctx.fillText('WAITING FOR FLIGHT DATA', 24, 252);
+    } else if (this.snapshot && this.podRenderer) {
+      const camera = this.makePodCamera();
+      if (camera) {
+        this.podRenderer.render(camera);
+        ctx.drawImage(this.podCanvas, 22, 62, 468, 180);
+      }
+      ctx.fillStyle = '#a8ffc9';
+      ctx.font = '13px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('EXTERNAL CAMERA · WORLD RENDER', 24, 252);
     } else {
       ctx.fillStyle = '#789f89';
-      ctx.font = '18px ui-monospace, monospace';
-      ctx.fillText('NAV DATA INITIALIZING', 28, 105);
+      ctx.font = '17px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.snapshot ? 'INITIALIZING POD VIDEO…' : 'WAITING FOR FLIGHT DATA', 256, 150);
+      if (this.leftMode === 'POD') void this.ensurePodRenderer();
     }
-    ctx.fillStyle = '#a8ffc9';
-    ctx.font = '16px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    const s = this.snapshot;
-    if (s) {
-      const hdg = ((Math.round(this.heading * 180 / Math.PI) % 360) + 360) % 360;
-      ctx.fillText(`OWN ${Math.round(s.position[0])} / ${Math.round(s.position[2])}`, 24, 292);
-      ctx.textAlign = 'right';
-      ctx.fillText(`HDG ${String(hdg).padStart(3, '0')}°`, 488, 292);
-    } else {
-      ctx.fillText('WAITING FOR FLIGHT DATA', 24, 292);
-    }
+    this.drawLeftFooter(ctx);
   }
 
   private drawRight(now: number): void {
     const ctx = this.rightContext;
-    if (this.page === 'FLIGHT') this.drawFlightPage(ctx);
-    else if (this.page === 'SYSTEM') this.drawSystemPage(ctx);
-    else this.drawSensorPage(ctx, now);
+    if (this.rightMode === 'FLIGHT') this.drawFlightPage(ctx);
+    else this.drawRadarPage(ctx, now);
+    this.drawRightFooter(ctx);
   }
 
   private drawFlightPage(ctx: CanvasRenderingContext2D): void {
@@ -207,87 +304,38 @@ export class CockpitMfd {
     ];
     values.forEach(([label, value], index) => {
       const col = index % 2, row = Math.floor(index / 2);
-      const x = 26 + col * 236, y = 92 + row * 48;
+      const x = 26 + col * 236, y = 82 + row * 40;
       ctx.fillStyle = '#729783';
-      ctx.font = '14px ui-monospace, monospace';
+      ctx.font = '13px ui-monospace, monospace';
       ctx.textAlign = 'left';
       ctx.fillText(label, x, y);
       ctx.fillStyle = '#e0ffeb';
-      ctx.font = 'bold 24px ui-monospace, monospace';
-      ctx.fillText(value, x, y + 25);
+      ctx.font = 'bold 21px ui-monospace, monospace';
+      ctx.fillText(value, x, y + 22);
     });
     ctx.fillStyle = s.stallWarning ? '#ffc56b' : '#a8ffc9';
-    ctx.font = 'bold 15px ui-monospace, monospace';
+    ctx.font = 'bold 14px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(s.stallWarning ? 'STALL WARNING' : s.afterburner ? 'ENGINE BOOST' : 'FLIGHT NORMAL', 26, 292);
+    ctx.fillText(s.stallWarning ? 'STALL WARNING' : s.afterburner ? 'ENGINE BOOST' : 'FLIGHT NORMAL', 26, 246);
     if (this.landing) {
       ctx.textAlign = 'right';
       ctx.fillStyle = '#ffc56b';
-      ctx.fillText(`APPROACH ${this.landing.phase ?? ''} · ${((this.landing.distanceToThreshold ?? 0) / 1000).toFixed(1)} KM`, 488, 292);
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#d5eddd';
-      ctx.font = '13px ui-monospace, monospace';
-      ctx.fillText(
-        `LOC ${Math.round(this.landing.lateralError ?? 0)} m  ·  G/S ${Math.round(this.landing.glideError ?? 0)} m  ·  TARGET ALT ${Math.round(this.landing.targetAltitude ?? 0)} m`,
-        26, 312,
-      );
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.fillText(`APPROACH ${this.landing.phase ?? ''} · ${((this.landing.distanceToThreshold ?? 0) / 1000).toFixed(1)} KM`, 488, 246);
     }
   }
 
-  private drawSystemPage(ctx: CanvasRenderingContext2D): void {
-    this.drawFrame(ctx, 'AIRCRAFT SYSTEMS', 'STATUS / MONITOR');
-    const readSetting = (id: string, fallback: string): string =>
-      document.querySelector<HTMLInputElement>(`#${id}`)?.value ?? fallback;
-    const ap = document.body.dataset.autopilot === 'true';
-    const items: Array<[string, string, boolean]> = [
-      ['CANOPY', document.body.dataset.canopyOpen === 'true' ? 'OPEN' : 'CLOSED', document.body.dataset.canopyOpen === 'true'],
-      ['CANOPY DRAG', document.body.dataset.canopyOpen === 'true' ? '+0.045 CD' : 'NOMINAL', document.body.dataset.canopyOpen === 'true'],
-      ['LANDING GEAR', document.body.dataset.gearDown === 'true' ? 'DOWN' : 'UP', document.body.dataset.gearDown === 'true'],
-      ['AUTOPILOT', ap ? 'ENGAGED' : 'STANDBY', ap],
-      ['AP TARGET ALT', `${readSetting('ap-alt', '3000')} m`, ap],
-      ['AP TARGET HDG', `${readSetting('ap-hdg', '000')}°`, ap],
-      ['AP THROTTLE', `${readSetting('ap-thr', '55')} %`, ap],
-      ['FLIGHT COMPUTER', this.snapshot ? 'ONLINE' : 'STANDBY', Boolean(this.snapshot)],
-    ];
-    items.forEach(([label, value, active], index) => {
-      const y = 74 + index * 27;
-      ctx.fillStyle = '#729783';
-      ctx.font = '14px ui-monospace, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(label, 28, y);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = active ? '#a8ffc9' : '#c0a879';
-      ctx.font = 'bold 17px ui-monospace, monospace';
-      ctx.fillText(value, 480, y);
-      ctx.strokeStyle = 'rgba(136,255,181,.16)';
-      ctx.beginPath();
-      ctx.moveTo(24, y + 8);
-      ctx.lineTo(488, y + 8);
-      ctx.stroke();
-    });
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#789f89';
-    ctx.font = '12px ui-monospace, monospace';
-    ctx.fillText('DISPLAY DATA IS SIMULATION TELEMETRY', 28, 300);
-  }
-
-  private drawSensorPage(ctx: CanvasRenderingContext2D, now: number): void {
-    this.drawFrame(ctx, 'RADAR STATUS', 'TRAINING / NO TRACKS');
-    const w = ctx.canvas.width;
-    const cx = w / 2, cy = 174, radius = 102;
+  private drawRadarPage(ctx: CanvasRenderingContext2D, now: number): void {
+    this.drawFrame(ctx, 'RADAR', 'SITUATIONAL DISPLAY');
+    const cx = 256, cy = 150, radius = 82;
     ctx.strokeStyle = 'rgba(136,255,181,.32)';
     ctx.lineWidth = 2;
     for (const scale of [1, 0.66, 0.33]) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * scale, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, radius * scale, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.beginPath();
-    ctx.moveTo(cx - radius, cy);
-    ctx.lineTo(cx + radius, cy);
-    ctx.moveTo(cx, cy - radius);
-    ctx.lineTo(cx, cy + radius);
-    ctx.stroke();
+    ctx.moveTo(cx - radius, cy); ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy - radius); ctx.lineTo(cx, cy + radius); ctx.stroke();
     this.sensorSweep = (now / 2600) % (Math.PI * 2);
     ctx.save();
     ctx.translate(cx, cy);
@@ -296,33 +344,21 @@ export class CockpitMfd {
     sweep.addColorStop(0, 'rgba(125,255,154,.5)');
     sweep.addColorStop(1, 'rgba(125,255,154,0)');
     ctx.fillStyle = sweep;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, radius, -0.22, 0.22);
-    ctx.closePath();
-    ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, radius, -0.22, 0.22); ctx.closePath(); ctx.fill();
     ctx.restore();
     ctx.fillStyle = '#a8ffc9';
-    ctx.font = 'bold 16px ui-monospace, monospace';
+    ctx.font = 'bold 14px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('SIMULATED SWEEP ACTIVE', cx, 288);
-    ctx.fillStyle = '#8aa995';
-    ctx.font = '12px ui-monospace, monospace';
-    ctx.fillText('NO TRACK DATA / NO TARGET CUES', cx, 268);
-    const range = document.querySelector<HTMLInputElement>('#lock-range')?.value ?? '20';
-    const sensitivity = document.querySelector<HTMLInputElement>('#lock-sens')?.value ?? '50';
-    ctx.fillStyle = '#a8ffc9';
-    ctx.font = '14px ui-monospace, monospace';
-    ctx.fillText(`RANGE ${range} KM  ·  SENS ${sensitivity}%`, cx, 310);
+    ctx.fillText('SWEEP ACTIVE', cx, 244);
   }
 
   dispose(): void {
     this.disposed = true;
     window.removeEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
     window.removeEventListener('cfs:landing-guidance', this.onLandingGuidance);
-    window.removeEventListener('cfs:mfd-page', this.onPageEvent);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('cfs:flight-start', this.onFlightStart);
+    this.podRenderer?.dispose();
     this.leftTexture.dispose();
     this.rightTexture.dispose();
     this.group.traverse((object) => {
