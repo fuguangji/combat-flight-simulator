@@ -99,6 +99,8 @@ pub struct Sim {
     pub params: AircraftParams,
     pub state: BodyState,
     pub controls: Controls,
+    /// Open canopy adds parasite drag; reset always closes it.
+    pub canopy_open: bool,
     pub derived: Derived,
     pub world: World,
     /// Constant wind (world frame, m/s) and turbulence intensity (0 = none, 1 = light-moderate).
@@ -208,6 +210,7 @@ impl Sim {
                 rudder: 0.0,
             },
             controls: Controls::default(),
+            canopy_open: false,
             derived: Derived::default(),
             world: World::empty(),
             wind: Vec3::ZERO,
@@ -268,11 +271,18 @@ impl Sim {
             rudder: 0.0,
         };
         self.controls = Controls { throttle: p.start_throttle, ..Controls::default() };
+        self.canopy_open = false;
         self.refresh_derived();
     }
 
     pub fn set_controls(&mut self, c: Controls) {
         self.controls = c.sanitized();
+    }
+
+    /// Set the simulated canopy state. Opening it adds parasite drag to the airframe.
+    pub fn set_canopy_open(&mut self, open: bool) {
+        self.canopy_open = open;
+        self.refresh_derived();
     }
 
     /// Smooth, deterministic turbulence (sum of incommensurate sines) plus the steady wind.
@@ -348,7 +358,9 @@ impl Sim {
 
         let cl = lift_coefficient_m(p, alpha, m);
         let blend = stall_blend(p, alpha);
-        let cd = p.cd0 + p.induced_k * cl * cl + blend * p.post_stall_cd * sa * sa + wave_drag(p, m);
+        // Open canopy exposes additional frontal area, referenced to wing area.
+        let canopy_cd = if self.canopy_open { 0.045 } else { 0.0 };
+        let cd = p.cd0 + canopy_cd + p.induced_k * cl * cl + blend * p.post_stall_cd * sa * sa + wave_drag(p, m);
 
         let lift_dir = Vec3::new(0.0, 0.0, 1.0).cross(v_hat).normalized().unwrap_or(Vec3::ZERO);
         force = force + lift_dir * (qs * cl) + v_hat * (-qs * cd) + Vec3::new(0.0, 0.0, -qs * p.cy_beta * beta);
@@ -859,6 +871,24 @@ mod tests {
             m += 0.01;
         }
         assert!(mach_lift_factor(0.8) > 1.5 && mach_lift_factor(2.0) < 0.8);
+    }
+
+    #[test]
+    fn opening_canopy_increases_parasite_drag() {
+        let mut closed = fighter();
+        let mut open = fighter();
+        closed.state.position.y = 1000.0;
+        open.state.position.y = 1000.0;
+        closed.state.velocity = Vec3::new(0.0, 0.0, -220.0);
+        open.state.velocity = closed.state.velocity;
+        closed.refresh_derived();
+        open.set_canopy_open(true);
+        let (closed_force, _, _) = closed.forces_and_moments(&closed.state);
+        let (open_force, _, _) = open.forces_and_moments(&open.state);
+        assert!(open_force.x < closed_force.x, "open canopy should increase drag along the flight path");
+        assert!(open.canopy_open);
+        open.reset();
+        assert!(!open.canopy_open, "reset must close the canopy");
     }
 
     #[test]
