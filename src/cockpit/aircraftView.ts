@@ -114,7 +114,8 @@ export class AircraftView {
   }
 
   private syncMfdVisibility = (): void => {
-    this.mfd.group.visible = !document.body.classList.contains('touch');
+    // MFDs are physical cockpit screens on desktop and mobile alike.
+    this.mfd.group.visible = true;
   };
 
   private attachMfd(): void {
