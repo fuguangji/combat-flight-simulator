@@ -327,29 +327,36 @@ export class CockpitMfd {
 
   private drawRadarPage(ctx: CanvasRenderingContext2D, now: number): void {
     this.drawFrame(ctx, 'RADAR', 'SITUATIONAL DISPLAY');
-    const cx = 256, cy = 150, radius = 82;
-    ctx.strokeStyle = 'rgba(136,255,181,.32)';
-    ctx.lineWidth = 2;
-    for (const scale of [1, 0.66, 0.33]) {
-      ctx.beginPath(); ctx.arc(cx, cy, radius * scale, 0, Math.PI * 2); ctx.stroke();
+    const source = document.querySelector<HTMLCanvasElement>('#combat-radar');
+    if (source) {
+      // Reuse the already-running radar display; this is a presentation move, not a new sensor.
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(source, 150, 58, 212, 184);
+    } else {
+      const cx = 256, cy = 150, radius = 82;
+      ctx.strokeStyle = 'rgba(136,255,181,.32)';
+      ctx.lineWidth = 2;
+      for (const scale of [1, 0.66, 0.33]) {
+        ctx.beginPath(); ctx.arc(cx, cy, radius * scale, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(cx - radius, cy); ctx.lineTo(cx + radius, cy);
+      ctx.moveTo(cx, cy - radius); ctx.lineTo(cx, cy + radius); ctx.stroke();
+      this.sensorSweep = (now / 2600) % (Math.PI * 2);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(this.sensorSweep);
+      const sweep = ctx.createLinearGradient(0, 0, radius, 0);
+      sweep.addColorStop(0, 'rgba(125,255,154,.5)');
+      sweep.addColorStop(1, 'rgba(125,255,154,0)');
+      ctx.fillStyle = sweep;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, radius, -0.22, 0.22); ctx.closePath(); ctx.fill();
+      ctx.restore();
     }
-    ctx.beginPath();
-    ctx.moveTo(cx - radius, cy); ctx.lineTo(cx + radius, cy);
-    ctx.moveTo(cx, cy - radius); ctx.lineTo(cx, cy + radius); ctx.stroke();
-    this.sensorSweep = (now / 2600) % (Math.PI * 2);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(this.sensorSweep);
-    const sweep = ctx.createLinearGradient(0, 0, radius, 0);
-    sweep.addColorStop(0, 'rgba(125,255,154,.5)');
-    sweep.addColorStop(1, 'rgba(125,255,154,0)');
-    ctx.fillStyle = sweep;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, radius, -0.22, 0.22); ctx.closePath(); ctx.fill();
-    ctx.restore();
     ctx.fillStyle = '#a8ffc9';
     ctx.font = 'bold 14px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('SWEEP ACTIVE', cx, 244);
+    ctx.fillText('RADAR FEED LINKED', 256, 244);
   }
 
   dispose(): void {
