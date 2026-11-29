@@ -39,9 +39,8 @@ export function isTouchDevice(search = location.search): boolean {
 }
 
 /**
- * On-screen flight controls for phones and tablets (landscape): four direction buttons
- * (pitch / roll), a throttle slider with an afterburner zone, pause and look-ahead buttons.
- * Dragging anywhere else turns the head (handled by the caller).
+ * On-screen flight control stick for phones and tablets. Throttle and system controls are
+ * operated through the physical 3D cockpit controls.
  */
 export class TouchControls {
   readonly axes: TouchAxes = { pitch: 0, roll: 0, yaw: 0 };
@@ -51,9 +50,6 @@ export class TouchControls {
   onRecenter: (() => void) | null = null;
 
   private readonly root: HTMLDivElement;
-  private readonly fill: HTMLDivElement;
-  private readonly handle: HTMLDivElement;
-  private sliderPointer = -1;
   private readonly held: DpadState = { up: false, down: false, left: false, right: false };
 
   constructor(parent: HTMLElement) {
@@ -67,13 +63,8 @@ export class TouchControls {
         <button type="button" class="t-btn t-right" data-dir="right" aria-label="向右滾轉">▶<small>右滾</small></button>
         <button type="button" class="t-btn t-down" data-dir="down" aria-label="機頭拉起">▼<small>拉</small></button>
       </div>
-      <div class="t-throttle" aria-label="油門"><div class="t-ab"></div><div class="t-fill"></div><div class="t-handle"></div></div>
 `;
     parent.appendChild(this.root);
-    this.fill = this.root.querySelector('.t-fill') as HTMLDivElement;
-    this.handle = this.root.querySelector('.t-handle') as HTMLDivElement;
-    const slider = this.root.querySelector('.t-throttle') as HTMLDivElement;
-
     this.root.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((b) => {
       const dir = b.dataset.dir as keyof DpadState;
       b.addEventListener('pointerdown', (e) => {
@@ -92,29 +83,6 @@ export class TouchControls {
       b.addEventListener('lostpointercapture', up);
     });
 
-    const moveSlider = (e: PointerEvent): void => {
-      const r = slider.getBoundingClientRect();
-      const v = sliderValue(e.clientY, r.top, r.height);
-      this.setThrottle(v);
-      this.onThrottle?.(v);
-    };
-    slider.addEventListener('pointerdown', (e) => {
-      if (this.sliderPointer !== -1) return;
-      e.preventDefault();
-      this.onManualInput?.();
-      this.sliderPointer = e.pointerId;
-      slider.setPointerCapture(e.pointerId);
-      moveSlider(e);
-    });
-    slider.addEventListener('pointermove', (e) => {
-      if (e.pointerId === this.sliderPointer) moveSlider(e);
-    });
-    const endSlider = (e: PointerEvent): void => {
-      if (e.pointerId === this.sliderPointer) this.sliderPointer = -1;
-    };
-    slider.addEventListener('pointerup', endSlider);
-    slider.addEventListener('pointercancel', endSlider);
-
     // Aircraft-system switches are physical 3D controls; this panel is for the flight axes/throttle.
   }
 
@@ -125,16 +93,11 @@ export class TouchControls {
     this.axes.roll = rampAxis(this.axes.roll, t.roll, dt);
   }
 
-  /** Reflect the current throttle (0..1) on the slider. */
-  setThrottle(v: number): void {
-    const pct = `${(clamp(v, 0, 1) * 100).toFixed(1)}%`;
-    this.fill.style.height = pct;
-    this.handle.style.bottom = `calc(${pct} - 14px)`;
-  }
+  /** Compatibility hook; throttle is controlled by the physical 3D lever. */
+  setThrottle(_value: number): void { /* no floating throttle UI */ }
 
   /** Release every control (new flight, pause). */
   reset(): void {
-    this.sliderPointer = -1;
     this.held.up = this.held.down = this.held.left = this.held.right = false;
     this.root.querySelectorAll('[data-dir]').forEach((b) => b.classList.remove('on'));
     this.axes.pitch = this.axes.roll = this.axes.yaw = 0;
