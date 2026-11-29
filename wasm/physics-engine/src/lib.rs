@@ -239,6 +239,11 @@ pub extern "C" fn sim_set_controls(throttle: f64, pitch: f64, roll: f64, yaw: f6
 }
 
 #[no_mangle]
+pub extern "C" fn sim_set_canopy(open: f64) {
+    sim().set_canopy_open(open.is_finite() && open >= 0.5);
+}
+
+#[no_mangle]
 pub extern "C" fn sim_step(dt: f64) {
     sim().step(dt);
 }
