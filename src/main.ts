@@ -468,6 +468,13 @@ async function boot(): Promise<void> {
 
   const hud = new Hud(hudCanvas);
   const input = new KeyboardControls(aircraft.startThrottle);
+  window.addEventListener('cfs:throttle-set', (event) => {
+    const value = (event as CustomEvent<{ value?: number }>).detail?.value;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      input.setThrottle(Math.max(0, Math.min(1, value)));
+      input.onManualInput?.();
+    }
+  });
   const dynRes = new DynamicResolution();
   const rig = new CameraRig();
   const audio = new WarningAudio();
@@ -1003,6 +1010,8 @@ async function boot(): Promise<void> {
       if (touchMode) touch.update(Math.min(frameMs / 1000, 0.1));
       input.update(Math.min(frameMs / 1000, 0.1));
       const c = input.state;
+      document.body.dataset.throttle = String(c.throttle);
+      window.dispatchEvent(new CustomEvent('cfs:throttle-state', { detail: { value: c.throttle } }));
       if (autopilot.enabled && lastSnap && mode === 'flying') {
         const attitude = attitudeFromQuat(lastSnap.orientation);
         const headingError = Math.atan2(
