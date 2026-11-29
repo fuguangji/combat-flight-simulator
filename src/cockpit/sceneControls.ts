@@ -33,13 +33,6 @@ export class CockpitSceneControls {
       { label: 'APPROACH', action: () => click('#landing-guide-toggle'), toggle: true },
 
     ]));
-    const mfdPages = this.createSwitchBank([
-      { label: 'MFD-FLT', action: () => window.dispatchEvent(new CustomEvent('cfs:mfd-page', { detail: { page: 'FLIGHT' } })) },
-      { label: 'MFD-SYS', action: () => window.dispatchEvent(new CustomEvent('cfs:mfd-page', { detail: { page: 'SYSTEM' } })) },
-      { label: 'MFD-SNS', action: () => window.dispatchEvent(new CustomEvent('cfs:mfd-page', { detail: { page: 'SENSOR' } })) },
-    ]);
-    mfdPages.userData.cockpitAnchor = 'left';
-    this.groups.push(mfdPages);
     const throttle = this.createThrottleLever();
     throttle.userData.cockpitAnchor = 'right';
     this.groups.push(throttle);
@@ -234,7 +227,13 @@ export class CockpitSceneControls {
   private onPointerDown = (event: PointerEvent): void => {
     if (document.body.dataset.mode !== 'flying') return;
     const control = this.aircraftView.pickCockpitControl(event.clientX, event.clientY) as Control | null;
-    if (!control) return;
+    if (!control) {
+      if (this.aircraftView.handleMfdPointer(event.clientX, event.clientY)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     if (control.kind === 'throttle') {
