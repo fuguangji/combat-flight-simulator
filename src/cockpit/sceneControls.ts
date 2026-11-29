@@ -43,47 +43,37 @@ export class CockpitSceneControls {
     this.onTouchMode();
     this.style.dataset.cfs3dControls = 'true';
     this.style.textContent = `
-      body.touch #cockpit-shell { display:none !important; }
-      body:not(.touch)[data-mode="flying"] #cockpit-shell,
-      body:not(.touch)[data-mode="flying"] #navigation-display,
-      body:not(.touch)[data-mode="flying"] #contact-status,
-      body:not(.touch)[data-mode="flying"] #landing-guidance-ui,
-      body:not(.touch)[data-mode="flying"] #panel-toggles,
-      body:not(.touch)[data-mode="flying"] #cockpit-dashboard,
-      body:not(.touch)[data-mode="flying"] #status,
-      body:not(.touch)[data-mode="crashed"] #cockpit-shell,
-      body:not(.touch)[data-mode="crashed"] #navigation-display,
-      body:not(.touch)[data-mode="crashed"] #contact-status,
-      body:not(.touch)[data-mode="crashed"] #landing-guidance-ui,
-      body:not(.touch)[data-mode="crashed"] #panel-toggles,
-      body:not(.touch)[data-mode="crashed"] #cockpit-dashboard,
-      body:not(.touch)[data-mode="crashed"] #status,
-      body:not(.touch)[data-mode="paused"] #cockpit-shell,
-      body:not(.touch)[data-mode="paused"] #navigation-display,
-      body:not(.touch)[data-mode="paused"] #contact-status,
-      body:not(.touch)[data-mode="paused"] #landing-guidance-ui,
-      body:not(.touch)[data-mode="paused"] #panel-toggles,
-      body:not(.touch)[data-mode="paused"] #cockpit-dashboard,
-      body:not(.touch)[data-mode="paused"] #status { display:none !important; }
-      body[data-mode="flying"] #cockpit-shell .cockpit-switches button,
-      body[data-mode="flying"] #cockpit-shell .cockpit-config summary,
-      body[data-mode="flying"] #cockpit-dashboard button,
-      body[data-mode="flying"] #contact-status button,
-      body[data-mode="flying"] #navigation-display button,
-      body[data-mode="flying"] #touch,
-      body[data-mode="flying"] #tutorial-next,
-      body[data-mode="crashed"] #tutorial-next,
-      body[data-mode="crashed"] #cockpit-shell .cockpit-switches button,
-      body[data-mode="crashed"] #cockpit-shell .cockpit-config summary,
-      body[data-mode="crashed"] #cockpit-dashboard button,
-      body[data-mode="crashed"] #contact-status button,
-      body[data-mode="crashed"] #navigation-display button,
-      body[data-mode="crashed"] #touch { display:none !important; }
-      body[data-mode="flying"] #cockpit-dashboard,
+      /* Flight telemetry belongs on the aircraft MFDs. Only mobile flight controls stay floating. */
+      body[data-mode="flying"] #cockpit-shell,
+      body[data-mode="flying"] #navigation-display,
       body[data-mode="flying"] #contact-status,
-      body[data-mode="flying"] #navigation-display { pointer-events:none !important; }
+      body[data-mode="flying"] #landing-guidance-ui,
+      body[data-mode="flying"] #panel-toggles,
+      body[data-mode="flying"] #cockpit-dashboard,
+      body[data-mode="flying"] #status,
+      body[data-mode="crashed"] #cockpit-shell,
+      body[data-mode="crashed"] #navigation-display,
+      body[data-mode="crashed"] #contact-status,
+      body[data-mode="crashed"] #landing-guidance-ui,
+      body[data-mode="crashed"] #panel-toggles,
+      body[data-mode="crashed"] #cockpit-dashboard,
+      body[data-mode="crashed"] #status,
+      body[data-mode="paused"] #cockpit-shell,
+      body[data-mode="paused"] #navigation-display,
+      body[data-mode="paused"] #contact-status,
+      body[data-mode="paused"] #landing-guidance-ui,
+      body[data-mode="paused"] #panel-toggles,
+      body[data-mode="paused"] #cockpit-dashboard,
+      body[data-mode="paused"] #status { display:none !important; }
+      body:not(.touch) #touch { display:none !important; }
+      body.touch[data-mode="flying"] #touch { display:block !important; }
+      body.touch[data-mode="crashed"] #touch,
+      body.touch[data-mode="paused"] #touch { display:none !important; }
+      body[data-mode="flying"] #tutorial-next,
+      body[data-mode="crashed"] #tutorial-next { display:none !important; }
       body[data-mode="flying"][data-pointer-locked="true"] #help { opacity:.18; }
     `;
+
     document.head.append(this.style);
   }
 
@@ -175,12 +165,12 @@ export class CockpitSceneControls {
   }
 
   private onTouchMode = (): void => {
-    const desktopCockpitSwitchesVisible = !document.body.classList.contains('touch');
-    this.groups.forEach((group) => { group.visible = desktopCockpitSwitchesVisible; });
+    // System and MFD selectors remain physical 3D switches on phones too.
+    this.groups.forEach((group) => { group.visible = true; });
   };
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (document.body.dataset.mode !== 'flying' || event.pointerType === 'touch') return;
+    if (document.body.dataset.mode !== 'flying') return;
     const control = this.aircraftView.pickCockpitControl(event.clientX, event.clientY) as Control | null;
     if (!control) return;
     event.preventDefault();
