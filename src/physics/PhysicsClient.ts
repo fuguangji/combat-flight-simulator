@@ -20,6 +20,7 @@ export type WorkerIn =
   | { type: 'init'; wasmUrl: string; params: number[]; initialState?: PhysicsInitialState }
   | { type: 'aircraft'; params: number[] }
   | { type: 'controls'; c: [number, number, number, number] }
+  | { type: 'canopy'; open: boolean }
   | { type: 'reset' }
   | { type: 'pause' }
   | { type: 'resume' };
@@ -98,6 +99,11 @@ export class PhysicsClient {
 
   setControls(c: ControlInput): void {
     this.post({ type: 'controls', c: [c.throttle, c.pitch, c.roll, c.yaw] });
+  }
+
+  /** Canopy state is an aircraft-system input, not a pilot control axis. */
+  setCanopy(open: boolean): void {
+    this.post({ type: 'canopy', open });
   }
 
   reset(): void {
