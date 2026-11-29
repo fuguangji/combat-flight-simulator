@@ -18,6 +18,7 @@ interface PhysicsExports {
   ): number;
   sim_reset(): void;
   sim_set_controls(throttle: number, pitch: number, roll: number, yaw: number): void;
+  sim_set_canopy(open: number): void;
   sim_step(dt: number): void;
   sim_snapshot(): number;
   sim_snapshot_len(): number;
@@ -136,6 +137,9 @@ ctx.onmessage = (e) => {
       break;
     case 'controls':
       wasm?.sim_set_controls(m.c[0], m.c[1], m.c[2], m.c[3]);
+      break;
+    case 'canopy':
+      wasm?.sim_set_canopy(m.open ? 1 : 0);
       break;
     case 'reset':
       wasm?.sim_reset();
