@@ -273,7 +273,7 @@ export class CockpitMfd {
 
   private drawSensorPage(ctx: CanvasRenderingContext2D, now: number): void {
     this.drawFrame(ctx, 'RADAR STATUS', 'TRAINING / NO TRACKS');
-    const w = ctx.canvas.width, h = ctx.canvas.height;
+    const w = ctx.canvas.width;
     const cx = w / 2, cy = 174, radius = 102;
     ctx.strokeStyle = 'rgba(136,255,181,.32)';
     ctx.lineWidth = 2;
