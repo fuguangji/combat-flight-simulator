@@ -505,7 +505,10 @@ async function boot(): Promise<void> {
   const applyCanopy = (open: boolean): void => {
     visualCanopy = open ? 1 : 0;
     document.body.dataset.canopyOpen = String(open);
-    window.dispatchEvent(new CustomEvent('cfs:canopy-state', { detail: { open } }));
+    // Drive both the visible canopy animation and the WASM aerodynamic model.
+    aircraftView?.setControls({ canopy: visualCanopy });
+    physics.setCanopy(open);
+    window.dispatchEvent(new CustomEvent('cfs:canopy-state', { detail: { open, parasiteDragCd: open ? 0.045 : 0 } }));
   };
   const requestCanopyToggle = (): void => {
     if (visualCanopy > 0.5) { applyCanopy(false); return; }
@@ -697,8 +700,10 @@ async function boot(): Promise<void> {
   const beginFlight = (): void => {
     visualGear = 0;
     visualCanopy = 0;
+    document.body.dataset.canopyOpen = 'false';
     aircraftView?.setControls({ pitch: 0, roll: 0, yaw: 0, gear: visualGear, flaps: 0, canopy: visualCanopy });
     physics.reset();
+    physics.setCanopy(false);
     autopilot.enabled = false;
     publishAutopilotState();
     input.reset(aircraft.startThrottle);
