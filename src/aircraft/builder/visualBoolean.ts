@@ -61,7 +61,13 @@ export function evaluateVisualBoolean(
   try {
     const op = operation === 'union' ? ADDITION : operation === 'subtract' ? SUBTRACTION : INTERSECTION;
     result = evaluator.evaluate(first, second, op);
-    const geometry = result.geometry;
+    let geometry = result.geometry;
+    geometry.clearGroups();
+    geometry.setDrawRange(0, Infinity);
+    if (!geometry.index) {
+      const indexed = mergeVertices(geometry, 1e-6);
+      geometry = indexed;
+    }
     geometry.clearGroups();
     geometry.setDrawRange(0, Infinity);
     const position = geometry.getAttribute('position');
