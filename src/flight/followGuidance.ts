@@ -8,8 +8,8 @@ export function getFollowWaypoint(
   targetPosition: Vec3,
   targetVelocity: Vec3,
   fallbackHeading: number,
-  trailingDistance = 700,
-  altitudeOffset = 100,
+  trailingDistance = 200,
+  altitudeOffset = 0,
 ): Vec3 {
   const horizontalSpeed = Math.hypot(targetVelocity[0], targetVelocity[2]);
   const forwardX = horizontalSpeed > 1 ? targetVelocity[0] / horizontalSpeed : Math.sin(fallbackHeading);
