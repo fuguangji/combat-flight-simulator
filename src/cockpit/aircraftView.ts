@@ -3,6 +3,7 @@ import type { AircraftDefinition } from '../aircraft/registry';
 import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
 import { CockpitMfd } from './mfd';
+import type { Renderer } from '../rendering/Renderer';
 
 /**
  * Renders the editor-authored aircraft hierarchy around the pilot's actual eye point.
@@ -25,7 +26,8 @@ export class AircraftView {
   private readonly cockpitPointer = new THREE.Vector2();
   private disposed = false;
 
-  constructor(private readonly host: HTMLElement) {
+  constructor(private readonly host: HTMLElement, worldRenderer?: Renderer) {
+    if (worldRenderer) this.mfd.setWorldRenderer(worldRenderer);
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'aircraft-view-canvas';
     Object.assign(this.canvas.style, {
@@ -65,6 +67,7 @@ export class AircraftView {
 
   setAircraft(definition: AircraftDefinition): void {
     this.disposeModel();
+    this.mfd.setAircraft(definition);
     const loaded = loadAircraftVisual(definition.key, definition.id);
     this.model = loaded.model;
     this.model.name = `${definition.key}:runtime-airframe`;
@@ -96,6 +99,18 @@ export class AircraftView {
     this.cockpitControlGroups = groups;
     this.attachCockpitControls();
   }
+
+  isPodScreenAt(clientX: number, clientY: number): boolean {
+    if (!this.model) return false;
+    const rect = this.host.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    this.cockpitPointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.camera.updateMatrixWorld(true);
+    this.cockpitRaycaster.setFromCamera(this.cockpitPointer, this.camera);
+    return this.mfd.isPodScreen(this.cockpitRaycaster);
+  }
+
+  adjustPodZoom(scale: number): void { this.mfd.adjustPodZoom(scale); }
 
   /** Handle taps on the left/right MFD glass and their integrated soft keys. */
   handleMfdPointer(clientX: number, clientY: number): boolean {
