@@ -805,6 +805,23 @@ async function boot(): Promise<void> {
     showOverlay('crash');
   };
 
+  window.addEventListener('cfs:aircraft-collision', () => {
+    if (mode !== 'flying') return;
+    physics.pause();
+    audio.silence();
+    autopilot.enabled = false;
+    publishAutopilotState();
+    setMode('crashed');
+    crashedAtMs = performance.now();
+    crashTitleEl.textContent = '空中相撞';
+    crashStatsEl.innerHTML =
+      `<dt>事故</dt><dd>與 AI 飛機發生碰撞</dd>` +
+      `<dt>飛行時間</dt><dd>${lastSnap?.time.toFixed(1) ?? '—'} s</dd>` +
+      `<dt>撞擊前速度</dt><dd>${stats.preCrashKt.toFixed(0)} KT</dd>` +
+      `<dt>最大過載</dt><dd>${stats.maxG.toFixed(1)} G</dd>`;
+    showOverlay('crash');
+  });
+
   aircraftSelect.addEventListener('change', () => {
     if (mode !== 'menu') return;
     applyAircraftChoice(aircraftSelect.value);
