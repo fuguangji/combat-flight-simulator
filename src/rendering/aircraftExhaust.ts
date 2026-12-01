@@ -49,6 +49,10 @@ export class AircraftExhaustEffect {
   private readonly layers: FlameLayer[];
   private readonly smokePositions: Float32Array;
   private readonly smokeNozzles: Nozzle[];
+  private readonly particlesPerNozzle = 64;
+  private readonly smokeLifetime: number;
+  private readonly smokeSpread: number;
+  private readonly smokeDrift: number;
   private readonly dummy = new THREE.Object3D();
   private elapsed = 0;
 
@@ -89,20 +93,23 @@ export class AircraftExhaustEffect {
       makeLayer(this.coreMaterial, 0.57, 0.34, 0.82),
     ];
 
+    this.smokeLifetime = Math.max(3, parameters.smokeLifetimeSeconds ?? 9);
+    this.smokeSpread = Math.max(0.1, parameters.smokeSpread ?? 1.8);
+    this.smokeDrift = Math.max(2, parameters.smokeDriftDistance ?? 15);
     this.smokeMaterial = new THREE.PointsMaterial({
       color: parameters.smokeColor,
-      size: 0.2 + parameters.smokeDensity * 0.2,
+      size: parameters.smokeSize ?? (0.42 + parameters.smokeDensity * 0.32),
       sizeAttenuation: true,
       transparent: true,
       opacity: 0,
       depthWrite: false,
       toneMapped: false,
+      sizeAttenuation: true,
     });
 
-    // Fixed particle count: predictable GPU cost on integrated graphics.
-    const particlesPerNozzle = 16;
+    // Dense, persistent but bounded particle pool; fixed allocation keeps frame cost predictable.
     this.smokeNozzles = parameters.nozzles.flatMap((nozzle) =>
-      Array.from({ length: particlesPerNozzle }, () => nozzle),
+      Array.from({ length: this.particlesPerNozzle }, () => nozzle),
     );
     this.smokePositions = new Float32Array(this.smokeNozzles.length * 3);
     this.smokeGeometry.setAttribute('position', new THREE.BufferAttribute(this.smokePositions, 3));
@@ -147,18 +154,21 @@ export class AircraftExhaustEffect {
         intensity * layer.opacity * (afterburner ? 1.18 : 1);
     }
 
-    const smokeIntensity = this.parameters.smokeDensity * smoothstep(0.32, 0.86, power) * (afterburner ? 1.12 : 1);
-    this.smokeMaterial.opacity = clamp(smokeIntensity * 0.48, 0, 0.48);
-    const particlesPerNozzle = 16;
+    const smokeEnabled = (this.parameters.smokeOpacity ?? 0.78) > 0 && this.parameters.smokeDensity > 0;
+    const smokeIntensity = smokeEnabled
+      ? this.parameters.smokeDensity * smoothstep(0.18, 0.72, power) * (afterburner ? 1.12 : 1)
+      : 0;
+    this.smokeMaterial.opacity = clamp(smokeIntensity * (this.parameters.smokeOpacity ?? 0.78), 0, 0.78);
     for (let i = 0; i < this.smokeNozzles.length; i++) {
       const nozzle = this.smokeNozzles[i];
-      const localIndex = i % particlesPerNozzle;
-      const age = (this.elapsed * 0.62 + localIndex / particlesPerNozzle) % 1;
-      const spread = age * (0.035 + this.parameters.smokeDensity * 0.16);
+      const localIndex = i % this.particlesPerNozzle;
+      const age = ((this.elapsed / this.smokeLifetime) + localIndex / this.particlesPerNozzle) % 1;
+      const spread = age * this.smokeSpread * (0.55 + this.parameters.smokeDensity * 0.7);
       const offset = i * 3;
-      this.smokePositions[offset] = nozzle[0] - 0.18 - age * (0.9 + power * 1.15);
-      this.smokePositions[offset + 1] = nozzle[1] + Math.sin(this.elapsed * 1.7 + i * 1.83) * spread;
-      this.smokePositions[offset + 2] = nozzle[2] + Math.cos(this.elapsed * 1.43 + i * 2.11) * spread;
+      // Start beyond the flame tip, not inside the bright flame cone.
+      this.smokePositions[offset] = nozzle[0] - baseLength * 1.38 - 0.65 - age * this.smokeDrift;
+      this.smokePositions[offset + 1] = nozzle[1] + Math.sin(this.elapsed * 0.7 + i * 1.83) * spread;
+      this.smokePositions[offset + 2] = nozzle[2] + Math.cos(this.elapsed * 0.63 + i * 2.11) * spread;
     }
     (this.smokeGeometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     this.group.visible = active && power > 0.025 && (intensity > 0.01 || smokeIntensity > 0.01);
