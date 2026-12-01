@@ -6,6 +6,7 @@ import type { AircraftSnapshot } from '../physics/stateLayout';
 import { sampleTerrain } from '../terrain/procedural';
 
 const wrapPi = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
+export type AIFlightBehavior = 'cruise' | 'formation';
 
 export class CombatAircraftEntity {
   private readonly physics = new PhysicsClient();
@@ -21,6 +22,7 @@ export class CombatAircraftEntity {
     private readonly cruiseSpeed: number,
     private readonly initialSpeed = cruiseSpeed,
     private readonly avoidanceReliability = 0.82,
+    private readonly behavior: AIFlightBehavior = 'cruise',
   ) {
     this.center = [...position];
   }
@@ -40,17 +42,33 @@ export class CombatAircraftEntity {
     });
   }
 
-  update(nowMs: number, traffic: readonly { position: Vec3 }[] = []): AircraftSnapshot | null {
+  update(
+    nowMs: number,
+    traffic: readonly { position: Vec3 }[] = [],
+    leader?: { position: Vec3; velocity: Vec3 },
+  ): AircraftSnapshot | null {
     if (this.paused) return null;
     const snapshot = this.physics.sample(nowMs);
     if (!snapshot) return null;
     const attitude = attitudeFromQuat(snapshot.orientation);
     const pathAngle = this.heading + snapshot.time * this.orbitRate;
-    const waypoint: Vec3 = [
+    let waypoint: Vec3 = [
       this.center[0] + Math.sin(pathAngle) * 2800,
       this.altitude,
       this.center[2] - Math.cos(pathAngle) * 2800,
     ];
+    let targetAltitude = this.altitude;
+    if (this.behavior === 'formation' && leader) {
+      const leaderHeading = Math.atan2(leader.velocity[0], -leader.velocity[2]);
+      const rightX = Math.cos(leaderHeading);
+      const rightZ = Math.sin(leaderHeading);
+      waypoint = [
+        leader.position[0] + rightX * 360 - Math.sin(leaderHeading) * 420,
+        leader.position[1] + 120,
+        leader.position[2] + rightZ * 360 + Math.cos(leaderHeading) * 420,
+      ];
+      targetAltitude = leader.position[1] + 120;
+    }
     let desiredHeading = Math.atan2(waypoint[0] - snapshot.position[0], -(waypoint[2] - snapshot.position[2]));
     let avoidanceStrength = 0;
     // Non-tactical traffic separation: gently bias away from nearby aircraft.
@@ -81,7 +99,7 @@ export class CombatAircraftEntity {
     const desiredBank = clamp(headingError * (1.6 + avoidanceStrength * 0.8), -0.55, 0.55);
     const verticalSpeed = snapshot.velocity[1];
     const desiredPitch = clamp(
-      (this.altitude - snapshot.altitude) * 0.0005 - verticalSpeed * 0.055 +
+      (targetAltitude - snapshot.altitude) * 0.0005 - verticalSpeed * 0.055 +
       (terrainClearance < 420 ? clamp((420 - terrainClearance) / 420, 0, 1) * 0.18 : 0),
       -0.22, 0.32,
     );
