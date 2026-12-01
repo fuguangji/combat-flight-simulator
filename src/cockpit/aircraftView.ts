@@ -26,6 +26,7 @@ export class AircraftView {
   private readonly trafficRoot = new THREE.Group();
   private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }>();
   private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> = [];
+  private readonly retiredTrafficIds = new Set<string>();
   private playerSnapshot: AircraftSnapshot | null = null;
   private model: THREE.Group | null = null;
   private controller: AircraftModelController | null = null;
@@ -203,12 +204,15 @@ export class AircraftView {
     const player = this.playerSnapshot;
     if (!player) return;
     const present = new Set<string>();
+    const liveIds = new Set(this.trafficSnapshots.map((traffic) => traffic.id));
+    for (const id of this.retiredTrafficIds) if (!liveIds.has(id)) this.retiredTrafficIds.delete(id);
     const playerRotation = new THREE.Quaternion(...player.orientation).normalize();
     const worldToBody = playerRotation.clone().invert();
     const bodyToThree = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
     const playerPosition = new THREE.Vector3(...player.position);
 
     for (const traffic of this.trafficSnapshots) {
+      if (this.retiredTrafficIds.has(traffic.id)) continue;
       const definition = aircraftRegistry.find(traffic.aircraftKey);
       if (!definition) continue;
       present.add(traffic.id);
@@ -253,6 +257,7 @@ export class AircraftView {
         visual.crash.update(deltaSeconds);
         if (visual.crashAge > 5.1) {
           this.disposeTrafficModel(traffic.id, visual);
+          this.retiredTrafficIds.add(traffic.id);
           present.delete(traffic.id);
         }
       } else {
