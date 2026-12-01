@@ -478,7 +478,6 @@ async function boot(): Promise<void> {
     const value = (event as CustomEvent<{ value?: number }>).detail?.value;
     if (typeof value === 'number' && Number.isFinite(value)) {
       input.setThrottle(Math.max(0, Math.min(1, value)));
-      input.onManualInput?.();
     }
   });
   const dynRes = new DynamicResolution();
