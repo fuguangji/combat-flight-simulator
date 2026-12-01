@@ -1403,7 +1403,7 @@
     "afterburnerMultiplier": 1.95,
     "smokeDensity": 0.82,
     "smokeOpacity": 0.76,
-    "smokeSize": 0.92,
+    "smokeSize": 24,
     "smokeLifetimeSeconds": 10.5,
     "smokeSpread": 2.6,
     "smokeDriftDistance": 23,
