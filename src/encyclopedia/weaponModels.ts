@@ -192,12 +192,15 @@ function addBody(b: KitBuilder, cfg: WeaponCfg, accent: number, glow: THREE.Mate
 }
 
 function buildKit(id: string, colorHex: string): ModelKit {
-  const cfg = CFG[id] ?? CFG.nova17;
-  const accent = hexToNumber(colorHex, 0x73e8ca);
+  const baseCfg = CFG[id] ?? CFG.nova17;
+  const cfg: WeaponCfg = id === 'nova17'
+    ? { ...baseCfg, body: hexToNumber(nova17Appearance.palette.body, baseCfg.body) }
+    : baseCfg;
+  const accent = hexToNumber(colorHex || nova17Appearance.palette.accent, 0x73e8ca);
   const b = new KitBuilder();
   const glow = glowMat(accent, 1.9);
   const shell = stdMat(mixColor(cfg.body, accent, cfg.paint), 0.6, 0.34);
-  const dark = stdMat(0x263235, 0.85, 0.3);
+  const dark = stdMat(id === 'nova17' ? hexToNumber(nova17Appearance.palette.trim, 0x263235) : 0x263235, 0.85, 0.3);
 
   if (cfg.twin) {
     const gap = cfg.r * 2.6;
