@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { AircraftExhaustEffect, averageFlameTipDistance } from '../src/rendering/aircraftExhaust';
 import type { AircraftExhaustParameters } from '../src/aircraft/registry';
+import type { AircraftSnapshot } from '../src/physics/stateLayout';
 import viperVisual from '../src/aircraft/visuals/viper-t21.json';
 
 describe('aircraft exhaust smoke visuals', () => {
