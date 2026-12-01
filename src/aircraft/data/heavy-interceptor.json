@@ -35,6 +35,30 @@
       "fovDeg": 58
     }
   },
+  "effects": {
+    "exhaust": {
+      "nozzles": [
+        [
+          -3.17,
+          -0.02,
+          -0.48
+        ],
+        [
+          -3.17,
+          -0.02,
+          0.48
+        ]
+      ],
+      "flameColor": "#F08A42",
+      "coreColor": "#FFF0D5",
+      "smokeColor": "#8A756A",
+      "length": 1.65,
+      "width": 0.36,
+      "afterburnerMultiplier": 2.05,
+      "smokeDensity": 0.23,
+      "powerThreshold": 0.2
+    }
+  },
   "physics": {
     "empty_mass": 15800,
     "fuel_capacity": 9700,
@@ -120,29 +144,5 @@
         0
       ]
     ]
-  },
-  "effects": {
-    "exhaust": {
-      "nozzles": [
-        [
-          -3.17,
-          -0.02,
-          -0.48
-        ],
-        [
-          -3.17,
-          -0.02,
-          0.48
-        ]
-      ],
-      "flameColor": "#F08A42",
-      "coreColor": "#FFF0D5",
-      "smokeColor": "#8A756A",
-      "length": 1.65,
-      "width": 0.36,
-      "afterburnerMultiplier": 2.05,
-      "smokeDensity": 0.23,
-      "powerThreshold": 0.2
-    }
   }
 }
