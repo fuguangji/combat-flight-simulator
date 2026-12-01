@@ -3,64 +3,107 @@ import type { AircraftExhaustParameters } from '../aircraft/registry';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 
 type Nozzle = AircraftExhaustParameters['nozzles'][number];
+
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 const smoothstep = (edge0: number, edge1: number, value: number): number => {
   const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 };
 
-/** Lightweight, data-driven exhaust. Geometry is allocated once; only transforms and a fixed smoke buffer update per frame. */
+/**
+ * Purely visual colour presets for aircraft exhaust rendering.
+ * These are display colours, not chemical or combustion specifications.
+ */
+export const EXHAUST_COLOR_PRESETS = {
+  amber: { flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f' },
+  copperArc: { flameColor: '#36d8b0', coreColor: '#d5fff1', smokeColor: '#637d78' },
+  ionBlue: { flameColor: '#398dff', coreColor: '#d9f3ff', smokeColor: '#657b91' },
+  whiteHot: { flameColor: '#fff0c2', coreColor: '#ffffff', smokeColor: '#8b8580' },
+} as const;
+
+export type ExhaustColorPreset = keyof typeof EXHAUST_COLOR_PRESETS;
+
+interface FlameLayer {
+  mesh: THREE.InstancedMesh;
+  lengthScale: number;
+  widthScale: number;
+  opacity: number;
+}
+
+/**
+ * Lightweight, data-driven aircraft-engine exhaust.
+ * Three instanced flame shells share one cone geometry; smoke uses one fixed-size
+ * point buffer. Per-frame work updates instance matrices and the existing buffer only.
+ */
 export class AircraftExhaustEffect {
   private readonly group = new THREE.Group();
-  private readonly coneGeometry = new THREE.ConeGeometry(1, 1, 10, 1, false);
+  private readonly coneGeometry = new THREE.ConeGeometry(1, 1, 12, 1, false);
   private readonly outerMaterial: THREE.MeshBasicMaterial;
+  private readonly middleMaterial: THREE.MeshBasicMaterial;
   private readonly coreMaterial: THREE.MeshBasicMaterial;
   private readonly smokeGeometry = new THREE.BufferGeometry();
   private readonly smokeMaterial: THREE.PointsMaterial;
-  private readonly flames: Array<{ outer: THREE.Mesh; core: THREE.Mesh }> = [];
+  private readonly layers: FlameLayer[];
   private readonly smokePositions: Float32Array;
   private readonly smokeNozzles: Nozzle[];
+  private readonly dummy = new THREE.Object3D();
   private elapsed = 0;
 
   constructor(parent: THREE.Object3D, private readonly parameters: AircraftExhaustParameters) {
     this.group.name = 'aircraft-exhaust-effects';
-    this.outerMaterial = new THREE.MeshBasicMaterial({
-      color: parameters.flameColor, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-    });
-    this.coreMaterial = new THREE.MeshBasicMaterial({
-      color: parameters.coreColor, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-    });
+
+    const shared = {
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    } as const;
+
+    const flame = new THREE.Color(parameters.flameColor);
+    const core = new THREE.Color(parameters.coreColor);
+    const middle = flame.clone().lerp(core, 0.42);
+
+    this.outerMaterial = new THREE.MeshBasicMaterial({ ...shared, color: flame, opacity: 0 });
+    this.middleMaterial = new THREE.MeshBasicMaterial({ ...shared, color: middle, opacity: 0 });
+    this.coreMaterial = new THREE.MeshBasicMaterial({ ...shared, color: core, opacity: 0 });
+
+    const makeLayer = (material: THREE.MeshBasicMaterial, lengthScale: number, widthScale: number, opacity: number): FlameLayer => {
+      const mesh = new THREE.InstancedMesh(this.coneGeometry, material, parameters.nozzles.length);
+      mesh.name = 'aircraft-engine-flame-layer';
+      mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.group.add(mesh);
+      return { mesh, lengthScale, widthScale, opacity };
+    };
+
+    this.layers = [
+      makeLayer(this.outerMaterial, 1.16, 1.18, 0.34),
+      makeLayer(this.middleMaterial, 0.88, 0.76, 0.54),
+      makeLayer(this.coreMaterial, 0.57, 0.34, 0.82),
+    ];
+
     this.smokeMaterial = new THREE.PointsMaterial({
-      color: parameters.smokeColor, size: 0.24 + parameters.smokeDensity * 0.18,
-      sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, toneMapped: false,
+      color: parameters.smokeColor,
+      size: 0.2 + parameters.smokeDensity * 0.2,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      toneMapped: false,
     });
 
-    for (const nozzle of parameters.nozzles) {
-      const mount = new THREE.Group();
-      mount.position.set(...nozzle);
-      mount.name = 'exhaust-nozzle';
-      this.group.add(mount);
-      const outer = new THREE.Mesh(this.coneGeometry, this.outerMaterial);
-      outer.rotation.z = Math.PI / 2;
-      outer.frustumCulled = false;
-      mount.add(outer);
-      const core = new THREE.Mesh(this.coneGeometry, this.coreMaterial);
-      core.rotation.z = Math.PI / 2;
-      core.frustumCulled = false;
-      mount.add(core);
-      this.flames.push({ outer, core });
-    }
-
-    const particlesPerNozzle = 8;
-    this.smokeNozzles = parameters.nozzles.flatMap((nozzle) => Array.from({ length: particlesPerNozzle }, () => nozzle));
+    const particlesPerNozzle = 12;
+    this.smokeNozzles = parameters.nozzles.flatMap((nozzle) =>
+      Array.from({ length: particlesPerNozzle }, () => nozzle),
+    );
     this.smokePositions = new Float32Array(this.smokeNozzles.length * 3);
     this.smokeGeometry.setAttribute('position', new THREE.BufferAttribute(this.smokePositions, 3));
     const smoke = new THREE.Points(this.smokeGeometry, this.smokeMaterial);
-    smoke.name = 'exhaust-smoke';
+    smoke.name = 'aircraft-exhaust-smoke';
     smoke.frustumCulled = false;
     this.group.add(smoke);
+
     parent.add(this.group);
   }
 
@@ -73,21 +116,33 @@ export class AircraftExhaustEffect {
     const afterburner = active && snapshot.afterburner && power > 0.72;
     const lengthFactor = 0.34 + power * 0.66;
     const afterburnerFactor = afterburner ? this.parameters.afterburnerMultiplier : 1;
+    const flicker = 1 + Math.sin(this.elapsed * 31) * 0.035 + Math.sin(this.elapsed * 17.3 + 1.7) * 0.022;
+    const pulse = 0.96 + Math.sin(this.elapsed * 12.5) * 0.04;
+    const baseLength = this.parameters.length * lengthFactor * afterburnerFactor * flicker;
+    const baseWidth = this.parameters.width * (0.7 + power * 0.3) * (afterburner ? 1.08 : 1) * pulse;
 
-    for (const flame of this.flames) {
-      const length = this.parameters.length * lengthFactor * afterburnerFactor;
-      const width = this.parameters.width * (0.7 + power * 0.3) * (afterburner ? 1.08 : 1);
-      flame.outer.position.x = -length * 0.5;
-      flame.outer.scale.set(width, length, width);
-      flame.core.position.x = -length * 0.34;
-      flame.core.scale.set(width * 0.43, length * 0.68, width * 0.43);
+    for (const layer of this.layers) {
+      for (let i = 0; i < this.parameters.nozzles.length; i++) {
+        const nozzle = this.parameters.nozzles[i];
+        const phase = this.elapsed * 19 + i * 1.37;
+        const localFlicker = 1 + Math.sin(phase) * 0.025;
+        const length = baseLength * layer.lengthScale * localFlicker;
+        const width = baseWidth * layer.widthScale * (1 + Math.sin(phase * 0.73) * 0.018);
+
+        this.dummy.position.set(nozzle[0] - length * 0.5, nozzle[1], nozzle[2]);
+        this.dummy.rotation.set(0, 0, Math.PI / 2);
+        this.dummy.scale.set(width, length, width);
+        this.dummy.updateMatrix();
+        layer.mesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      layer.mesh.instanceMatrix.needsUpdate = true;
+      (layer.mesh.material as THREE.MeshBasicMaterial).opacity =
+        intensity * layer.opacity * (afterburner ? 1.18 : 1);
     }
-    this.outerMaterial.opacity = intensity * (afterburner ? 0.86 : 0.48);
-    this.coreMaterial.opacity = intensity * (afterburner ? 0.96 : 0.58);
 
     const smokeIntensity = this.parameters.smokeDensity * smoothstep(0.32, 0.86, power) * (afterburner ? 1.12 : 1);
     this.smokeMaterial.opacity = clamp(smokeIntensity * 0.48, 0, 0.48);
-    const particlesPerNozzle = 8;
+    const particlesPerNozzle = 12;
     for (let i = 0; i < this.smokeNozzles.length; i++) {
       const nozzle = this.smokeNozzles[i];
       const localIndex = i % particlesPerNozzle;
@@ -107,6 +162,7 @@ export class AircraftExhaustEffect {
     this.coneGeometry.dispose();
     this.smokeGeometry.dispose();
     this.outerMaterial.dispose();
+    this.middleMaterial.dispose();
     this.coreMaterial.dispose();
     this.smokeMaterial.dispose();
   }
