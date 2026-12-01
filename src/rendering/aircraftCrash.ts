@@ -68,6 +68,7 @@ export class AircraftCrashEffect {
     this.active = true;
     this.elapsed = 0;
     this.aircraft.updateMatrixWorld(true);
+    const crashOrigin = this.aircraft.getWorldPosition(new THREE.Vector3());
 
     const candidates: THREE.Object3D[] = [];
     this.aircraft.traverse((node) => {
@@ -133,8 +134,18 @@ export class AircraftCrashEffect {
 
     for (let i = 0; i < this.sparkVelocities.length; i++) this.sparkVelocities[i].set(0, 0, 0);
     for (let i = 0; i < this.smokeVelocities.length; i++) this.smokeVelocities[i].set(0, 0, 0);
-    for (let i = 0; i < this.sparkPositions.length; i++) this.sparkPositions[i] = 0;
-    for (let i = 0; i < this.smokePositions.length; i++) this.smokePositions[i] = 0;
+    for (let i = 0; i < this.sparkPositions.length / 3; i++) {
+      const offset = i * 3;
+      this.sparkPositions[offset] = crashOrigin.x;
+      this.sparkPositions[offset + 1] = crashOrigin.y;
+      this.sparkPositions[offset + 2] = crashOrigin.z;
+    }
+    for (let i = 0; i < this.smokePositions.length / 3; i++) {
+      const offset = i * 3;
+      this.smokePositions[offset] = crashOrigin.x;
+      this.smokePositions[offset + 1] = crashOrigin.y;
+      this.smokePositions[offset + 2] = crashOrigin.z;
+    }
 
     for (let i = 0; i < this.sparkPositions.length / 3; i++) {
       const direction = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize();
@@ -147,7 +158,7 @@ export class AircraftCrashEffect {
         (Math.random() - 0.5) * 1.8,
       ));
     }
-    this.flash.position.set(0, 0, 0);
+    this.flash.position.copy(crashOrigin);
     this.flash.scale.setScalar(1);
     this.flash.visible = true;
     this.sparks.visible = true;
