@@ -42,6 +42,8 @@ export class EngineAudio {
     this.enabled = enabled;
     if (!enabled) {
       this.engine.pause();
+      this.spool.pause();
+      this.afterburner.pause();
       this.engine.volume = 0;
       return;
     }
@@ -55,6 +57,7 @@ export class EngineAudio {
   }
 
   update(snapshot: AircraftSnapshot, active: boolean): void {
+    if (!active) this.setEnabled(false);
     if (!active || !this.enabled || !this.unlocked || this.muted) {
       this.engine.volume = 0;
       this.lastAfterburner = snapshot.afterburner;
