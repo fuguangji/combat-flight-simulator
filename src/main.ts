@@ -756,7 +756,6 @@ async function boot(): Promise<void> {
     environmentAudio.resetFlight();
     environmentAudio.setEnabled(true);
     engineAudio.setEnabled(true);
-    environmentAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
     window.dispatchEvent(new Event('cfs:flight-start'));
@@ -785,7 +784,6 @@ async function boot(): Promise<void> {
       physics.pause();
       audio.silence();
       engineAudio.setEnabled(false);
-    environmentAudio.setEnabled(false);
       environmentAudio.setEnabled(false);
       if (document.pointerLockElement) document.exitPointerLock();
       tutorialEl.hidden = true;
