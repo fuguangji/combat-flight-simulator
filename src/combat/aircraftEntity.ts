@@ -39,7 +39,7 @@ export class CombatAircraftEntity {
     });
   }
 
-  update(nowMs: number, traffic: readonly AircraftSnapshot[] = []): AircraftSnapshot | null {
+  update(nowMs: number, traffic: readonly { position: Vec3 }[] = []): AircraftSnapshot | null {
     if (this.paused) return null;
     const snapshot = this.physics.sample(nowMs);
     if (!snapshot) return null;
@@ -77,7 +77,7 @@ export class CombatAircraftEntity {
       avoidanceStrength = Math.max(avoidanceStrength, 0.65);
     }
     const headingError = wrapPi(desiredHeading - attitude.heading);
-    const desiredBank = clamp(headingError * 1.6, -0.55, 0.55);
+    const desiredBank = clamp(headingError * (1.6 + avoidanceStrength * 0.8), -0.55, 0.55);
     const verticalSpeed = snapshot.velocity[1];
     const desiredPitch = clamp(
       (this.altitude - snapshot.altitude) * 0.0005 - verticalSpeed * 0.055 +
