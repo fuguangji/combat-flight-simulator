@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
+import weaponCatalog from '../combat/weapons.json';
+import { buildWeaponVisualConfig } from '../encyclopedia/weaponModels';
+import { evaluateVisualBoolean } from '../aircraft/builder/visualBoolean';
 import viperSample from '../aircraft/visuals/viper-t21.json';
 import { aircraftRegistry, AircraftDefinition, type AircraftJson } from '../aircraft/registry';
 import { loadAircraftVisualConfig } from '../aircraft/builder/visualRepository';
@@ -10,7 +11,6 @@ import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
 import { MissileVisualController } from './missileVisualAnimation';
 import {
   createModularAircraft,
-  createAircraftPart,
   normalizeAircraftVisualConfig,
   type AircraftVisualConfig,
   type AircraftVisualInput,
@@ -218,7 +218,8 @@ const renderPartsList = (): void => {
   const roots = config.components.filter((component) => !component.parent);
   for (const root of roots) appendComponent(root, 0);
   $('part-count').textContent = `${config.components.length} 個組件 · ${config.parts.length} 個細節`;
-  document.querySelectorAll<HTMLButtonElement>('[data-add-detail]').forEach((button) => {
+  renderMissileLibrary();
+document.querySelectorAll<HTMLButtonElement>('[data-add-detail]').forEach((button) => {
     button.disabled = !selectedComponentId || !byId.has(selectedComponentId);
   });
 };
@@ -326,61 +327,73 @@ const applyBooleanPick = (secondId: string): void => {
   if (!a || !b) { cancelBoolean(); notify('找不到指定物件'); return; }
   if (a.componentId !== b.componentId) { notify('布林運算目前要求兩個物件位於同一組件'); return; }
   try {
-    const makeBrush = (part: AircraftVisualPart): Brush => {
-      const group = createAircraftPart(part);
-      const mesh = group.children[0] as THREE.Mesh;
-      let geometry = mesh.geometry.clone();
-      const matrix = new THREE.Matrix4().compose(
-        new THREE.Vector3(...(part.position ?? [0,0,0])),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(...(part.rotation ?? [0,0,0]))),
-        new THREE.Vector3(...(part.scale ?? [1,1,1])),
-      );
-      geometry.applyMatrix4(matrix);
-
-      // CSG output is serialized as a triangle mesh. Rebuild a clean indexed,
-      // manifold-friendly input before the next operation; triangle-soup output
-      // otherwise leaves duplicate vertices and stale normals between passes.
-      geometry.deleteAttribute('normal');
-      geometry.deleteAttribute('uv');
-      geometry.deleteAttribute('tangent');
-      geometry = mergeVertices(geometry, 1e-6);
-      geometry.computeVertexNormals();
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
-
-      const brush = new Brush(geometry, new THREE.MeshStandardMaterial({ color: part.color ?? '#8795a8' }));
-      brush.updateMatrixWorld(true);
-      group.traverse((node) => {
-        const child = node as THREE.Mesh;
-        if (child.geometry) child.geometry.dispose();
-        if (child.material && !Array.isArray(child.material)) child.material.dispose();
-      });
-      return brush;
-    };
-    const evaluator = new Evaluator();
-    const first = makeBrush(a), second = makeBrush(b);
-    const op = booleanOperation === 'union' ? ADDITION : booleanOperation === 'subtract' ? SUBTRACTION : INTERSECTION;
-    const result = evaluator.evaluate(first, second, op);
-    const geometry = result.geometry;
+    const geometry = evaluateVisualBoolean(a, b, booleanOperation);
     const positions = geometry.getAttribute('position').array as ArrayLike<number>;
     const index = geometry.index?.array;
-    const meshVertices = Array.from(positions);
-    const meshIndices = index ? Array.from(index) : Array.from({ length: meshVertices.length / 3 }, (_, i) => i);
+    if (!index || positions.length < 9 || index.length < 3) {
+      geometry.dispose();
+      throw new Error('運算結果沒有可用的三角網格');
+    }
     const resultPart: AircraftVisualPart = {
       id: uniqueId(`boolean-${booleanOperation}`),
       name: `布林${booleanOperation === 'union' ? '聯集' : booleanOperation === 'subtract' ? '差集' : '交集'}結果`,
       shape: 'mesh', componentId: a.componentId, position: [0,0,0], rotation: [0,0,0], scale: [1,1,1],
-      meshVertices, meshIndices, color: a.color ?? '#8795a8', metalness: a.metalness ?? .68, roughness: a.roughness ?? .32,
+      meshVertices: Array.from(positions), meshIndices: Array.from(index),
+      color: a.color ?? '#8795a8', metalness: a.metalness ?? .68, roughness: b.roughness ?? .32,
     };
+    geometry.dispose();
     config.parts = config.parts.filter((part) => part.id !== a.id && part.id !== b.id);
     config.parts.push(resultPart);
-    geometry.dispose(); first.geometry.dispose(); second.geometry.dispose();
     cancelBoolean(); saveHistory(); persist(); selectPart(resultPart.id);
     notify('布林運算完成；原始兩個物件已替換為可匯出的網格');
   } catch (error) {
     notify(error instanceof Error ? `布林運算失敗：${error.message}` : '布林運算失敗');
     cancelBoolean();
   }
+};
+
+const insertMissileVisual = (weaponId: string): void => {
+  const weapon = weaponCatalog.find((item) => item.id === weaponId);
+  if (!weapon) { notify('找不到這個外觀庫項目'); return; }
+  try {
+    const visual = buildWeaponVisualConfig(weapon.id, weapon.color, weapon.name);
+    const parentId = config.components.some((item) => item.id === selectedComponentId) ? selectedComponentId : ROOT_COMPONENT_ID;
+    const componentId = uniqueId(`missile-${weapon.id}`);
+    config.components.push({ id: componentId, name: weapon.name, parent: parentId, position: [0, 0, 0] });
+    for (const source of visual.parts) {
+      const part = clone(source);
+      part.id = uniqueId(`${weapon.id}-${source.id}`);
+      part.componentId = componentId;
+      config.parts.push(part);
+    }
+    selectedComponentId = componentId;
+    selectedId = null;
+    saveHistory();
+    persist();
+    renderPartsList();
+    fillInspector();
+    renderModel();
+    notify(`已從外觀庫加入「${weapon.name}」；可移動整個組件調整掛載位置`);
+  } catch (error) {
+    notify(error instanceof Error ? `外觀庫載入失敗：${error.message}` : '外觀庫載入失敗');
+  }
+};
+
+const renderMissileLibrary = (): void => {
+  const host = $('missile-library-list');
+  host.replaceChildren();
+  weaponCatalog.forEach((weapon) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'missile-library-entry';
+    const title = document.createElement('strong');
+    title.textContent = weapon.name;
+    const detail = document.createElement('small');
+    detail.textContent = weapon.category;
+    button.append(title, detail);
+    button.addEventListener('click', () => insertMissileVisual(weapon.id));
+    host.append(button);
+  });
 };
 
 const commitEdit = (): void => {
