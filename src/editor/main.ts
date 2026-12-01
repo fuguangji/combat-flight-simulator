@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 import viperSample from '../aircraft/visuals/viper-t21.json';
 import { aircraftRegistry, AircraftDefinition, type AircraftJson } from '../aircraft/registry';
@@ -324,16 +325,32 @@ const applyBooleanPick = (secondId: string): void => {
     const makeBrush = (part: AircraftVisualPart): Brush => {
       const group = createAircraftPart(part);
       const mesh = group.children[0] as THREE.Mesh;
-      const geometry = mesh.geometry.clone();
+      let geometry = mesh.geometry.clone();
       const matrix = new THREE.Matrix4().compose(
         new THREE.Vector3(...(part.position ?? [0,0,0])),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(...(part.rotation ?? [0,0,0]))),
         new THREE.Vector3(...(part.scale ?? [1,1,1])),
       );
       geometry.applyMatrix4(matrix);
+
+      // CSG output is serialized as a triangle mesh. Rebuild a clean indexed,
+      // manifold-friendly input before the next operation; triangle-soup output
+      // otherwise leaves duplicate vertices and stale normals between passes.
+      geometry.deleteAttribute('normal');
+      geometry.deleteAttribute('uv');
+      geometry.deleteAttribute('tangent');
+      geometry = mergeVertices(geometry, 1e-6);
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+
       const brush = new Brush(geometry, new THREE.MeshStandardMaterial({ color: part.color ?? '#8795a8' }));
       brush.updateMatrixWorld(true);
-      group.traverse((node) => { const child = node as THREE.Mesh; if (child.geometry) child.geometry.dispose(); if (child.material && !Array.isArray(child.material)) child.material.dispose(); });
+      group.traverse((node) => {
+        const child = node as THREE.Mesh;
+        if (child.geometry) child.geometry.dispose();
+        if (child.material && !Array.isArray(child.material)) child.material.dispose();
+      });
       return brush;
     };
     const evaluator = new Evaluator();
