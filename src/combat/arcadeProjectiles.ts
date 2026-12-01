@@ -154,10 +154,14 @@ export class ArcadeProjectileSystem {
     });
     window.addEventListener('cfs:autopilot-state', (event) => {
       this.autopilotEnabled = Boolean((event as CustomEvent<{ enabled?: boolean }>).detail?.enabled);
+      const mode = (event as CustomEvent<{ enabled?: boolean; mode?: string }>).detail?.mode;
       const button = this.panel.querySelector<HTMLButtonElement>('[data-autopilot]');
       if (button) {
-        button.textContent = this.autopilotEnabled ? '自動駕駛：ON' : '自動駕駛：OFF';
+        button.textContent = this.autopilotEnabled
+          ? (mode === 'follow' ? '自動跟隨：ON' : '自動駕駛：ON')
+          : '自動駕駛：OFF';
         button.dataset.active = String(this.autopilotEnabled);
+        button.dataset.mode = mode ?? 'hold';
       }
     });
     window.addEventListener('keydown', (event) => {
