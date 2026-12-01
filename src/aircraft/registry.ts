@@ -23,7 +23,13 @@ export interface AircraftExhaustParameters {
   length: number;
   width: number;
   afterburnerMultiplier: number;
+  /** Visual-only smoke plume controls; all optional for legacy aircraft JSON. */
   smokeDensity: number;
+  smokeOpacity?: number;
+  smokeSize?: number;
+  smokeLifetimeSeconds?: number;
+  smokeSpread?: number;
+  smokeDriftDistance?: number;
   powerThreshold: number;
 }
 

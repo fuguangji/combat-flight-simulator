@@ -30,6 +30,26 @@ fn hash2(p: vec2<f32>) -> f32 {
 
 const SKY = /* wgsl */ `
 struct SkyOut { @builtin(position) pos: vec4<f32>, @location(0) ndc: vec2<f32> };
+fn cloudHash(p0: vec2<f32>) -> f32 {
+  var p = fract(p0 * vec2<f32>(123.34, 456.21));
+  p += vec2<f32>(dot(p, p + vec2<f32>(45.32, 45.32)));
+  return fract(p.x * p.y);
+}
+fn cloudNoise(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  var f = fract(p);
+  f = f * f * (vec2<f32>(3.0, 3.0) - 2.0 * f);
+  let a = cloudHash(i);
+  let b = cloudHash(i + vec2<f32>(1.0, 0.0));
+  let c = cloudHash(i + vec2<f32>(0.0, 1.0));
+  let d = cloudHash(i + vec2<f32>(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+fn cloudFbm(p: vec2<f32>) -> f32 {
+  return cloudNoise(p) * 0.58
+    + cloudNoise(p * 2.13 + vec2<f32>(17.7, 17.7)) * 0.28
+    + cloudNoise(p * 4.71 - vec2<f32>(8.2, 8.2)) * 0.14;
+}
 @vertex fn vs(@builtin(vertex_index) i: u32) -> SkyOut {
   var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
   var o: SkyOut;
@@ -42,7 +62,22 @@ struct SkyOut { @builtin(position) pos: vec4<f32>, @location(0) ndc: vec2<f32> }
     + g.camRight.xyz * (in.ndc.x * g.camFwd.w * g.camRight.w)
     + g.camUp.xyz * (in.ndc.y * g.camFwd.w));
   let t = clamp(dir.y, 0.0, 1.0);
-  return vec4<f32>(mix(HORIZON, ZENITH, pow(t, 0.55)), 1.0);
+  var sky = mix(HORIZON, ZENITH, pow(t, 0.55));
+  let deckHeight = select(2800.0, 1700.0, g.camPos.y > 2600.0);
+  let travel = select(-1.0, (deckHeight - g.camPos.y) / dir.y, abs(dir.y) > 0.012);
+  if (travel > 0.0 && travel < 65000.0) {
+    let hit = g.camPos.xyz + dir * travel;
+    let uv = hit.xz * 0.000105;
+    let broad = cloudFbm(uv * 1.35);
+    let detail = cloudFbm(uv * 3.6 + vec2<f32>(4.2, 9.1));
+    let density = smoothstep(0.49, 0.72, broad * 0.78 + detail * 0.22);
+    let horizonFade = 1.0 - smoothstep(28000.0, 65000.0, travel);
+    let cloudAlpha = density * horizonFade * 0.88;
+    let shade = 0.82 + detail * 0.18;
+    let cloudColor = vec3<f32>(0.91, 0.93, 0.94) * shade;
+    sky = mix(sky, cloudColor, cloudAlpha);
+  }
+  return vec4<f32>(sky, 1.0);
 }
 `;
 

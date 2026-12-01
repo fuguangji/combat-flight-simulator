@@ -39,10 +39,48 @@ void main() {
 const SKY_FS = HEAD + COMMON_FS + /* glsl */ `
 in vec2 vNdc;
 out vec4 outColor;
+float cloudHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += vec2(dot(p, p + vec2(45.32)));
+  return fract(p.x * p.y);
+}
+float cloudNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = cloudHash(i);
+  float b = cloudHash(i + vec2(1.0, 0.0));
+  float c = cloudHash(i + vec2(0.0, 1.0));
+  float d = cloudHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float cloudFbm(vec2 p) {
+  float n = cloudNoise(p) * 0.58;
+  n += cloudNoise(p * 2.13 + 17.7) * 0.28;
+  n += cloudNoise(p * 4.71 - 8.2) * 0.14;
+  return n;
+}
 void main() {
   vec3 dir = normalize(uFwd.xyz + uRight.xyz * (vNdc.x * uFwd.w * uRight.w) + uUp.xyz * (vNdc.y * uFwd.w));
   float t = clamp(dir.y, 0.0, 1.0);
-  outColor = vec4(mix(HORIZON, ZENITH, pow(t, 0.55)), 1.0);
+  vec3 sky = mix(HORIZON, ZENITH, pow(t, 0.55));
+
+  // Two selectable cloud decks let the aircraft see clouds above or below its current altitude.
+  float deckHeight = uCamPos.y > 2600.0 ? 1700.0 : 2800.0;
+  float travel = abs(dir.y) > 0.012 ? (deckHeight - uCamPos.y) / dir.y : -1.0;
+  if (travel > 0.0 && travel < 65000.0) {
+    vec3 hit = uCamPos.xyz + dir * travel;
+    vec2 uv = hit.xz * 0.000105;
+    float broad = cloudFbm(uv * 1.35);
+    float detail = cloudFbm(uv * 3.6 + vec2(4.2, 9.1));
+    float density = smoothstep(0.49, 0.72, broad * 0.78 + detail * 0.22);
+    float horizonFade = 1.0 - smoothstep(28000.0, 65000.0, travel);
+    float cloudAlpha = density * horizonFade * 0.88;
+    float shade = 0.82 + detail * 0.18;
+    vec3 cloudColor = vec3(0.91, 0.93, 0.94) * shade;
+    sky = mix(sky, cloudColor, cloudAlpha);
+  }
+  outColor = vec4(sky, 1.0);
 }`;
 
 const GROUND_VS = HEAD + /* glsl */ `
