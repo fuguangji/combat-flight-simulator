@@ -21,6 +21,10 @@ describe('aircraft JSON files', () => {
       const hullPoints = raw(f).physics.hull.length;
       expect(def.toPhysicsArray().length, f).toBe(PHYSICS_KEYS.length + 3 * hullPoints);
       expect(def.fovY).toBeGreaterThan(0.5);
+      expect(def.exhaust.nozzles.length, f).toBeGreaterThan(0);
+      expect(def.exhaust.length, f).toBeGreaterThan(0);
+      expect(def.exhaust.smokeDensity, f).toBeGreaterThanOrEqual(0);
+
     }
   });
 

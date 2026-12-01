@@ -98,7 +98,7 @@ export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | nu
     return config;
   }
   if (!definition) return null;
-  const config = preserveAircraftModel(key, addFallbackAnimations(normalizeAircraftVisualConfig(createProceduralAircraftConfig(definition.id))));
+  const config = preserveAircraftModel(key, addFallbackAnimations(normalizeAircraftVisualConfig(createProceduralAircraftConfig(definition.id, definition.exhaust.nozzles))));
   config.name = definition.displayName;
   config.aircraftKey = key;
   return config;
@@ -111,7 +111,7 @@ export function loadAircraftVisual(key: string, id: number): AircraftVisualLoadR
   const embedded = definition?.visual;
   const raw: AircraftVisualInput = embedded ?? (path
     ? visualModules[path] as AircraftVisualInput
-    : createProceduralAircraftConfig(id));
+    : createProceduralAircraftConfig(id, definition?.exhaust.nozzles));
   const config = preserveAircraftModel(key, embedded
     ? normalizeAircraftVisualConfig(raw)
     : path

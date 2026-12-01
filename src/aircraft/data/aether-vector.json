@@ -120,5 +120,24 @@
         0
       ]
     ]
+  },
+  "effects": {
+    "exhaust": {
+      "nozzles": [
+        [
+          -3.17,
+          -0.02,
+          0
+        ]
+      ],
+      "flameColor": "#5AA8FF",
+      "coreColor": "#E8F8FF",
+      "smokeColor": "#71828A",
+      "length": 1.35,
+      "width": 0.28,
+      "afterburnerMultiplier": 1.8,
+      "smokeDensity": 0.018,
+      "powerThreshold": 0.24
+    }
   }
 }

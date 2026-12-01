@@ -4,6 +4,7 @@ import type { AircraftSnapshot } from '../physics/stateLayout';
 import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
 import { CockpitMfd } from './mfd';
+import { AircraftExhaustEffect } from '../rendering/aircraftExhaust';
 import type { Renderer } from '../rendering/Renderer';
 
 /**
@@ -20,11 +21,12 @@ export class AircraftView {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100_000);
   private readonly trafficRoot = new THREE.Group();
-  private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController }>();
+  private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect }>();
   private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> = [];
   private playerSnapshot: AircraftSnapshot | null = null;
   private model: THREE.Group | null = null;
   private controller: AircraftModelController | null = null;
+  private playerExhaust: AircraftExhaustEffect | null = null;
   private cockpitControlGroups: THREE.Group[] = [];
   private readonly mfd = new CockpitMfd();
   private readonly cockpitRaycaster = new THREE.Raycaster();
@@ -78,6 +80,7 @@ export class AircraftView {
     this.mfd.setAircraft(definition);
     const loaded = loadAircraftVisual(definition.key, definition.id);
     this.model = loaded.model;
+    this.playerExhaust = new AircraftExhaustEffect(this.model, definition.exhaust);
     this.model.name = `${definition.key}:runtime-airframe`;
     // Convert body-frame (forward, up, right) into Three.js (right, up, backward).
     this.model.scale.setScalar(1); // eyeOffset and geometry now share the exact aircraft metre scale.
@@ -180,7 +183,11 @@ export class AircraftView {
         root.userData.aircraftKey = definition.key;
         root.add(loaded.model);
         this.trafficRoot.add(root);
-        visual = { root, controller: new AircraftModelController(loaded.model, loaded.config.components) };
+        visual = {
+          root,
+          controller: new AircraftModelController(loaded.model, loaded.config.components),
+          exhaust: new AircraftExhaustEffect(loaded.model, definition.exhaust),
+        };
         this.trafficModels.set(traffic.id, visual);
       }
 
@@ -195,6 +202,7 @@ export class AircraftView {
       visual.root.visible = relativePosition.lengthSq() < 50_000 * 50_000;
       visual.controller.setControls({ pitch: state.elevator });
       visual.controller.update(deltaSeconds);
+      visual.exhaust.update(state, deltaSeconds);
     }
 
     for (const [id, visual] of this.trafficModels) {
@@ -202,7 +210,8 @@ export class AircraftView {
     }
   }
 
-  private disposeTrafficModel(id: string, visual: { root: THREE.Group; controller: AircraftModelController }): void {
+  private disposeTrafficModel(id: string, visual: { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect }): void {
+    visual.exhaust.dispose();
     this.trafficRoot.remove(visual.root);
     visual.root.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -282,6 +291,7 @@ export class AircraftView {
     this.camera.rotation.set(pitch, -yaw, 0, 'YXZ');
     this.camera.updateMatrixWorld(true);
     this.controller?.update(deltaSeconds);
+    if (this.playerSnapshot) this.playerExhaust?.update(this.playerSnapshot, deltaSeconds);
     this.updateTrafficModels(deltaSeconds);
     this.renderer.render(this.scene, this.camera);
   }
@@ -313,6 +323,8 @@ export class AircraftView {
   private disposeModel(): void {
     if (!this.model) return;
     this.scene.remove(this.model);
+    this.playerExhaust?.dispose();
+    this.playerExhaust = null;
     this.model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh || mesh.userData.cockpitMfd) return;

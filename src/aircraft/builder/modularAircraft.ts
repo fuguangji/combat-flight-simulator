@@ -281,7 +281,7 @@ export function createModularAircraft(input: AircraftVisualInput): THREE.Group {
 }
 
 /** Editable fallback layout used by aircraft without a dedicated visuals JSON file. */
-export function createProceduralAircraftConfig(id: number): LegacyAircraftVisualConfig {
+export function createProceduralAircraftConfig(id: number, exhaustNozzles?: Vec3Tuple[]): LegacyAircraftVisualConfig {
   const palette = ['#738d83', '#8d9b92', '#586d78', '#536b78', '#899c88', '#59666b', '#7d8c95', '#596c75'];
   const body = palette[id % palette.length];
   const wing = palette[(id + 2) % palette.length];
@@ -313,11 +313,18 @@ export function createProceduralAircraftConfig(id: number): LegacyAircraftVisual
       position: [0, 0.15, twinTail ? side * 0.48 : 0], color: body,
       vertices: [[-2.5, 0.18], [-1.2, 1.5], [-0.75, 1.42], [-0.85, 0.12]],
     });
-    if (twinEngine || side === 1) {
-      parts.push({ id: `engine-nozzle-${side}`, shape: 'cylinder', radiusTop: 0.19, radiusBottom: 0.24, height: 0.8, radialSegments: 16, position: [-2.75, -0.02, twinEngine ? side * 0.48 : 0], rotation: [0, 0, Math.PI / 2], color: '#273c3a', metalness: 0.9, roughness: 0.24 });
-      parts.push({ id: `engine-inner-${side}`, shape: 'cylinder', radius: 0.13, height: 0.035, radialSegments: 16, position: [-3.17, -0.02, twinEngine ? side * 0.48 : 0], rotation: [0, 0, Math.PI / 2], color: '#6a9d8c' });
-    }
   }
+  const engineExits = exhaustNozzles?.length
+    ? exhaustNozzles
+    : twinEngine
+      ? [[-3.17, -0.02, -0.48], [-3.17, -0.02, 0.48]] as Vec3Tuple[]
+      : [[-3.17, -0.02, 0]] as Vec3Tuple[];
+  engineExits.forEach(([x, y, z], index) => {
+    parts.push(
+      { id: `engine-nozzle-${index + 1}`, shape: 'cylinder', radiusTop: 0.19, radiusBottom: 0.24, height: 0.8, radialSegments: 16, position: [x + 0.42, y, z], rotation: [0, 0, Math.PI / 2], color: '#273c3a', metalness: 0.9, roughness: 0.24 },
+      { id: `engine-inner-${index + 1}`, shape: 'cylinder', radius: 0.13, height: 0.035, radialSegments: 16, position: [x, y, z], rotation: [0, 0, Math.PI / 2], color: '#6a9d8c' },
+    );
+  });
   // Shared physical cockpit layout for generated V2-compatible fallback airframes.
   // All geometry stays in aircraft body coordinates (+X forward, +Y up, +Z right).
   parts.push(
