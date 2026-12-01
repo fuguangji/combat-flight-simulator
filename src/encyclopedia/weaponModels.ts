@@ -245,6 +245,55 @@ export function buildWeaponModel(id: string, colorHex: string): THREE.Group {
   return instantiate(kit);
 }
 
+/**
+ * Serializes the encyclopedia's fictional display model into the same editable visual format
+ * used by the appearance editor. Only mesh geometry and materials are exported.
+ */
+export function buildWeaponVisualConfig(id: string, colorHex: string, displayName = id): import('../aircraft/builder/modularAircraft').AircraftVisualConfig {
+  const root = buildWeaponModel(id, colorHex);
+  root.updateMatrixWorld(true);
+  const inverseRoot = root.matrixWorld.clone().invert();
+  const parts: import('../aircraft/builder/modularAircraft').AircraftVisualPart[] = [];
+  let index = 0;
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const geometry = object.geometry.clone();
+    const relative = inverseRoot.clone().multiply(object.matrixWorld);
+    geometry.applyMatrix4(relative);
+    const position = geometry.getAttribute('position');
+    if (!position || position.count < 3) { geometry.dispose(); return; }
+    const meshIndex = geometry.index?.array;
+    const meshIndices = meshIndex
+      ? Array.from(meshIndex)
+      : Array.from({ length: position.count }, (_, vertex) => vertex);
+    const material = (Array.isArray(object.material) ? object.material[0] : object.material) as THREE.MeshStandardMaterial;
+    const materialColor = material.color?.getHexString?.() ?? '8795a8';
+    parts.push({
+      id: `${id}-mesh-${++index}`,
+      componentId: 'missile-root',
+      name: object.userData.part ? String(object.userData.part) : object.name || `外觀細節 ${index}`,
+      shape: 'mesh',
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      meshVertices: Array.from(position.array),
+      meshIndices,
+      color: `#${materialColor}`,
+      metalness: material.metalness ?? 0.5,
+      roughness: material.roughness ?? 0.4,
+      opacity: material.opacity ?? 1,
+    });
+    geometry.dispose();
+  });
+  if (!parts.length) throw new Error(`「${id}」沒有可匯出的網格`);
+  return {
+    version: 2,
+    name: displayName,
+    components: [{ id: 'missile-root', name: displayName }],
+    parts,
+  };
+}
+
 export function weaponAnchors(id: string, colorHex: string): Anchor[] {
   buildWeaponModel(id, colorHex);
   return cache.get(`${id}|${colorHex}`)?.anchors ?? [];
