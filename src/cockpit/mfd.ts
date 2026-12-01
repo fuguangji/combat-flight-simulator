@@ -10,7 +10,7 @@ type RightMode = 'RADAR' | 'FLIGHT';
 
 type FlightEventDetail = { snapshot?: AircraftSnapshot; heading?: number };
 
-/** Cockpit-mounted displays. The pod feed is a second, low-resolution view of the same world renderer. */
+/** Cockpit-mounted displays. The pod feed is a low-resolution pass on the primary renderer. */
 export class CockpitMfd {
   readonly group = new THREE.Group();
   private readonly leftCanvas = document.createElement('canvas');
@@ -35,6 +35,7 @@ export class CockpitMfd {
   private podBaseFov = 58 * Math.PI / 180;
   private podFov = this.podBaseFov;
   private annotations: Array<{ id: string; x: number; y: number; label?: string; type?: string }> = [];
+  private podRenderPending = false;
 
   private readonly frame = (): void => {
     if (this.disposed) return;
@@ -149,6 +150,11 @@ export class CockpitMfd {
 
   private onLandingGuidance = (event: Event): void => {
     this.landing = (event as CustomEvent<typeof this.landing>).detail;
+    if (this.landing) {
+      const lateral = this.landing.lateralError ?? 0;
+      const glide = this.landing.glideError ?? 0;
+      this.annotations = [{ id: 'landing-reference', type: 'landing', label: 'APPROACH REF', x: 0.5 + Math.max(-0.42, Math.min(0.42, lateral / 120)), y: 0.5 + Math.max(-0.35, Math.min(0.35, glide / 100)) }];
+    } else this.annotations = [];
     this.frame();
   };
 
@@ -255,23 +261,34 @@ export class CockpitMfd {
       } else ctx.fillText('WAITING FOR FLIGHT DATA', 24, 252);
     } else if (this.snapshot && this.worldRenderer?.renderToImageData) {
       const camera = this.makePodCamera();
-      if (camera) {
-        const frame = this.worldRenderer.renderToImageData(camera, 256, 160);
-        const pixels = frame.data;
-        for (let i = 0; i < pixels.length; i += 4) { const y = Math.round(pixels[i] * 0.2126 + pixels[i + 1] * 0.7152 + pixels[i + 2] * 0.0722); pixels[i] = pixels[i + 1] = pixels[i + 2] = y; }
-        this.podCanvas.getContext('2d')?.putImageData(frame, 0, 0);
-        ctx.imageSmoothingEnabled = false; ctx.drawImage(this.podCanvas, 22, 62, 468, 180); this.drawPodAnnotations(ctx);
+      if (camera && !this.podRenderPending) {
+        this.podRenderPending = true;
+        const rendered = this.worldRenderer.renderToImageData(camera, 256, 160);
+        void Promise.resolve(rendered).then((frame) => {
+          this.podRenderPending = false;
+          if (this.disposed || this.leftMode !== 'POD') return;
+          const pixels = frame.data;
+          for (let i = 0; i < pixels.length; i += 4) { const y = Math.round(pixels[i] * 0.2126 + pixels[i + 1] * 0.7152 + pixels[i + 2] * 0.0722); pixels[i] = pixels[i + 1] = pixels[i + 2] = y; }
+          this.podCanvas.getContext('2d')?.putImageData(frame, 0, 0);
+          this.drawFrame(this.leftContext, 'POD CAMERA', 'LIVE WORLD VIEW');
+          this.leftContext.imageSmoothingEnabled = false;
+          this.leftContext.drawImage(this.podCanvas, 22, 62, 468, 180);
+          this.drawPodAnnotations(this.leftContext);
+          this.leftContext.fillStyle = '#a8ffc9'; this.leftContext.font = '13px ui-monospace, monospace'; this.leftContext.textAlign = 'left';
+          this.leftContext.fillText('DOWNWARD OBSERVATION CAMERA', 24, 252);
+          this.drawLeftFooter(this.leftContext); this.leftTexture.needsUpdate = true;
+        }).catch(() => { this.podRenderPending = false; });
       }
       ctx.fillStyle = '#a8ffc9';
       ctx.font = '13px ui-monospace, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('EXTERNAL CAMERA · WORLD RENDER', 24, 252);
+      ctx.fillText('DOWNWARD OBSERVATION CAMERA', 24, 252);
     } else {
       ctx.fillStyle = '#789f89';
       ctx.font = '17px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(this.snapshot ? 'INITIALIZING POD VIDEO…' : 'WAITING FOR FLIGHT DATA', 256, 150);
-      if (this.leftMode === 'POD' && !this.worldRenderer?.renderToImageData) ctx.fillText('POD FEED NOT AVAILABLE ON THIS RENDERER', 256, 178);
+      if (this.leftMode === 'POD' && !this.worldRenderer?.renderToImageData) ctx.fillText('POD FEED NOT AVAILABLE', 256, 178);
     }
     this.drawLeftFooter(ctx);
   }
