@@ -37,6 +37,7 @@ export class CockpitSceneControls {
     throttle.userData.cockpitAnchor = 'right';
     this.groups.push(throttle);
     window.addEventListener('cfs:throttle-state', this.onThrottleState);
+    window.addEventListener('cfs:autopilot-state', this.onAutopilotState);
     this.aircraftView.setCockpitControls(this.groups);
     this.host.addEventListener('pointerdown', this.onPointerDown, true);
     this.host.addEventListener('pointermove', this.onPointerMove);
@@ -117,6 +118,20 @@ export class CockpitSceneControls {
   private onThrottleState = (event: Event): void => {
     const value = (event as CustomEvent<{ value?: number }>).detail?.value;
     if (typeof value === 'number') this.setThrottleVisual(value);
+  };
+
+  private onAutopilotState = (event: Event): void => {
+    const enabled = Boolean((event as CustomEvent<{ enabled?: boolean }>).detail?.enabled);
+    const updated = new Set<Control>();
+    for (const group of this.groups) {
+      group.traverse((object) => {
+        const control = object.userData.control as Control | undefined;
+        if (!control || control.label !== 'AUTO' || updated.has(control)) return;
+        updated.add(control);
+        control.state = enabled;
+        if (control.lever) control.lever.rotation.z = enabled ? 0.62 : -0.62;
+      });
+    }
   };
 
   private onPointerMove = (event: PointerEvent): void => {
@@ -255,6 +270,7 @@ export class CockpitSceneControls {
     this.host.removeEventListener('pointerup', this.onPointerEnd);
     this.host.removeEventListener('pointercancel', this.onPointerEnd);
     window.removeEventListener('cfs:throttle-state', this.onThrottleState);
+    window.removeEventListener('cfs:autopilot-state', this.onAutopilotState);
     window.removeEventListener('cfs:touch-mode', this.onTouchMode);
     this.style.remove();
     this.groups.forEach((group) => {
