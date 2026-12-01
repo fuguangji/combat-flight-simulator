@@ -11,6 +11,7 @@ export interface AircraftComponentAnimation {
   min?: number;
   max?: number;
 }
+export interface MissileVisualAnimation { channel: 'spin' | 'pulse' | 'vibration'; axis: 'x' | 'y' | 'z'; min?: number; max?: number; }
 export interface AircraftVisualComponent {
   id: string;
   name: string;
@@ -19,6 +20,8 @@ export interface AircraftVisualComponent {
   rotation?: Vec3Tuple;
   scale?: Vec3Tuple;
   animation?: AircraftComponentAnimation;
+  /** Cosmetic preview only; never consumed by simulation systems. */
+  visualAnimation?: MissileVisualAnimation;
 }
 export interface AircraftVisualPart {
   id: string;
@@ -87,6 +90,10 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
       if (value !== undefined && !validVec3(value)) throw new Error(`組件「${component.name}」的 ${label} 必須是三個有限數值`);
     }
     const animation = component.animation;
+    if (component.visualAnimation) {
+      if (!['spin', 'pulse', 'vibration'].includes(component.visualAnimation.channel) || !['x', 'y', 'z'].includes(component.visualAnimation.axis)) throw new Error(`組件「${component.name}」的外觀動畫設定無效`);
+      if ((component.visualAnimation.min !== undefined && !Number.isFinite(component.visualAnimation.min)) || (component.visualAnimation.max !== undefined && !Number.isFinite(component.visualAnimation.max))) throw new Error(`組件「${component.name}」的外觀動畫參數無效`);
+    }
     if (!animation) continue;
     if (!['pitch', 'roll', 'yaw', 'gear', 'flaps', 'canopy'].includes(animation.channel)) throw new Error(`組件「${component.name}」的動畫通道無效`);
     if (!['x', 'y', 'z'].includes(animation.axis)) throw new Error(`組件「${component.name}」的動畫軸無效`);
