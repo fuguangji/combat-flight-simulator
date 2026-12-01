@@ -5,6 +5,7 @@ import type { CameraState } from '../rendering/Renderer';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { CombatSimulation, distanceBetween, type CombatContact, type CombatTargetKind } from './simulation';
 import { CombatAircraftEntity, type AIFlightBehavior } from './aircraftEntity';
+import { collectAiTrafficVisuals, createAiCrashVisual, type AiCrashVisual } from './aiAircraftVisuals';
 import { CombatProjectileScene } from './projectileScene';
 import { SITE_MARKERS, RUNWAYS, airportBuildings } from '../world/sites';
 import { sampleTerrain } from '../terrain/procedural';
@@ -36,6 +37,7 @@ export class ArcadeProjectileSystem {
   private readonly airEntities = new Map<string, CombatAircraftEntity>();
   private readonly airframeById = new Map<string, AircraftDefinition>();
   private readonly latestAirSnapshots = new Map<string, AircraftSnapshot>();
+  private readonly crashedAirVisuals = new Map<string, AiCrashVisual>();
   private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
   private equipment: EquipmentId = 'nova17';
@@ -309,14 +311,20 @@ export class ArcadeProjectileSystem {
 
   private crashAiAircraft(id: string, now: number, reason: string): void {
     const entity = this.airEntities.get(id);
-    if (!entity || this.pendingAiRespawns.has(id)) return;
+    const aircraft = this.airframeById.get(id);
+    const snapshot = this.latestAirSnapshots.get(id);
+    if (!entity || !aircraft || !snapshot || this.pendingAiRespawns.has(id)) return;
+
+    // Keep a frozen visual snapshot for the breakup animation before disposing physics.
+    this.crashedAirVisuals.set(id, createAiCrashVisual(id, aircraft.key, snapshot, now + 5200));
     entity.pause();
     entity.dispose();
     this.airEntities.delete(id);
     this.airframeById.delete(id);
     this.latestAirSnapshots.delete(id);
     this.simulation.destroyAirContact(id);
-    this.pendingAiRespawns.set(id, now + 4500 + Math.random() * 4500);
+    // Leave enough time for the 5-second breakup and final smoke fade before respawning.
+    this.pendingAiRespawns.set(id, now + 6500 + Math.random() * 3000);
     this.setMessage(`${id} · ${reason} · 機場重新派遣中`, 2400);
   }
 
@@ -423,12 +431,16 @@ export class ArcadeProjectileSystem {
       }
     }
 
-    const trafficVisuals = [...this.latestAirSnapshots.entries()].flatMap(([id, snapshot]) => {
+    const liveVisuals = [...this.latestAirSnapshots.entries()].flatMap(([id, snapshot]) => {
       const aircraft = this.airframeById.get(id);
       const contact = this.simulation.getContact(id);
       if (!aircraft || !contact?.alive || snapshot.crashed) return [];
       return [{ id, aircraftKey: aircraft.key, snapshot }];
     });
+    const trafficVisuals = collectAiTrafficVisuals(liveVisuals, [...this.crashedAirVisuals.values()], now);
+    for (const [id, wreck] of this.crashedAirVisuals) {
+      if (wreck.expiresAt <= now) this.crashedAirVisuals.delete(id);
+    }
     window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
   }
 
@@ -438,6 +450,7 @@ export class ArcadeProjectileSystem {
     this.airEntities.clear();
     this.airframeById.clear();
     this.latestAirSnapshots.clear();
+    this.crashedAirVisuals.clear();
     window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: [] } }));
     this.airEntitiesReady = false;
     this.airEntitiesStarting = null;
@@ -601,6 +614,7 @@ export class ArcadeProjectileSystem {
     this.notifiedDestroyed.add(contact.id);
     this.setMessage(`${contact.id} 摧毀 · 任務目標 ${this.simulation.destroyedCount}`, 2200);
     window.dispatchEvent(new CustomEvent('cfs:target-destroyed', { detail: { id: contact.id, kind: contact.kind } }));
+    if (contact.kind === 'air') this.crashAiAircraft(contact.id, performance.now(), '擊落');
     if (contact.kind === 'ground') window.dispatchEvent(new CustomEvent('cfs:terrain-damaged', { detail: { id: contact.id } }));
   }
 
