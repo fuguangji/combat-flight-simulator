@@ -12,6 +12,7 @@ export class CombatAircraftEntity {
   private readonly physics = new PhysicsClient();
   private readonly center: Vec3;
   private paused = false;
+  private takeoffGroundLevel: number | null;
 
   constructor(
     readonly id: string,
@@ -23,8 +24,10 @@ export class CombatAircraftEntity {
     private readonly initialSpeed = cruiseSpeed,
     private readonly avoidanceReliability = 0.82,
     readonly behavior: AIFlightBehavior = 'cruise',
+    groundLevel: number | null = null,
   ) {
     this.center = [...position];
+    this.takeoffGroundLevel = groundLevel;
   }
 
   async start(wasmUrl: string, aircraft: AircraftDefinition): Promise<void> {
@@ -32,13 +35,14 @@ export class CombatAircraftEntity {
     const yawRotation: Quat = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
     const pitchRotation: Quat = [0, 0, Math.sin(aircraft.startAlpha / 2), Math.cos(aircraft.startAlpha / 2)];
     const orientation = quatMultiply(yawRotation, pitchRotation);
-    const velocity: Vec3 = [
+    const velocity: Vec3 = this.takeoffGroundLevel === null ? [
       Math.sin(this.heading) * this.initialSpeed,
       0,
       -Math.cos(this.heading) * this.initialSpeed,
-    ];
+    ] : [0, 0, 0];
     await this.physics.start(wasmUrl, aircraft.toPhysicsArray(), {
       initialState: { position: [...this.center], velocity, orientation },
+      groundLevel: this.takeoffGroundLevel ?? undefined,
     });
   }
 
@@ -50,6 +54,20 @@ export class CombatAircraftEntity {
     if (this.paused) return null;
     const snapshot = this.physics.sample(nowMs);
     if (!snapshot) return null;
+    if (this.takeoffGroundLevel !== null) {
+      if (snapshot.altitude > this.takeoffGroundLevel + 120) {
+        this.takeoffGroundLevel = null;
+      } else {
+        const rotationSpeed = this.cruiseSpeed * 0.72;
+        this.physics.setControls({
+          throttle: 1,
+          pitch: snapshot.airspeed >= rotationSpeed ? 0.18 : 0.02,
+          roll: 0,
+          yaw: 0,
+        });
+        return snapshot;
+      }
+    }
     const attitude = attitudeFromQuat(snapshot.orientation);
     const pathAngle = this.heading + snapshot.time * this.orbitRate;
     let waypoint: Vec3 = [
