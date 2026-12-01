@@ -312,8 +312,9 @@ export class ArcadeProjectileSystem {
   private crashAiAircraft(id: string, now: number, reason: string): void {
     const entity = this.airEntities.get(id);
     const aircraft = this.airframeById.get(id);
-    const snapshot = this.latestAirSnapshots.get(id);
-    if (!entity || !aircraft || !snapshot || this.pendingAiRespawns.has(id)) return;
+    const contact = this.simulation.getContact(id);
+    if (!entity || !aircraft || !contact || this.pendingAiRespawns.has(id)) return;
+    const snapshot = this.latestAirSnapshots.get(id) ?? this.snapshotFromContact(contact);
 
     // Keep a frozen visual snapshot for the breakup animation before disposing physics.
     this.crashedAirVisuals.set(id, createAiCrashVisual(id, aircraft.key, snapshot, now + 5200));
@@ -326,6 +327,44 @@ export class ArcadeProjectileSystem {
     // Leave enough time for the 5-second breakup and final smoke fade before respawning.
     this.pendingAiRespawns.set(id, now + 6500 + Math.random() * 3000);
     this.setMessage(`${id} · ${reason} · 機場重新派遣中`, 2400);
+  }
+
+  private snapshotFromContact(contact: CombatContact): AircraftSnapshot {
+    const speed = Math.hypot(contact.velocity[0], contact.velocity[1], contact.velocity[2]);
+    const heading = Math.atan2(contact.velocity[0], -contact.velocity[2]);
+    return {
+      time: this.latestSnapshot?.time ?? 0,
+      position: [...contact.position],
+      orientation: [0, Math.sin(heading * 0.5), 0, Math.cos(heading * 0.5)],
+      velocity: [...contact.velocity],
+      angularVelocity: [0, 0, 0],
+      crashed: true,
+      airspeed: speed,
+      altitude: contact.position[1],
+      mach: 0,
+      alpha: 0,
+      beta: 0,
+      loadFactor: 1,
+      throttle: 0,
+      dynamicPressure: 0,
+      stallWarning: false,
+      crashKind: 0,
+      crashTime: 0,
+      impactTime: 99,
+      warnMask: 0,
+      warnLevel: 0,
+      warnPrimary: -1,
+      fuel: 0,
+      power: 0,
+      afterburner: false,
+      gLimiting: false,
+      thrust: 0,
+      gAvailable: 0,
+      elevator: 0,
+      landed: false,
+      landingKind: 0,
+      landingSink: 0,
+    };
   }
 
   private async respawnAiAircraft(id: string): Promise<void> {
