@@ -8886,11 +8886,12 @@
     ],
     "flameColor": "#65b8ff",
     "coreColor": "#ebfdff",
-    "smokeColor": "#7c8b91",
+    "smokeColor": "#555B60",
     "length": 2.75,
     "width": 0.3,
     "afterburnerMultiplier": 2,
     "smokeDensity": 1,
+    "smokeLifetimeSeconds": 10.5,
     "powerThreshold": 0.01
   }
 }
