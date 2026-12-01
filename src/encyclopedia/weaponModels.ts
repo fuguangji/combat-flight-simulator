@@ -262,10 +262,12 @@ export function buildWeaponVisualConfig(id: string, colorHex: string, displayNam
     geometry.applyMatrix4(relative);
     const position = geometry.getAttribute('position');
     if (!position || position.count < 3) { geometry.dispose(); return; }
-    const meshIndex = geometry.index?.array;
-    const meshIndices: number[] = meshIndex
-      ? Array.from(meshIndex as ArrayLike<number>)
-      : Array.from({ length: position.count }, (_, vertex) => vertex);
+    const meshIndices: number[] = [];
+    if (geometry.index) {
+      for (let vertex = 0; vertex < geometry.index.count; vertex++) meshIndices.push(geometry.index.getX(vertex));
+    } else {
+      for (let vertex = 0; vertex < position.count; vertex++) meshIndices.push(vertex);
+    }
     const material = (Array.isArray(object.material) ? object.material[0] : object.material) as THREE.MeshStandardMaterial;
     const materialColor = material.color?.getHexString?.() ?? '8795a8';
     parts.push({
@@ -276,7 +278,7 @@ export function buildWeaponVisualConfig(id: string, colorHex: string, displayNam
       position: [0, 0, 0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
-      meshVertices: Array.from(position.array),
+      meshVertices: Array.from(position.array as ArrayLike<number>),
       meshIndices,
       color: `#${materialColor}`,
       metalness: material.metalness ?? 0.5,
