@@ -263,8 +263,8 @@ export function buildWeaponVisualConfig(id: string, colorHex: string, displayNam
     const position = geometry.getAttribute('position');
     if (!position || position.count < 3) { geometry.dispose(); return; }
     const meshIndex = geometry.index?.array;
-    const meshIndices = meshIndex
-      ? Array.from(meshIndex)
+    const meshIndices: number[] = meshIndex
+      ? Array.from(meshIndex as ArrayLike<number>)
       : Array.from({ length: position.count }, (_, vertex) => vertex);
     const material = (Array.isArray(object.material) ? object.material[0] : object.material) as THREE.MeshStandardMaterial;
     const materialColor = material.color?.getHexString?.() ?? '8795a8';
