@@ -85,6 +85,7 @@ export class AircraftCrashEffect {
 
     for (const original of candidates) {
       const fragment = original.clone(true);
+      fragment.name = original.name ? `${original.name}:crash-fragment` : 'aircraft-crash-fragment';
       const position = new THREE.Vector3();
       const quaternion = new THREE.Quaternion();
       const scale = new THREE.Vector3();
