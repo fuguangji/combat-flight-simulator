@@ -20,6 +20,7 @@ export class CombatAircraftEntity {
     private readonly altitude: number,
     private readonly cruiseSpeed: number,
     private readonly initialSpeed = cruiseSpeed,
+    private readonly avoidanceReliability = 0.82,
   ) {
     this.center = [...position];
   }
@@ -59,7 +60,7 @@ export class CombatAircraftEntity {
       const horizontal = Math.hypot(dx, dz);
       const vertical = Math.abs(snapshot.position[1] - other.position[1]);
       if (horizontal < 900 && vertical < 500 && horizontal > 1) {
-        const weight = (1 - horizontal / 900) * (1 - vertical / 650);
+        const weight = (1 - horizontal / 900) * (1 - vertical / 650) * this.avoidanceReliability;
         const awayHeading = Math.atan2(dx, -dz);
         desiredHeading += wrapPi(awayHeading - desiredHeading) * weight * 0.85;
         avoidanceStrength = Math.max(avoidanceStrength, weight);
@@ -73,7 +74,7 @@ export class CombatAircraftEntity {
     const terrainClearance = snapshot.altitude - terrainHeight;
     if (terrainClearance < 420) {
       const turnSide = Math.sin(this.heading * 3.1 + snapshot.time * 0.17) >= 0 ? 1 : -1;
-      desiredHeading += turnSide * clamp((420 - terrainClearance) / 420, 0, 1) * 0.8;
+      desiredHeading += turnSide * clamp((420 - terrainClearance) / 420, 0, 1) * 0.8 * this.avoidanceReliability;
       avoidanceStrength = Math.max(avoidanceStrength, 0.65);
     }
     const headingError = wrapPi(desiredHeading - attitude.heading);
