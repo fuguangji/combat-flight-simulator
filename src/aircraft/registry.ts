@@ -35,7 +35,7 @@ export interface AircraftJson {
   description: string;
   cockpit: { eyeOffset: [number, number, number]; fovDeg: number; podCamera?: { offset: [number, number, number]; fovDeg: number } };
   physics: Record<string, number | number[][]>;
-  /** Visual-only exhaust settings, separate from the WASM physics scalar table. */
+  /** Legacy exhaust source retained for old aircraft records; new authoring stores this under visual.exhaust. */
   effects: { exhaust: AircraftExhaustParameters };
   /** Optional canonical visual model; editor and runtime consume this same field. */
   visual?: AircraftVisualInput;
@@ -94,9 +94,11 @@ export class AircraftDefinition {
     this.role = json.role ?? '多用途航空器';
     this.features = json.features ?? '';
     this.visual = json.visual;
+    const visualExhaust = json.visual?.version === 3 ? json.visual.exhaust : undefined;
+    const exhaust = visualExhaust ?? json.effects.exhaust;
     this.exhaust = {
-      ...json.effects.exhaust,
-      nozzles: json.effects.exhaust.nozzles.map((point) => [...point] as Vec3),
+      ...exhaust,
+      nozzles: exhaust.nozzles.map((point) => [...point] as Vec3),
     };
     this.specs = json.specs ?? { emptyMassKg: p.empty_mass as number, mtowKg: p.empty_mass as number, payloadKg: 0, fuelKg: p.fuel_capacity as number, cruiseBurnKgMin: 0, boostBurnKgMin: 0, maxMach: p.max_mach as number, gPositive: p.g_limit_pos as number, gNegative: p.g_limit_neg as number, thrustKN: (p.max_thrust_sl as number) / 1000, ceilingM: 0, rangeKm: 0 };
     this.eyeOffset = [...json.cockpit.eyeOffset];
