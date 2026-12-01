@@ -190,6 +190,7 @@ const defaultVisualExhaust = (): AircraftVisualExhaust => {
     nozzles: [[-3, 0, 0]], flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f',
     length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45,
     smokeOpacity: 0.78, smokeSize: 24, smokeLifetimeSeconds: 9, smokeSpread: 1.8, smokeDriftDistance: 15,
+    flameRadius: 0.16, flameTurbulence: 0.18, lightIntensity: 3.5, lightRange: 24, lightDecay: 2,
     powerThreshold: 0.12,
   };
 };
@@ -219,6 +220,11 @@ const fillExhaustInspector = (): void => {
   setValue('exhaust-opacity', config.exhaust.opacity ?? 1);
   setValue('exhaust-pulse-rate', config.exhaust.pulseRate ?? 12.5);
   setValue('exhaust-pulse-amplitude', config.exhaust.pulseAmplitude ?? 0.04);
+  setValue('exhaust-flame-radius', config.exhaust.flameRadius ?? config.exhaust.width / 2);
+  setValue('exhaust-flame-turbulence', config.exhaust.flameTurbulence ?? 0.18);
+  setValue('exhaust-light-intensity', config.exhaust.lightIntensity ?? 3.5);
+  setValue('exhaust-light-range', config.exhaust.lightRange ?? 24);
+  setValue('exhaust-light-decay', config.exhaust.lightDecay ?? 2);
   setValue('exhaust-threshold', config.exhaust.powerThreshold);
 };
 const commitExhaustEdit = (): void => {
@@ -246,6 +252,11 @@ const commitExhaustEdit = (): void => {
       opacity: readNumber('exhaust-opacity', 1),
       pulseRate: readNumber('exhaust-pulse-rate', 12.5),
       pulseAmplitude: readNumber('exhaust-pulse-amplitude', 0.04),
+      flameRadius: readNumber('exhaust-flame-radius', 0.16),
+      flameTurbulence: readNumber('exhaust-flame-turbulence', 0.18),
+      lightIntensity: readNumber('exhaust-light-intensity', 3.5),
+      lightRange: readNumber('exhaust-light-range', 24),
+      lightDecay: readNumber('exhaust-light-decay', 2),
       powerThreshold: readNumber('exhaust-threshold', 0.12),
     };
     renderModel(); persist();
