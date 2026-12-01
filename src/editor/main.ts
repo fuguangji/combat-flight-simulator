@@ -7,6 +7,7 @@ import { loadAircraftVisualConfig } from '../aircraft/builder/visualRepository';
 const aircraftDataModules = import.meta.glob('../aircraft/data/*.json', { eager: true, import: 'default' }) as Record<string, AircraftJson>;
 const aircraftDataByKey = new Map(Object.values(aircraftDataModules).map((aircraft) => [aircraft.key, aircraft]));
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
+import { MissileVisualController } from './missileVisualAnimation';
 import {
   createModularAircraft,
   createAircraftPart,
@@ -30,22 +31,24 @@ const viewport = $('viewport');
 const partsList = $('parts-list');
 const inspector = $('inspector') as HTMLFormElement;
 const toast = $('toast');
-const STORAGE_KEY = 'cfs-aircraft-visual-editor-v1';
+const IS_MISSILE_EDITOR = new URLSearchParams(window.location.search).get('mode') === 'missile';
+const ROOT_COMPONENT_ID = IS_MISSILE_EDITOR ? 'missile-root' : 'aircraft-root';
+const STORAGE_KEY = IS_MISSILE_EDITOR ? 'cfs-missile-visual-editor-v1' : 'cfs-aircraft-visual-editor-v1';
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const radians = Math.PI / 180;
 const degrees = 180 / Math.PI;
 
 const defaultConfig = (): AircraftVisualConfig => ({
   version: 2,
-  name: 'Untitled Aircraft',
-  components: [{ id: 'aircraft-root', name: '飛機本體' }],
+  name: IS_MISSILE_EDITOR ? 'Untitled Missile Visual' : 'Untitled Aircraft',
+  components: [{ id: ROOT_COMPONENT_ID, name: IS_MISSILE_EDITOR ? '外觀主體' : '飛機本體' }],
   parts: [],
 });
 let config: AircraftVisualConfig = defaultConfig();
 let activeAircraft: AircraftJson | null = null;
-let previewController: AircraftModelController | null = null;
+let previewController: AircraftModelController | MissileVisualController | null = null;
 let selectedId: string | null = null;
-let selectedComponentId = 'aircraft-root';
+let selectedComponentId = ROOT_COMPONENT_ID;
 let history: AircraftVisualConfig[] = [];
 let historyIndex = -1;
 let toastTimer = 0;
@@ -154,7 +157,7 @@ const renderModel = (): void => {
       }
     });
     modelRoot.add(model);
-    previewController = new AircraftModelController(model, config.components);
+    previewController = IS_MISSILE_EDITOR ? new MissileVisualController(model, config.components) : new AircraftModelController(model, config.components);
     
   } catch (error) {
     notify(error instanceof Error ? error.message : '模型建立失敗');
@@ -244,6 +247,7 @@ const fillInspector = (): void => {
     });
     const axisChannel = component.animation?.channel === 'pitch' || component.animation?.channel === 'roll' || component.animation?.channel === 'yaw';
     setValue('component-animation-channel', component.animation?.channel ?? '');
+    setValue('missile-animation-channel', component.visualAnimation?.channel ?? ''); setValue('missile-animation-axis', component.visualAnimation?.axis ?? 'x'); setValue('missile-animation-min', component.visualAnimation?.min ?? 0); setValue('missile-animation-max', component.visualAnimation?.max ?? (component.visualAnimation?.channel === 'spin' ? 4 : component.visualAnimation?.channel === 'pulse' ? .08 : .025));
     setValue('component-animation-axis', component.animation?.axis ?? 'x');
     setValue('component-animation-min', Number(((component.animation?.min ?? (axisChannel ? -Math.PI / 4 : 0)) * degrees).toFixed(2)));
     setValue('component-animation-max', Number(((component.animation?.max ?? Math.PI / 4) * degrees).toFixed(2)));
@@ -712,11 +716,9 @@ const setJsonStatus = (message: string, success = false): void => {
   jsonStatus.className = success ? 'json-success' : 'json-error';
 };
 const openJsonPanel = (mode: 'import' | 'export'): void => {
-  $('json-title').textContent = mode === 'import' ? '貼上視覺模型 JSON' : '視覺模型 JSON（可複製）';
-  $('json-help').textContent = mode === 'import'
-    ? '請貼上純視覺 V2 JSON（version、name、aircraftKey、components、parts）；也相容舊版完整機型 JSON。載入前會驗證格式並試建 3D 模型。'
-    : `只匯出目前外觀的純視覺 V2 JSON；不包含或修改 physics、cockpit、specs。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`;
-  const exportData = { ...config, aircraftKey: activeAircraft?.key ?? config.aircraftKey };
+  $('json-title').textContent = IS_MISSILE_EDITOR ? (mode === 'import' ? '貼上導彈外觀 JSON' : '導彈外觀 JSON（可複製）') : (mode === 'import' ? '貼上視覺模型 JSON' : '視覺模型 JSON（可複製）');
+  $('json-help').textContent = IS_MISSILE_EDITOR ? (mode === 'import' ? '僅接受 missile-visual v1 純外觀 JSON。' : '僅匯出模型外觀與外觀動畫；不含導引、飛行或其他遊戲系統資料。') : (mode === 'import' ? '請貼上純視覺 V2 JSON（version、name、aircraftKey、components、parts）；也相容舊版完整機型 JSON。載入前會驗證格式並試建 3D 模型。' : `只匯出目前外觀的純視覺 V2 JSON；不包含或修改 physics、cockpit、specs。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`);
+  const exportData = IS_MISSILE_EDITOR ? { kind: 'missile-visual', version: 1, visual: config } : { ...config, aircraftKey: activeAircraft?.key ?? config.aircraftKey };
   const copyButton = $('json-copy') as HTMLButtonElement;
   copyButton.disabled = true;
   jsonText.value = '';
@@ -725,7 +727,7 @@ const openJsonPanel = (mode: 'import' | 'export'): void => {
     const serialized = JSON.stringify(exportData, null, 2);
     try {
       // Validate the exact serialized payload through the same parser/model builder used on import.
-      validateEditorImportPayload(JSON.parse(serialized) as unknown);
+      if (IS_MISSILE_EDITOR) { const data = JSON.parse(serialized) as { kind?: string; version?: number; visual?: AircraftVisualInput }; if (data.kind !== 'missile-visual' || data.version !== 1 || !data.visual) throw new Error('導彈外觀 JSON 格式錯誤'); normalizeAircraftVisualConfig(data.visual); } else validateEditorImportPayload(JSON.parse(serialized) as unknown);
       jsonText.value = serialized;
       copyButton.disabled = false;
       setJsonStatus(
@@ -747,7 +749,9 @@ $('import').addEventListener('click', () => openJsonPanel('import'));
 $('json-close').addEventListener('click', () => { jsonPanel.hidden = true; });
 $('json-load').addEventListener('click', () => {
   try {
-    const parsed = JSON.parse(jsonText.value) as AircraftVisualInput | AircraftJson;
+    const raw = JSON.parse(jsonText.value) as unknown;
+    if (IS_MISSILE_EDITOR) { const data = raw as { kind?: string; version?: number; visual?: AircraftVisualInput }; if (data.kind !== 'missile-visual' || data.version !== 1 || !data.visual) throw new Error('請提供 missile-visual v1 格式；不接受機型或遊戲系統資料'); activeAircraft = null; loadConfig(normalizeAircraftVisualConfig(data.visual), '導彈純外觀資料匯入成功'); jsonPanel.hidden = true; setJsonStatus(''); return; }
+    const parsed = raw as AircraftVisualInput | AircraftJson;
     validateEditorImportPayload(parsed);
     if ('physics' in parsed && parsed.physics && 'key' in parsed) {
       const aircraft = parsed as AircraftJson;
@@ -792,21 +796,21 @@ $('delete').addEventListener('click', deleteSelected);
 $('clear-model').addEventListener('click', () => {
   if (!config.parts.length && config.components.length <= 1) return;
   if (!window.confirm('確定清空目前模型的所有組件與細節？')) return;
-  config.components = [{ id: 'aircraft-root', name: '飛機本體' }];
+  config.components = [{ id: ROOT_COMPONENT_ID, name: IS_MISSILE_EDITOR ? '外觀主體' : '飛機本體' }];
   config.parts = [];
-  selectedComponentId = 'aircraft-root';
+  selectedComponentId = ROOT_COMPONENT_ID;
   selectedId = null;
   saveHistory();
   persist();
   selectPart(null);
 });
-$('load-viper').addEventListener('click', () => { activeAircraft = null; loadConfig(viperSample as AircraftVisualInput, '已載入獨立 Viper T21 範例（非註冊機型資料）'); });
+$('load-viper').addEventListener('click', () => { if (IS_MISSILE_EDITOR) return; activeAircraft = null; loadConfig(viperSample as AircraftVisualInput, '已載入獨立 Viper T21 範例（非註冊機型資料）'); });
 $('undo').addEventListener('click', () => {
   if (historyIndex <= 0) return;
   historyIndex--;
   config = clone(history[historyIndex]);
   selectedId = config.parts.find((part) => part.id === selectedId)?.id ?? null;
-  selectedComponentId = config.components.find((component) => component.id === selectedComponentId)?.id ?? config.components[0]?.id ?? 'aircraft-root';
+  selectedComponentId = config.components.find((component) => component.id === selectedComponentId)?.id ?? config.components[0]?.id ?? ROOT_COMPONENT_ID;
   renderPartsList(); fillInspector(); renderModel(); persist(); updateHistoryButtons();
 });
 $('redo').addEventListener('click', () => {
@@ -814,7 +818,7 @@ $('redo').addEventListener('click', () => {
   historyIndex++;
   config = clone(history[historyIndex]);
   selectedId = config.parts.find((part) => part.id === selectedId)?.id ?? null;
-  selectedComponentId = config.components.find((component) => component.id === selectedComponentId)?.id ?? config.components[0]?.id ?? 'aircraft-root';
+  selectedComponentId = config.components.find((component) => component.id === selectedComponentId)?.id ?? config.components[0]?.id ?? ROOT_COMPONENT_ID;
   renderPartsList(); fillInspector(); renderModel(); persist(); updateHistoryButtons();
 });
 
@@ -852,7 +856,9 @@ const commitComponentEdit = (): void => {
   component.position = ['x','y','z'].map((axis) => readNumber(`component-pos-${axis}`, 0)) as [number,number,number];
   component.rotation = ['x','y','z'].map((axis) => readNumber(`component-rot-${axis}`, 0) * radians) as [number,number,number];
   const channel = ($('component-animation-channel') as HTMLSelectElement).value;
-  if (channel) {
+  const missileChannel = ($('missile-animation-channel') as HTMLSelectElement).value;
+  if (IS_MISSILE_EDITOR) { delete component.animation; if (missileChannel) component.visualAnimation = { channel: missileChannel as NonNullable<AircraftVisualComponent['visualAnimation']>['channel'], axis: ($('missile-animation-axis') as HTMLSelectElement).value as 'x' | 'y' | 'z', min: readNumber('missile-animation-min', 0), max: readNumber('missile-animation-max', missileChannel === 'spin' ? 4 : missileChannel === 'pulse' ? .08 : .025) }; else delete component.visualAnimation; }
+  else if (channel) {
     const axisChannel = channel === 'pitch' || channel === 'roll' || channel === 'yaw';
     component.animation = {
       channel: channel as NonNullable<AircraftVisualComponent['animation']>['channel'],
@@ -861,7 +867,7 @@ const commitComponentEdit = (): void => {
       max: readNumber('component-animation-max', 45) * radians,
     };
   } else {
-    delete component.animation;
+    delete component.animation; delete component.visualAnimation;
   }
   renderPartsList(); renderModel(); persist();
 };
@@ -872,7 +878,7 @@ $('component-inspector').addEventListener('input', (event) => {
 $('component-inspector').addEventListener('change', () => { commitComponentEdit(); saveHistory(); });
 $('component-name').addEventListener('change', () => { commitComponentEdit(); saveHistory(); });
 $('component-id').addEventListener('change', () => { commitComponentEdit(); saveHistory(); });
-['component-animation-channel', 'component-animation-axis', 'component-animation-min', 'component-animation-max'].forEach((id) => {
+['component-animation-channel', 'component-animation-axis', 'component-animation-min', 'component-animation-max', 'missile-animation-channel', 'missile-animation-axis', 'missile-animation-min', 'missile-animation-max'].forEach((id) => {
   $(id).addEventListener('change', () => { commitComponentEdit(); saveHistory(); });
 });
 
@@ -896,16 +902,14 @@ $('model-key-input').addEventListener('change', () => {
 });
 $('view-reset').addEventListener('click', () => { cameraYaw = .72; cameraPitch = .38; cameraDistance = 11; updateCamera(); });
 const readAnimationSliders = (): void => {
-  previewController?.setControls({
-    pitch: readNumber('anim-pitch', 0), roll: readNumber('anim-roll', 0), yaw: readNumber('anim-yaw', 0),
-    gear: readNumber('anim-gear', 0), flaps: readNumber('anim-flaps', 0), canopy: readNumber('anim-canopy', 0),
-  });
+  if (IS_MISSILE_EDITOR) (previewController as MissileVisualController | null)?.setControls({ spin: readNumber('anim-spin', 0), pulse: readNumber('anim-pulse', 0), vibration: readNumber('anim-vibration', 0) });
+  else (previewController as AircraftModelController | null)?.setControls({ pitch: readNumber('anim-pitch', 0), roll: readNumber('anim-roll', 0), yaw: readNumber('anim-yaw', 0), gear: readNumber('anim-gear', 0), flaps: readNumber('anim-flaps', 0), canopy: readNumber('anim-canopy', 0) });
 };
 ['pitch', 'roll', 'yaw', 'gear', 'flaps', 'canopy'].forEach((channel) => {
   $(`anim-${channel}`).addEventListener('input', readAnimationSliders);
 });
 $('animation-reset').addEventListener('click', () => {
-  ['pitch', 'roll', 'yaw', 'gear', 'flaps', 'canopy'].forEach((channel) => setValue(`anim-${channel}`, 0));
+  (IS_MISSILE_EDITOR ? ['spin', 'pulse', 'vibration'] : ['pitch', 'roll', 'yaw', 'gear', 'flaps', 'canopy']).forEach((channel) => setValue(`anim-${channel}`, 0));
   previewController?.reset();
   readAnimationSliders();
 });
@@ -974,7 +978,9 @@ resize();
 animate();
 
 populateAircraftSelector(aircraftRegistry.default.key);
-try {
+if (IS_MISSILE_EDITOR) {
+  document.title = '導彈外觀編輯器'; document.querySelector('.brand strong')!.textContent = '導彈外觀編輯器'; document.querySelector('.brand small')!.textContent = 'MISSILE VISUAL WORKBENCH'; $('editor-switch').textContent = '飛機模型編輯器 ↗'; ($('editor-switch') as HTMLAnchorElement).href = '?mode=aircraft'; $('export').textContent = '匯出導彈外觀 JSON'; $('data-mode-label').textContent = '導彈外觀資料'; $('aircraft-data-tools').setAttribute('hidden', ''); $('aircraft-animation-tools').setAttribute('hidden', ''); $('aircraft-animation-axis-tools').setAttribute('hidden', ''); $('aircraft-animation-sliders').setAttribute('hidden', ''); $('missile-animation-tools').removeAttribute('hidden'); $('missile-animation-axis-tools').removeAttribute('hidden'); $('missile-animation-sliders').removeAttribute('hidden'); $('add-cockpit').setAttribute('hidden', ''); $('add-cannon').setAttribute('hidden', ''); $('load-viper').setAttribute('hidden', ''); $('model-key-input').setAttribute('hidden', ''); document.querySelector('.modeling-notice ul')!.innerHTML = '<li><b>座標：</b>+X 前方、+Y 上方、+Z 右側；僅供外觀建模。</li><li><b>動畫：</b>旋轉、脈動、微振僅為外觀預覽。</li><li><b>資料：</b>僅匯入／匯出 missile-visual v1 外觀 JSON。</li><li><b>隔離：</b>不讀取或修改導引、飛行、武器系統資料。</li>'; const stored = localStorage.getItem(`${STORAGE_KEY}:scratch`); config = stored ? normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput) : clone(defaultConfig()); config.name = config.name || 'Untitled Missile Visual';
+} else try {
   const initialAircraft = aircraftDataByKey.get(aircraftRegistry.default.key)!;
   activeAircraft = clone(initialAircraft);
   const stored = localStorage.getItem(`${STORAGE_KEY}:${initialAircraft.key}`);
@@ -988,7 +994,7 @@ try {
 }
 saveHistory();
 selectedId = null;
-selectedComponentId = config.components.find((component) => !component.parent)?.id ?? 'aircraft-root';
+selectedComponentId = config.components.find((component) => !component.parent)?.id ?? ROOT_COMPONENT_ID;
 renderPartsList();
 fillInspector();
 renderModel();
