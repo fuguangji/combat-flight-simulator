@@ -190,6 +190,7 @@ const defaultVisualExhaust = (): AircraftVisualExhaust => {
   };
 };
 const fillExhaustInspector = (): void => {
+  $('exhaust-inspector').hidden = IS_MISSILE_EDITOR;
   if (IS_MISSILE_EDITOR) return;
   const enabled = config.version === 3 && Boolean(config.exhaust);
   ($('exhaust-enabled') as HTMLInputElement).checked = enabled;
@@ -236,9 +237,6 @@ $('exhaust-enabled').addEventListener('change', () => {
   saveHistory(); persist(); renderModel();
 });
 $('exhaust-settings').addEventListener('change', () => { commitExhaustEdit(); saveHistory(); });
-$('exhaust-settings').addEventListener('input', (event) => {
-  if ((event.target as HTMLElement).id !== 'exhaust-nozzles') commitExhaustEdit();
-});
 $('exhaust-preview-power').addEventListener('input', () => {
   previewExhaust?.update({ crashed: false, landed: false, power: readNumber('exhaust-preview-power', 0.85), afterburner: false } as AircraftSnapshot, 1 / 60);
 });
