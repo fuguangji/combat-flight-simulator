@@ -27,6 +27,8 @@ import { EncyclopediaViewer } from './encyclopedia/modelViewer';
 import * as THREE from 'three';
 import { RUNWAYS } from './world/sites';
 import { sampleTerrain } from './terrain/procedural';
+import type { Vec3 } from './core/math';
+import { getFollowWaypoint } from './flight/followGuidance';
 
 type Mode = 'loading' | 'menu' | 'flying' | 'paused' | 'crashed';
 
@@ -621,7 +623,8 @@ async function boot(): Promise<void> {
   let crashedAtMs = 0;
   let transitioning = false;
   const stats = { maxKt: 0, maxG: 0, minAlt: Infinity, preCrashKt: 0 };
-  const autopilot = { enabled: false, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14 };
+  const autopilot = { enabled: false, mode: 'hold' as 'hold' | 'follow', targetId: null as string | null, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14 };
+  let followTarget: { id: string; kind: string; alive: boolean; position: Vec3; velocity: Vec3 } | null = null;
   document.body.dataset.autopilot = 'false';
   window.addEventListener('cfs:autopilot-config', (event) => {
     const cfg = (event as CustomEvent<{ targetAltitude?: number; targetHeading?: number; throttle?: number; altitudeGain?: number; headingGain?: number }>).detail;
@@ -633,18 +636,41 @@ async function boot(): Promise<void> {
   });
   const publishAutopilotState = (): void => {
     document.body.dataset.autopilot = String(autopilot.enabled);
-    window.dispatchEvent(new CustomEvent('cfs:autopilot-state', { detail: { enabled: autopilot.enabled } }));
+    window.dispatchEvent(new CustomEvent('cfs:autopilot-state', { detail: { enabled: autopilot.enabled, mode: autopilot.mode, targetId: autopilot.targetId } }));
   };
+  window.addEventListener('cfs:follow-target-state', (event) => {
+    const detail = (event as CustomEvent<{ id?: string; kind?: string; alive?: boolean; position?: Vec3; velocity?: Vec3 } | null>).detail;
+    followTarget = detail && typeof detail.id === 'string' && Array.isArray(detail.position) && Array.isArray(detail.velocity)
+      ? { id: detail.id, kind: detail.kind ?? '', alive: Boolean(detail.alive), position: [...detail.position] as Vec3, velocity: [...detail.velocity] as Vec3 }
+      : null;
+    if (autopilot.enabled && autopilot.mode === 'follow' &&
+        (!followTarget?.alive || followTarget.kind !== 'air' || followTarget.id !== autopilot.targetId)) {
+      autopilot.enabled = false;
+      autopilot.mode = 'hold';
+      autopilot.targetId = null;
+      publishAutopilotState();
+    }
+  });
   const disengageAutopilot = (): void => {
     if (!autopilot.enabled) return;
     autopilot.enabled = false;
+    autopilot.mode = 'hold';
+    autopilot.targetId = null;
     publishAutopilotState();
   };
   input.onManualInput = disengageAutopilot;
   touch.onManualInput = disengageAutopilot;
   window.addEventListener('cfs:autopilot-toggle', () => {
     if (!lastSnap || mode !== 'flying') return;
-    autopilot.enabled = !autopilot.enabled;
+    if (autopilot.enabled) {
+      autopilot.enabled = false;
+      autopilot.mode = 'hold';
+      autopilot.targetId = null;
+    } else {
+      autopilot.enabled = true;
+      autopilot.mode = followTarget?.alive && followTarget.kind === 'air' ? 'follow' : 'hold';
+      autopilot.targetId = autopilot.mode === 'follow' ? followTarget!.id : null;
+    }
     publishAutopilotState();
   });
 
@@ -1100,16 +1126,22 @@ async function boot(): Promise<void> {
       window.dispatchEvent(new CustomEvent('cfs:throttle-state', { detail: { value: c.throttle } }));
       if (autopilot.enabled && lastSnap && mode === 'flying') {
         const attitude = attitudeFromQuat(lastSnap.orientation);
+        if (autopilot.mode === 'follow' && followTarget?.alive && followTarget.id === autopilot.targetId) {
+          // Maintain a stable, non-engagement station behind and above the selected aircraft.
+          const waypoint = getFollowWaypoint(followTarget.position, followTarget.velocity, attitude.heading);
+          autopilot.targetAltitude = waypoint[1];
+          autopilot.targetHeading = Math.atan2(waypoint[0] - lastSnap.position[0], -(waypoint[2] - lastSnap.position[2]));
+        }
         const headingError = Math.atan2(
           Math.sin(autopilot.targetHeading - attitude.heading),
           Math.cos(autopilot.targetHeading - attitude.heading),
         );
-        // Fictional simulator-level cruise hold: level wings, retain heading and altitude.
         c.pitch = Math.max(-0.32, Math.min(0.32,
           (autopilot.targetAltitude - lastSnap.altitude) * autopilot.altitudeGain - attitude.pitch * autopilot.pitchDamping - lastSnap.angularVelocity[2] * 0.24));
         c.roll = Math.max(-0.45, Math.min(0.45, -attitude.roll * autopilot.rollGain - lastSnap.angularVelocity[0] * 0.22));
         c.yaw = Math.max(-0.3, Math.min(0.3, headingError * autopilot.headingGain - lastSnap.angularVelocity[1] * autopilot.yawDamping));
-        c.throttle = autopilot.throttle;
+        // Follow mode leaves throttle under pilot control; heading/altitude hold retains its preset.
+        if (autopilot.mode !== 'follow') c.throttle = autopilot.throttle;
       }
       aircraftView?.setControls({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, gear: visualGear, flaps: 0, canopy: visualCanopy });
       if (touchMode && Math.abs(c.throttle - shownThrottle) > 1e-3) {
