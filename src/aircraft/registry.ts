@@ -37,6 +37,14 @@ export interface AircraftExhaustParameters {
   opacity?: number;
   pulseRate?: number;
   pulseAmplitude?: number;
+  /** Appearance-only flame cross-section radius in metres. */
+  flameRadius?: number;
+  /** Procedural flame-edge distortion strength, 0–1. */
+  flameTurbulence?: number;
+  /** Real scene-light controls; point lights never cast shadows. */
+  lightIntensity?: number;
+  lightRange?: number;
+  lightDecay?: number;
   powerThreshold: number;
 }
 
