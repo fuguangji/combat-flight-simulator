@@ -50,6 +50,7 @@ const defaultConfig = (): AircraftVisualConfig => ({
 });
 let config: AircraftVisualConfig = defaultConfig();
 let activeAircraft: AircraftJson | null = null;
+let activeMissileId = 'nova17';
 let previewController: AircraftModelController | MissileVisualController | null = null;
 let previewExhaust: AircraftExhaustEffect | null = null;
 let selectedId: string | null = null;
@@ -133,7 +134,7 @@ const updateHistoryButtons = (): void => {
 };
 const persist = (): void => {
   try {
-    const storageKey = `${STORAGE_KEY}:${activeAircraft?.key ?? 'scratch'}`;
+    const storageKey = `${STORAGE_KEY}:${IS_MISSILE_EDITOR ? activeMissileId : activeAircraft?.key ?? 'scratch'}`;
     localStorage.setItem(storageKey, JSON.stringify(config));
     $('autosave-status').textContent = '已自動暫存於此瀏覽器';
   } catch {
@@ -187,7 +188,9 @@ const defaultVisualExhaust = (): AircraftVisualExhaust => {
   const source = activeAircraft?.effects?.exhaust;
   return source ? clone(source) : {
     nozzles: [[-3, 0, 0]], flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f',
-    length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, powerThreshold: 0.12,
+    length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45,
+    smokeOpacity: 0.78, smokeSize: 24, smokeLifetimeSeconds: 9, smokeSpread: 1.8, smokeDriftDistance: 15,
+    powerThreshold: 0.12,
   };
 };
 const fillExhaustInspector = (): void => {
@@ -209,6 +212,11 @@ const fillExhaustInspector = (): void => {
   setValue('exhaust-width', config.exhaust.width);
   setValue('exhaust-afterburner', config.exhaust.afterburnerMultiplier);
   setValue('exhaust-smoke-density', config.exhaust.smokeDensity);
+  setValue('exhaust-smoke-opacity', config.exhaust.smokeOpacity ?? 0.78);
+  setValue('exhaust-smoke-size', config.exhaust.smokeSize ?? 24);
+  setValue('exhaust-smoke-lifetime', config.exhaust.smokeLifetimeSeconds ?? 9);
+  setValue('exhaust-smoke-spread', config.exhaust.smokeSpread ?? 1.8);
+  setValue('exhaust-smoke-drift', config.exhaust.smokeDriftDistance ?? 15);
   setValue('exhaust-threshold', config.exhaust.powerThreshold);
 };
 const commitExhaustEdit = (): void => {
@@ -225,7 +233,11 @@ const commitExhaustEdit = (): void => {
       width: readNumber('exhaust-width', 0.32),
       afterburnerMultiplier: readNumber('exhaust-afterburner', 1.8),
       smokeDensity: readNumber('exhaust-smoke-density', 0.45),
-      smokeLifetimeSeconds: config.exhaust.smokeLifetimeSeconds ?? 9,
+      smokeOpacity: readNumber('exhaust-smoke-opacity', 0.78),
+      smokeSize: readNumber('exhaust-smoke-size', 24),
+      smokeLifetimeSeconds: readNumber('exhaust-smoke-lifetime', 9),
+      smokeSpread: readNumber('exhaust-smoke-spread', 1.8),
+      smokeDriftDistance: readNumber('exhaust-smoke-drift', 15),
       powerThreshold: readNumber('exhaust-threshold', 0.12),
     };
     renderModel(); persist();
@@ -296,7 +308,7 @@ const renderPartsList = (): void => {
   const roots = config.components.filter((component) => !component.parent);
   for (const root of roots) appendComponent(root, 0);
   $('part-count').textContent = `${config.components.length} 個組件 · ${config.parts.length} 個細節`;
-  renderMissileLibrary();
+  
 document.querySelectorAll<HTMLButtonElement>('[data-add-detail]').forEach((button) => {
     button.disabled = !selectedComponentId || !byId.has(selectedComponentId);
   });
@@ -433,48 +445,23 @@ const applyBooleanPick = (secondId: string): void => {
   }
 };
 
-const insertMissileVisual = (weaponId: string): void => {
+const loadMissileVisual = (weaponId: string): void => {
   const weapon = weaponCatalog.find((item) => item.id === weaponId);
-  if (!weapon) { notify('找不到這個外觀庫項目'); return; }
+  if (!weapon) { notify('找不到所選導彈外觀'); return; }
   try {
-    const visual = buildWeaponVisualConfig(weapon.id, weapon.color, weapon.name);
-    const parentId = config.components.some((item) => item.id === selectedComponentId) ? selectedComponentId : ROOT_COMPONENT_ID;
-    const componentId = uniqueId(`missile-${weapon.id}`);
-    config.components.push({ id: componentId, name: weapon.name, parent: parentId, position: [0, 0, 0] });
-    for (const source of visual.parts) {
-      const part = clone(source);
-      part.id = uniqueId(`${weapon.id}-${source.id}`);
-      part.componentId = componentId;
-      config.parts.push(part);
-    }
-    selectedComponentId = componentId;
-    selectedId = null;
-    saveHistory();
-    persist();
-    renderPartsList();
-    fillInspector();
-    renderModel();
-    notify(`已從外觀庫加入「${weapon.name}」；可移動整個組件調整掛載位置`);
+    activeMissileId = weapon.id;
+    activeAircraft = null;
+    const stored = localStorage.getItem(`${STORAGE_KEY}:${weapon.id}`);
+    const visual = stored
+      ? normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput)
+      : buildWeaponVisualConfig(weapon.id, weapon.color, weapon.name);
+    visual.name = visual.name || weapon.name;
+    loadConfig(visual, `已載入「${weapon.name}」外觀模型`);
+    setValue('model-name-input', visual.name);
+    ($('missile-select') as HTMLSelectElement).value = weapon.id;
   } catch (error) {
-    notify(error instanceof Error ? `外觀庫載入失敗：${error.message}` : '外觀庫載入失敗');
+    notify(error instanceof Error ? `導彈外觀載入失敗：${error.message}` : '導彈外觀載入失敗');
   }
-};
-
-const renderMissileLibrary = (): void => {
-  const host = $('missile-library-list');
-  host.replaceChildren();
-  weaponCatalog.forEach((weapon) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'missile-library-entry';
-    const title = document.createElement('strong');
-    title.textContent = weapon.name;
-    const detail = document.createElement('small');
-    detail.textContent = weapon.category;
-    button.append(title, detail);
-    button.addEventListener('click', () => insertMissileVisual(weapon.id));
-    host.append(button);
-  });
 };
 
 const commitEdit = (): void => {
@@ -779,10 +766,20 @@ const validateAircraftRecord = (aircraft: AircraftJson): AircraftJson => {
   return aircraft;
 };
 
+const applyLegacyAircraftExhaust = (visual: AircraftVisualConfig, aircraft: AircraftJson): AircraftVisualConfig => {
+  // Old aircraft records kept exhaust under effects.exhaust. Promote it only when
+  // the visual asset has no V3 exhaust of its own, so hand-authored V3 remains canonical.
+  if (visual.version !== 3 && aircraft.effects?.exhaust) {
+    visual.version = 3;
+    visual.exhaust = clone(aircraft.effects.exhaust);
+  }
+  return visual;
+};
 const makeAircraftVisual = (aircraft: AircraftJson): AircraftVisualConfig => {
   const visual = aircraft.visual
     ? normalizeAircraftVisualConfig(aircraft.visual)
     : loadAircraftVisualConfig(aircraft.key) ?? normalizeAircraftVisualConfig({ version: 1, name: aircraft.displayName, aircraftKey: aircraft.key, parts: [] });
+  applyLegacyAircraftExhaust(visual, aircraft);
   visual.aircraftKey = aircraft.key;
   visual.name = aircraft.displayName;
   return visual;
@@ -790,7 +787,7 @@ const makeAircraftVisual = (aircraft: AircraftJson): AircraftVisualConfig => {
 const loadAircraftRecord = (aircraft: AircraftJson, message = ''): void => {
   const stored = localStorage.getItem(`${STORAGE_KEY}:${aircraft.key}`);
   const next = stored
-    ? normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput)
+    ? applyLegacyAircraftExhaust(normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput), aircraft)
     : makeAircraftVisual(aircraft);
   next.aircraftKey = aircraft.key;
   next.name = next.name || aircraft.displayName;
@@ -802,6 +799,18 @@ const loadAircraftRecord = (aircraft: AircraftJson, message = ''): void => {
 
 
 const aircraftSelect = $('aircraft-select') as HTMLSelectElement;
+const missileSelect = $('missile-select') as HTMLSelectElement;
+const populateMissileSelector = (selectedId = 'nova17'): void => {
+  missileSelect.replaceChildren();
+  for (const weapon of weaponCatalog) {
+    const option = document.createElement('option');
+    option.value = weapon.id;
+    option.textContent = `${weapon.id} — ${weapon.name}`;
+    missileSelect.append(option);
+  }
+  if (weaponCatalog.some((weapon) => weapon.id === selectedId)) missileSelect.value = selectedId;
+};
+$('load-missile').addEventListener('click', () => loadMissileVisual(missileSelect.value));
 const populateAircraftSelector = (selectedKey?: string): void => {
   aircraftSelect.replaceChildren();
   for (const aircraft of aircraftRegistry.list()) {
@@ -827,9 +836,13 @@ const setJsonStatus = (message: string, success = false): void => {
   jsonStatus.className = success ? 'json-success' : 'json-error';
 };
 const openJsonPanel = (mode: 'import' | 'export'): void => {
+  const missileAssetPath = `src/encyclopedia/weapon-visuals/models/${activeMissileId}.json`;
+  const aircraftAssetPath = `src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json`;
   $('json-title').textContent = IS_MISSILE_EDITOR ? (mode === 'import' ? '貼上導彈外觀 JSON' : '導彈外觀 JSON（可複製）') : (mode === 'import' ? '貼上視覺模型 JSON' : '視覺模型 JSON（可複製）');
-  $('json-help').textContent = IS_MISSILE_EDITOR ? (mode === 'import' ? '僅接受 missile-visual v1 純外觀 JSON。' : '僅匯出模型外觀與外觀動畫；不含導引、飛行或其他遊戲系統資料。') : (mode === 'import' ? '請貼上純視覺 V2/V3 JSON（V3 另含 exhaust）；也相容舊版完整機型 JSON。載入前會驗證格式並試建 3D 模型。' : `只匯出目前外觀的純視覺 JSON（無尾焰為 V2、有尾焰為 V3）；不包含或修改 physics、cockpit、specs。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`);
-  const exportData = IS_MISSILE_EDITOR ? { kind: 'missile-visual', version: 1, visual: config } : { ...config, aircraftKey: activeAircraft?.key ?? config.aircraftKey };
+  $('json-help').textContent = IS_MISSILE_EDITOR
+    ? (mode === 'import' ? `僅接受 missile-visual v1 純外觀 JSON。匯出後請存成 ${missileAssetPath}。` : `僅匯出外觀幾何、材質與外觀動畫，不含任何遊戲系統資料。請將 JSON 存成 ${missileAssetPath}。`)
+    : (mode === 'import' ? '請貼上純視覺 V2/V3 JSON（V3 另含 exhaust）；也相容舊版完整機型 JSON。載入前會驗證格式並試建 3D 模型。' : `只匯出目前外觀的純視覺 JSON（無尾焰為 V2、有尾焰為 V3）；不包含或修改 physics、cockpit、specs。請存成 ${aircraftAssetPath}。`);
+  const exportData = IS_MISSILE_EDITOR ? { kind: 'missile-visual', version: 1, id: activeMissileId, visual: config } : { ...config, aircraftKey: activeAircraft?.key ?? config.aircraftKey };
   const copyButton = $('json-copy') as HTMLButtonElement;
   copyButton.disabled = true;
   jsonText.value = '';
@@ -861,7 +874,7 @@ $('json-close').addEventListener('click', () => { jsonPanel.hidden = true; });
 $('json-load').addEventListener('click', () => {
   try {
     const raw = JSON.parse(jsonText.value) as unknown;
-    if (IS_MISSILE_EDITOR) { const data = raw as { kind?: string; version?: number; visual?: AircraftVisualInput }; if (data.kind !== 'missile-visual' || data.version !== 1 || !data.visual) throw new Error('請提供 missile-visual v1 格式；不接受機型或遊戲系統資料'); activeAircraft = null; loadConfig(normalizeAircraftVisualConfig(data.visual), '導彈純外觀資料匯入成功'); jsonPanel.hidden = true; setJsonStatus(''); return; }
+    if (IS_MISSILE_EDITOR) { const data = raw as { kind?: string; version?: number; id?: string; visual?: AircraftVisualInput }; if (data.kind !== 'missile-visual' || data.version !== 1 || !data.visual) throw new Error('請提供 missile-visual v1 格式；不接受機型或遊戲系統資料'); const id = data.id ?? activeMissileId; if (!weaponCatalog.some((weapon) => weapon.id === id)) throw new Error(`未知導彈外觀 ID：${id}；請先在遊戲裝備圖鑑建立對應項目`); activeMissileId = id; activeAircraft = null; loadConfig(normalizeAircraftVisualConfig(data.visual), '導彈純外觀資料匯入成功'); missileSelect.value = id; jsonPanel.hidden = true; setJsonStatus(''); return; }
     const parsed = raw as AircraftVisualInput | AircraftJson;
     validateEditorImportPayload(parsed);
     if ('physics' in parsed && parsed.physics && 'key' in parsed) {
@@ -1092,14 +1105,15 @@ resize();
 animate();
 
 populateAircraftSelector(aircraftRegistry.default.key);
+populateMissileSelector('nova17');
 if (IS_MISSILE_EDITOR) {
-  document.title = '導彈外觀編輯器'; document.querySelector('.brand strong')!.textContent = '導彈外觀編輯器'; document.querySelector('.brand small')!.textContent = 'MISSILE VISUAL WORKBENCH'; $('editor-switch').textContent = '飛機模型編輯器 ↗'; ($('editor-switch') as HTMLAnchorElement).href = '?mode=aircraft'; $('export').textContent = '匯出導彈外觀 JSON'; $('data-mode-label').textContent = '導彈外觀資料'; $('aircraft-data-tools').setAttribute('hidden', ''); $('aircraft-animation-tools').setAttribute('hidden', ''); $('aircraft-animation-axis-tools').setAttribute('hidden', ''); $('aircraft-animation-range-tools').setAttribute('hidden', ''); $('aircraft-animation-sliders').setAttribute('hidden', ''); $('missile-animation-tools').removeAttribute('hidden'); $('missile-animation-axis-tools').removeAttribute('hidden'); $('missile-animation-sliders').removeAttribute('hidden'); $('add-cockpit').setAttribute('hidden', ''); $('add-cannon').setAttribute('hidden', ''); $('load-viper').setAttribute('hidden', ''); $('model-key-input').setAttribute('hidden', ''); document.querySelector('.modeling-notice ul')!.innerHTML = '<li><b>座標：</b>+X 前方、+Y 上方、+Z 右側；僅供外觀建模。</li><li><b>動畫：</b>旋轉、脈動、微振僅為外觀預覽。</li><li><b>資料：</b>僅匯入／匯出 missile-visual v1 外觀 JSON。</li><li><b>隔離：</b>不讀取或修改導引、飛行、武器系統資料。</li>'; const stored = localStorage.getItem(`${STORAGE_KEY}:scratch`); config = stored ? normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput) : clone(defaultConfig()); config.name = config.name || 'Untitled Missile Visual';
+  document.title = '導彈外觀編輯器'; document.querySelector('.brand strong')!.textContent = '導彈外觀編輯器'; document.querySelector('.brand small')!.textContent = 'MISSILE VISUAL WORKBENCH'; $('editor-switch').textContent = '飛機模型編輯器 ↗'; ($('editor-switch') as HTMLAnchorElement).href = '?mode=aircraft'; $('export').textContent = '匯出導彈外觀 JSON'; $('data-mode-label').textContent = '導彈外觀資料'; $('aircraft-data-tools').setAttribute('hidden', ''); $('missile-data-tools').removeAttribute('hidden'); $('aircraft-animation-tools').setAttribute('hidden', ''); $('aircraft-animation-axis-tools').setAttribute('hidden', ''); $('aircraft-animation-range-tools').setAttribute('hidden', ''); $('aircraft-animation-sliders').setAttribute('hidden', ''); $('missile-animation-tools').removeAttribute('hidden'); $('missile-animation-axis-tools').removeAttribute('hidden'); $('missile-animation-sliders').removeAttribute('hidden'); $('add-cockpit').setAttribute('hidden', ''); $('add-cannon').setAttribute('hidden', ''); $('load-viper').setAttribute('hidden', ''); $('model-key-input').setAttribute('hidden', ''); document.querySelector('.modeling-notice ul')!.innerHTML = '<li><b>座標：</b>+X 前方、+Y 上方、+Z 右側；僅供外觀建模。</li><li><b>動畫：</b>旋轉、脈動、微振僅為外觀預覽。</li><li><b>資料：</b>僅匯入／匯出 missile-visual v1 外觀 JSON。</li><li><b>隔離：</b>不讀取或修改導引、飛行、武器系統資料。</li>'; activeMissileId = 'nova17'; const missileStored = localStorage.getItem(`${STORAGE_KEY}:${activeMissileId}`); const defaultWeapon = weaponCatalog.find((weapon) => weapon.id === activeMissileId)!; config = missileStored ? normalizeAircraftVisualConfig(JSON.parse(missileStored) as AircraftVisualInput) : buildWeaponVisualConfig(defaultWeapon.id, defaultWeapon.color, defaultWeapon.name); config.name = config.name || defaultWeapon.name; missileSelect.value = activeMissileId;
 } else try {
   const initialAircraft = aircraftDataByKey.get(aircraftRegistry.default.key)!;
   activeAircraft = clone(initialAircraft);
   const stored = localStorage.getItem(`${STORAGE_KEY}:${initialAircraft.key}`);
   config = stored
-    ? normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput)
+    ? applyLegacyAircraftExhaust(normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput), initialAircraft)
     : makeAircraftVisual(initialAircraft);
   config.aircraftKey = initialAircraft.key;
 } catch (error) {
