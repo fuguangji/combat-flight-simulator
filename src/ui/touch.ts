@@ -51,6 +51,9 @@ export class TouchControls {
 
   private readonly root: HTMLDivElement;
   private readonly held: DpadState = { up: false, down: false, left: false, right: false };
+  private readonly throttleTrack: HTMLDivElement;
+  private throttlePointer = -1;
+  private throttleValue = 0.5;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -63,8 +66,47 @@ export class TouchControls {
         <button type="button" class="t-btn t-right" data-dir="right" aria-label="向右滾轉">▶<small>右滾</small></button>
         <button type="button" class="t-btn t-down" data-dir="down" aria-label="機頭拉起">▼<small>拉</small></button>
       </div>
+      <div class="t-throttle" role="slider" aria-label="油門" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+        <span class="t-throttle-title">THR</span>
+        <span class="t-ab"></span><span class="t-fill"></span><span class="t-handle"></span>
+        <span class="t-throttle-value">50%</span>
+      </div>
 `;
     parent.appendChild(this.root);
+    this.throttleTrack = this.root.querySelector<HTMLDivElement>('.t-throttle')!;
+    const setThrottleFromPointer = (event: PointerEvent): void => {
+      const rect = this.throttleTrack.getBoundingClientRect();
+      this.throttleValue = sliderValue(event.clientY, rect.top, rect.height);
+      this.setThrottle(this.throttleValue);
+      this.onManualInput?.();
+      this.onThrottle?.(this.throttleValue);
+    };
+    this.throttleTrack.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      this.throttlePointer = event.pointerId;
+      this.throttleTrack.setPointerCapture(event.pointerId);
+      setThrottleFromPointer(event);
+    });
+    this.throttleTrack.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== this.throttlePointer) return;
+      event.preventDefault();
+      setThrottleFromPointer(event);
+    });
+    const releaseThrottle = (event: PointerEvent): void => {
+      if (event.pointerId === this.throttlePointer) this.throttlePointer = -1;
+    };
+    this.throttleTrack.addEventListener('pointerup', releaseThrottle);
+    this.throttleTrack.addEventListener('pointercancel', releaseThrottle);
+    this.throttleTrack.addEventListener('lostpointercapture', releaseThrottle);
+    this.throttleTrack.addEventListener('keydown', (event) => {
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      this.throttleValue = event.key === 'Home' ? 0 : event.key === 'End' ? 1
+        : Math.max(0, Math.min(1, this.throttleValue + (event.key === 'ArrowUp' ? 0.05 : -0.05)));
+      this.setThrottle(this.throttleValue);
+      this.onThrottle?.(this.throttleValue);
+      this.onManualInput?.();
+    });
     this.root.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((b) => {
       const dir = b.dataset.dir as keyof DpadState;
       b.addEventListener('pointerdown', (e) => {
@@ -93,8 +135,15 @@ export class TouchControls {
     this.axes.roll = rampAxis(this.axes.roll, t.roll, dt);
   }
 
-  /** Compatibility hook; throttle is controlled by the physical 3D lever. */
-  setThrottle(_value: number): void { /* no floating throttle UI */ }
+  /** Synchronize the floating throttle with the live aircraft throttle value. */
+  setThrottle(value: number): void {
+    this.throttleValue = clamp(value, 0, 1);
+    const percent = Math.round(this.throttleValue * 100);
+    this.throttleTrack.style.setProperty('--throttle-value', `${percent}%`);
+    this.throttleTrack.setAttribute('aria-valuenow', String(percent));
+    const label = this.throttleTrack.querySelector<HTMLElement>('.t-throttle-value');
+    if (label) label.textContent = `${percent}%`;
+  }
 
   /** Release every control (new flight, pause). */
   reset(): void {
