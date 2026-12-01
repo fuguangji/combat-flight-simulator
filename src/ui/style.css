@@ -245,3 +245,43 @@ body.touch #tutorial p { font-size: 12px; line-height: 1.45; }
   font: 600 15px/1 var(--font); text-decoration: none; transition: transform .12s ease, background .2s ease, border-color .2s ease;
 }
 .editor-entry:hover { border-color: var(--green); background: rgba(125,255,154,.1); transform: translateY(-1px); }
+
+
+/* Floating mobile throttle: draggable, readable and safe-area aware. */
+body.touch .t-throttle {
+  z-index: 3;
+  box-sizing: border-box;
+  width: 58px;
+  height: clamp(150px, 43vh, 250px);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ns-resize;
+  border-color: rgba(125, 255, 154, .62);
+  background: linear-gradient(180deg, rgba(255, 122, 90, .10), rgba(6, 12, 10, .72) 24%, rgba(6, 12, 10, .72));
+  box-shadow: 0 4px 22px rgba(0, 0, 0, .32), inset 0 0 12px rgba(125, 255, 154, .08);
+}
+body.touch .t-throttle .t-fill {
+  height: var(--throttle-value, 50%);
+  border-radius: 0 0 25px 25px;
+}
+body.touch .t-throttle .t-handle {
+  bottom: calc(var(--throttle-value, 50%) - 14px);
+  height: 28px;
+  border: 2px solid #d9ffe2;
+  box-sizing: border-box;
+  box-shadow: 0 0 12px rgba(125, 255, 154, .45);
+}
+.t-throttle-title, .t-throttle-value {
+  position: absolute;
+  left: 50%;
+  z-index: 1;
+  transform: translateX(-50%);
+  color: #e8f5ec;
+  font: 700 9px/1 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: .08em;
+  pointer-events: none;
+  text-shadow: 0 1px 4px #000;
+}
+.t-throttle-title { top: -18px; color: var(--green); }
+.t-throttle-value { bottom: -18px; min-width: 34px; text-align: center; }
+body.touch .t-throttle:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
