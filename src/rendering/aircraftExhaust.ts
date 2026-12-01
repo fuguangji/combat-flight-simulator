@@ -104,7 +104,6 @@ export class AircraftExhaustEffect {
       opacity: 0,
       depthWrite: false,
       toneMapped: false,
-      sizeAttenuation: true,
     });
 
     // Dense, persistent but bounded particle pool; fixed allocation keeps frame cost predictable.
