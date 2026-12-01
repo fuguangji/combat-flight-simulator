@@ -55,7 +55,9 @@ const createFlameMaterial = (color: THREE.Color, opacity = 0): THREE.MeshBasicMa
     shader.uniforms.uExhaustTurbulence = { value: 0.18 };
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
-      '#include <common>\\nuniform float uExhaustTime;\\nuniform float uExhaustTurbulence;',
+      '#include <common>
+uniform float uExhaustTime;
+uniform float uExhaustTurbulence;',
     );
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
