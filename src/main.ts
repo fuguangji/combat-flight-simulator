@@ -731,7 +731,7 @@ async function boot(): Promise<void> {
     physics.setCanopy(false);
     autopilot.enabled = false;
     publishAutopilotState();
-    input.reset(aircraft.startThrottle);
+    input.reset(0); // runway start: engines idle until the pilot advances the throttle
     lastSent = { ...input.state, throttle: -1 };
     rig.reset();
     look.reset();
