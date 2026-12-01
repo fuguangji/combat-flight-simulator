@@ -6,6 +6,7 @@ describe('aircraft crash visuals', () => {
   it('detaches authored exterior components and restores them on reset', () => {
     const scene = new THREE.Scene();
     const aircraft = new THREE.Group();
+    aircraft.position.set(120, 3400, -560);
     const wing = new THREE.Group();
     wing.name = 'wing-fragment';
     wing.userData.componentId = 'component-left-wing';
@@ -19,6 +20,9 @@ describe('aircraft crash visuals', () => {
     expect(wing.visible).toBe(false);
     expect(scene.getObjectByName('wing-fragment:crash-fragment')).toBeDefined();
     expect(scene.getObjectByName('aircraft-crash-sparks')).toBeDefined();
+    const sparkPositions = scene.getObjectByName('aircraft-crash-sparks') as THREE.Points;
+    expect((sparkPositions.geometry.getAttribute('position') as THREE.BufferAttribute).getX(0)).toBeCloseTo(120);
+    expect((sparkPositions.geometry.getAttribute('position') as THREE.BufferAttribute).getY(0)).toBeCloseTo(3400);
 
     effect.update(0.25);
     effect.reset();
