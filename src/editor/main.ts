@@ -802,7 +802,7 @@ const setJsonStatus = (message: string, success = false): void => {
 };
 const openJsonPanel = (mode: 'import' | 'export'): void => {
   $('json-title').textContent = IS_MISSILE_EDITOR ? (mode === 'import' ? '貼上導彈外觀 JSON' : '導彈外觀 JSON（可複製）') : (mode === 'import' ? '貼上視覺模型 JSON' : '視覺模型 JSON（可複製）');
-  $('json-help').textContent = IS_MISSILE_EDITOR ? (mode === 'import' ? '僅接受 missile-visual v1 純外觀 JSON。' : '僅匯出模型外觀與外觀動畫；不含導引、飛行或其他遊戲系統資料。') : (mode === 'import' ? '請貼上純視覺 V2 JSON（version、name、aircraftKey、components、parts）；也相容舊版完整機型 JSON。載入前會驗證格式並試建 3D 模型。' : `只匯出目前外觀的純視覺 V2 JSON；不包含或修改 physics、cockpit、specs。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`);
+  $('json-help').textContent = IS_MISSILE_EDITOR ? (mode === 'import' ? '僅接受 missile-visual v1 純外觀 JSON。' : '僅匯出模型外觀與外觀動畫；不含導引、飛行或其他遊戲系統資料。') : (mode === 'import' ? '請貼上純視覺 V2/V3 JSON（V3 另含 exhaust）；也相容舊版完整機型 JSON。載入前會驗證格式並試建 3D 模型。' : `只匯出目前外觀的純視覺 JSON（無尾焰為 V2、有尾焰為 V3）；不包含或修改 physics、cockpit、specs。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`);
   const exportData = IS_MISSILE_EDITOR ? { kind: 'missile-visual', version: 1, visual: config } : { ...config, aircraftKey: activeAircraft?.key ?? config.aircraftKey };
   const copyButton = $('json-copy') as HTMLButtonElement;
   copyButton.disabled = true;
@@ -816,7 +816,7 @@ const openJsonPanel = (mode: 'import' | 'export'): void => {
       jsonText.value = serialized;
       copyButton.disabled = false;
       setJsonStatus(
-        `驗證通過：純視覺 V2 格式與 3D 模型建立均正常。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`,
+        `驗證通過：純視覺 V2/V3 格式與 3D 模型建立均正常。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`,
         true,
       );
     } catch (error) {
