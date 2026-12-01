@@ -45,7 +45,7 @@ export class AircraftExhaustEffect {
   private readonly coreMaterial: THREE.MeshBasicMaterial;
   private readonly haloMaterial: THREE.MeshBasicMaterial;
   private readonly smokeGeometry = new THREE.BufferGeometry();
-  private readonly smokeMaterial: THREE.PointsMaterial;
+  private readonly smokeMaterial: THREE.ShaderMaterial;
   private readonly layers: FlameLayer[];
   private readonly smokePositions: Float32Array;
   private readonly smokeAges: Float32Array;
@@ -104,6 +104,7 @@ export class AircraftExhaustEffect {
         uSize: { value: parameters.smokeSize ?? 24 },
       },
       vertexShader: `
+        uniform float uSize;
         attribute float aAge;
         varying float vAge;
         void main() {
@@ -112,7 +113,7 @@ export class AircraftExhaustEffect {
           gl_Position = projectionMatrix * mvPosition;
           gl_PointSize = clamp(uSize * (0.72 + aAge * 1.25) / max(0.8, -mvPosition.z * 0.035), 2.0, 48.0);
         }
-      `.replace('void main()', 'uniform float uSize;\\nvoid main()'),
+      `,
       fragmentShader: `
         uniform vec3 uColor;
         uniform float uOpacity;
