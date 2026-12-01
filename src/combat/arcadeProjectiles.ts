@@ -486,17 +486,7 @@ export class ArcadeProjectileSystem {
       }
     }
 
-    const liveVisuals = [...this.latestAirSnapshots.entries()].flatMap(([id, snapshot]) => {
-      const aircraft = this.airframeById.get(id);
-      const contact = this.simulation.getContact(id);
-      if (!aircraft || !contact?.alive || snapshot.crashed) return [];
-      return [{ id, aircraftKey: aircraft.key, snapshot }];
-    });
-    const trafficVisuals = collectAiTrafficVisuals(liveVisuals, [...this.crashedAirVisuals.values()], now);
-    for (const [id, wreck] of this.crashedAirVisuals) {
-      if (wreck.expiresAt <= now) this.crashedAirVisuals.delete(id);
-    }
-    window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
+    this.publishTrafficVisuals(now);
   }
 
   private disposeAirEntities(): void {
