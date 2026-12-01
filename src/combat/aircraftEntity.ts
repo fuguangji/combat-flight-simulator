@@ -22,7 +22,7 @@ export class CombatAircraftEntity {
     private readonly cruiseSpeed: number,
     private readonly initialSpeed = cruiseSpeed,
     private readonly avoidanceReliability = 0.82,
-    private readonly behavior: AIFlightBehavior = 'cruise',
+    readonly behavior: AIFlightBehavior = 'cruise',
   ) {
     this.center = [...position];
   }
