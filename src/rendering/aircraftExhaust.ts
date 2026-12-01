@@ -32,15 +32,18 @@ interface FlameLayer {
 
 /**
  * Lightweight, data-driven aircraft-engine exhaust.
- * Three instanced flame shells share one cone geometry; smoke uses one fixed-size
+ * Four instanced flame shells share one cone geometry; smoke uses one fixed-size
  * point buffer. Per-frame work updates instance matrices and the existing buffer only.
+ * The wider, low-opacity outer shell gives the plume a fuller silhouette without
+ * allocating per-particle meshes or increasing draw calls per nozzle.
  */
 export class AircraftExhaustEffect {
   private readonly group = new THREE.Group();
-  private readonly coneGeometry = new THREE.ConeGeometry(1, 1, 12, 1, false);
+  private readonly coneGeometry = new THREE.ConeGeometry(1, 1, 16, 1, false);
   private readonly outerMaterial: THREE.MeshBasicMaterial;
   private readonly middleMaterial: THREE.MeshBasicMaterial;
   private readonly coreMaterial: THREE.MeshBasicMaterial;
+  private readonly haloMaterial: THREE.MeshBasicMaterial;
   private readonly smokeGeometry = new THREE.BufferGeometry();
   private readonly smokeMaterial: THREE.PointsMaterial;
   private readonly layers: FlameLayer[];
@@ -63,7 +66,9 @@ export class AircraftExhaustEffect {
     const flame = new THREE.Color(parameters.flameColor);
     const core = new THREE.Color(parameters.coreColor);
     const middle = flame.clone().lerp(core, 0.42);
+    const halo = flame.clone().lerp(new THREE.Color(0xffffff), 0.2);
 
+    this.haloMaterial = new THREE.MeshBasicMaterial({ ...shared, color: halo, opacity: 0 });
     this.outerMaterial = new THREE.MeshBasicMaterial({ ...shared, color: flame, opacity: 0 });
     this.middleMaterial = new THREE.MeshBasicMaterial({ ...shared, color: middle, opacity: 0 });
     this.coreMaterial = new THREE.MeshBasicMaterial({ ...shared, color: core, opacity: 0 });
@@ -78,6 +83,7 @@ export class AircraftExhaustEffect {
     };
 
     this.layers = [
+      makeLayer(this.haloMaterial, 1.38, 1.42, 0.12),
       makeLayer(this.outerMaterial, 1.16, 1.18, 0.34),
       makeLayer(this.middleMaterial, 0.88, 0.76, 0.54),
       makeLayer(this.coreMaterial, 0.57, 0.34, 0.82),
@@ -93,7 +99,8 @@ export class AircraftExhaustEffect {
       toneMapped: false,
     });
 
-    const particlesPerNozzle = 12;
+    // Fixed particle count: predictable GPU cost on integrated graphics.
+    const particlesPerNozzle = 16;
     this.smokeNozzles = parameters.nozzles.flatMap((nozzle) =>
       Array.from({ length: particlesPerNozzle }, () => nozzle),
     );
@@ -142,7 +149,7 @@ export class AircraftExhaustEffect {
 
     const smokeIntensity = this.parameters.smokeDensity * smoothstep(0.32, 0.86, power) * (afterburner ? 1.12 : 1);
     this.smokeMaterial.opacity = clamp(smokeIntensity * 0.48, 0, 0.48);
-    const particlesPerNozzle = 12;
+    const particlesPerNozzle = 16;
     for (let i = 0; i < this.smokeNozzles.length; i++) {
       const nozzle = this.smokeNozzles[i];
       const localIndex = i % particlesPerNozzle;
@@ -161,6 +168,7 @@ export class AircraftExhaustEffect {
     this.group.removeFromParent();
     this.coneGeometry.dispose();
     this.smokeGeometry.dispose();
+    this.haloMaterial.dispose();
     this.outerMaterial.dispose();
     this.middleMaterial.dispose();
     this.coreMaterial.dispose();
