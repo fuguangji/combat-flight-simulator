@@ -22,6 +22,7 @@ import {
   type AircraftVisualExhaust,
 } from '../aircraft/builder/modularAircraft';
 import { validateEditorImportPayload } from './exportValidation';
+import { duplicateComponentSubtree } from './componentDuplicate';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -224,6 +225,7 @@ const commitExhaustEdit = (): void => {
       width: readNumber('exhaust-width', 0.32),
       afterburnerMultiplier: readNumber('exhaust-afterburner', 1.8),
       smokeDensity: readNumber('exhaust-smoke-density', 0.45),
+      smokeLifetimeSeconds: config.exhaust.smokeLifetimeSeconds ?? 9,
       powerThreshold: readNumber('exhaust-threshold', 0.12),
     };
     renderModel(); persist();
@@ -298,6 +300,9 @@ const renderPartsList = (): void => {
 document.querySelectorAll<HTMLButtonElement>('[data-add-detail]').forEach((button) => {
     button.disabled = !selectedComponentId || !byId.has(selectedComponentId);
   });
+  const duplicateComponentButton = $('duplicate-component') as HTMLButtonElement;
+  const selectedComponent = config.components.find((component) => component.id === selectedComponentId);
+  duplicateComponentButton.disabled = Boolean(selectedId) || !selectedComponent?.parent;
 };
 
 const setValue = (id: string, value: string | number): void => {
@@ -705,6 +710,23 @@ const duplicateSelected = (mirror = false): void => {
   persist();
   selectPart(copyPart.id);
 };
+const duplicateSelectedComponent = (): void => {
+  if (selectedId) { notify('請先選取組件，而不是單一細節'); return; }
+  const source = config.components.find((component) => component.id === selectedComponentId);
+  if (!source) { notify('請先選取要複製的組件'); return; }
+  if (!source.parent) { notify('根組件不可複製；請選取它底下的子組件'); return; }
+  try {
+    const duplicated = duplicateComponentSubtree(config.components, config.parts, source.id);
+    config.components = duplicated.components;
+    config.parts = duplicated.parts;
+    saveHistory();
+    persist();
+    selectComponent(duplicated.rootId);
+    notify(`已複製「${source.name}」及其所有子組件與細節`);
+  } catch (error) {
+    notify(error instanceof Error ? error.message : '組件複製失敗');
+  }
+};
 const deleteSelected = (): void => {
   if (selectedId) {
     config.parts = config.parts.filter((part) => part.id !== selectedId);
@@ -880,6 +902,7 @@ $('add-cannon').addEventListener('click', addCannonVisual);
 $('add-cockpit').addEventListener('click', addCockpitInterior);
 
 $('duplicate').addEventListener('click', () => duplicateSelected(false));
+$('duplicate-component').addEventListener('click', duplicateSelectedComponent);
 $('mirror').addEventListener('click', () => duplicateSelected(true));
 $('delete').addEventListener('click', deleteSelected);
 $('clear-model').addEventListener('click', () => {
