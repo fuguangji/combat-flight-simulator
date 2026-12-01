@@ -28,6 +28,15 @@ describe('shared missile appearance library', () => {
       if (id === 'nova17') expect(config.exhaust?.nozzles).toEqual(nova17Appearance.exhaust.nozzles);
       expect(config.parts.length).toBeGreaterThan(0);
       expect(config.parts.every((part) => part.shape === 'mesh')).toBe(true);
+      if (id === 'nova17') {
+        expect(config.parts.some((part) => /exhaust-(flame|core|halo)/.test(part.id))).toBe(false);
+        expect(config.exhaust?.haloColor).toBe(nova17Appearance.exhaust.haloColor);
+        expect(config.exhaust?.coreLengthRatio).toBe(nova17Appearance.exhaust.coreLengthRatio);
+        expect(config.exhaust?.coreWidthRatio).toBe(nova17Appearance.exhaust.coreWidthRatio);
+        expect(config.exhaust?.opacity).toBe(nova17Appearance.exhaust.opacity);
+        expect(config.exhaust?.pulseRate).toBe(nova17Appearance.exhaust.pulse.rate);
+        expect(config.exhaust?.pulseAmplitude).toBe(nova17Appearance.exhaust.pulse.amplitude);
+      }
       const model = createModularAircraft(config);
       let meshCount = 0;
       model.traverse((object) => { if ((object as import('three').Mesh).isMesh) meshCount++; });
