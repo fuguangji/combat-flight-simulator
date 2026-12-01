@@ -84,9 +84,8 @@ export function evaluateVisualBoolean(
     if (normalizedGeometry && normalizedGeometry !== result?.geometry) normalizedGeometry.dispose();
     if (result) {
       result.geometry.dispose();
-      const resultMaterial = result.material;
-      if (Array.isArray(resultMaterial)) resultMaterial.forEach((material) => material.dispose());
-      else resultMaterial.dispose();
+      const resultMaterials = Array.isArray(result.material) ? result.material : [result.material];
+      resultMaterials.forEach((material) => material.dispose());
     }
     first.geometry.dispose();
     first.material.dispose();
