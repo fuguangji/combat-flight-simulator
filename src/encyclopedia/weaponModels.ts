@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import nova17Appearance from './weapon-visuals/nova17.json';
 import { KitBuilder, glowMat, hexToNumber, instantiate, mixColor, stdMat, type Anchor, type ModelKit, type V3 } from './modelKit';
 
 /**
@@ -191,12 +192,15 @@ function addBody(b: KitBuilder, cfg: WeaponCfg, accent: number, glow: THREE.Mate
 }
 
 function buildKit(id: string, colorHex: string): ModelKit {
-  const cfg = CFG[id] ?? CFG.nova17;
-  const accent = hexToNumber(colorHex, 0x73e8ca);
+  const baseCfg = CFG[id] ?? CFG.nova17;
+  const cfg: WeaponCfg = id === 'nova17'
+    ? { ...baseCfg, body: hexToNumber(nova17Appearance.palette.body, baseCfg.body) }
+    : baseCfg;
+  const accent = hexToNumber(colorHex || nova17Appearance.palette.accent, 0x73e8ca);
   const b = new KitBuilder();
   const glow = glowMat(accent, 1.9);
   const shell = stdMat(mixColor(cfg.body, accent, cfg.paint), 0.6, 0.34);
-  const dark = stdMat(0x263235, 0.85, 0.3);
+  const dark = stdMat(id === 'nova17' ? hexToNumber(nova17Appearance.palette.trim, 0x263235) : 0x263235, 0.85, 0.3);
 
   if (cfg.twin) {
     const gap = cfg.r * 2.6;
@@ -206,6 +210,32 @@ function buildKit(id: string, colorHex: string): ModelKit {
     b.add(b.box(0.5, 0.2, gap + cfg.r * 2), shell, { pos: [-0.9, 0, 0] });
   } else {
     addBody(b, cfg, accent, glow, shell, dark, [0, 0, 0], 1);
+  }
+  if (id === 'nova17' && nova17Appearance.exhaust.enabled) {
+    const exhaust = nova17Appearance.exhaust;
+    for (const nozzle of exhaust.nozzles) {
+      const centerX = nozzle[0] - exhaust.length / 2;
+      const outer = new THREE.ConeGeometry(exhaust.width / 2, exhaust.length, 16, 1);
+      const outerMaterial = new THREE.MeshBasicMaterial({
+        color: exhaust.outerColor, transparent: true, opacity: exhaust.opacity,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      b.add(outer, outerMaterial, { pos: [centerX, nozzle[1], nozzle[2]], rot: [0, 0, Math.PI / 2], tag: 'exhaust-flame' });
+      const coreLength = exhaust.length * exhaust.coreLengthRatio;
+      const coreWidth = exhaust.width * exhaust.coreWidthRatio;
+      const core = new THREE.ConeGeometry(coreWidth / 2, coreLength, 12, 1);
+      const coreMaterial = new THREE.MeshBasicMaterial({
+        color: exhaust.coreColor, transparent: true, opacity: 0.96,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      b.add(core, coreMaterial, { pos: [centerX - (exhaust.length - coreLength) * 0.18, nozzle[1], nozzle[2]], rot: [0, 0, Math.PI / 2], tag: 'exhaust-core' });
+      const halo = new THREE.SphereGeometry(1, 12, 8);
+      const haloMaterial = new THREE.MeshBasicMaterial({
+        color: exhaust.haloColor, transparent: true, opacity: 0.3,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      b.add(halo, haloMaterial, { pos: [nozzle[0] - 0.08, nozzle[1], nozzle[2]], scale: [0.13, exhaust.width * 0.52, exhaust.width * 0.52], tag: 'exhaust-halo' });
+    }
   }
   if (cfg.stripe) b.add(b.box(cfg.len * 0.45, 0.025, 0.05), glow, { pos: [0, cfg.r * 1.0, 0] });
   if (cfg.blades) {
@@ -288,8 +318,22 @@ export function buildWeaponVisualConfig(id: string, colorHex: string, displayNam
     geometry.dispose();
   });
   if (!parts.length) throw new Error(`「${id}」沒有可匯出的網格`);
+  const hasVisualExhaust = id === 'nova17' && nova17Appearance.exhaust.enabled;
   return {
-    version: 2,
+    version: hasVisualExhaust ? 3 : 2,
+    ...(hasVisualExhaust ? {
+      exhaust: {
+        nozzles: nova17Appearance.exhaust.nozzles as [number, number, number][],
+        flameColor: nova17Appearance.exhaust.outerColor,
+        coreColor: nova17Appearance.exhaust.coreColor,
+        smokeColor: nova17Appearance.exhaust.smoke.color,
+        length: nova17Appearance.exhaust.length,
+        width: nova17Appearance.exhaust.width,
+        afterburnerMultiplier: 1.4,
+        smokeDensity: nova17Appearance.exhaust.smoke.opacity,
+        powerThreshold: 0.2,
+      },
+    } : {}),
     name: displayName,
     components: [{ id: 'missile-root', name: displayName }],
     parts,
