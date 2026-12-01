@@ -4,9 +4,10 @@ import { aircraftRegistry } from '../aircraft/registry';
 import type { CameraState } from '../rendering/Renderer';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { CombatSimulation, distanceBetween, type CombatContact, type CombatTargetKind } from './simulation';
-import { CombatAircraftEntity } from './aircraftEntity';
+import { CombatAircraftEntity, type AIFlightBehavior } from './aircraftEntity';
 import { CombatProjectileScene } from './projectileScene';
-import { SITE_MARKERS } from '../world/sites';
+import { SITE_MARKERS, RUNWAYS, airportBuildings } from '../world/sites';
+import { sampleTerrain } from '../terrain/procedural';
 import weaponCatalog from './weapons.json';
 
 type EquipmentId = string;
@@ -33,6 +34,7 @@ export class ArcadeProjectileSystem {
   private readonly simulation = new CombatSimulation();
   private readonly projectileScene: CombatProjectileScene;
   private readonly airEntities = new Map<string, CombatAircraftEntity>();
+  private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
   private equipment: EquipmentId = 'nova17';
   private ammo: Record<EquipmentId, number> = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, weapon.capacity]));
@@ -189,6 +191,7 @@ export class ArcadeProjectileSystem {
     this.cooldowns = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, 0]));
     this.autopilotEnabled = false;
     this.notifiedDestroyed.clear();
+    this.pendingAiRespawns.clear();
     this.lastContactsSignature = '';
     this.lastUiSignature = '';
     this.setMessage('任務開始 · 雷達掃描中', 1800);
@@ -240,31 +243,33 @@ export class ArcadeProjectileSystem {
   private latestSnapshot: AircraftSnapshot | null = null;
   private latestCamera: CameraState | null = null;
 
+  private randomAircraft() {
+    const fleet = aircraftRegistry.list();
+    return fleet[Math.floor(Math.random() * fleet.length)] ?? aircraftRegistry.default;
+  }
+
   private startAirEntities(player: AircraftSnapshot): void {
     if (this.airEntitiesStarting || this.airEntities.size > 0) return;
-    const aircraft = aircraftRegistry.find('viper-t21');
-    if (!aircraft) {
-      const error = new Error('generic-fighter.json (viper-t21) is not registered');
-      console.error(error);
-      this.setMessage(error.message, 5000);
+    const fleet = aircraftRegistry.list();
+    if (fleet.length === 0) {
+      this.setMessage('沒有可用的 AI 機型', 5000);
       return;
     }
 
     const token = this.airEntityGeneration;
     const baseHeading = attitudeFromQuat(player.orientation).heading;
     const contacts = this.simulation.contacts.filter((contact) => contact.kind === 'air');
-    this.setMessage('AI FIGHTERS · PHYSICS INITIALIZING', 5000);
+    this.setMessage('AI FLEET · RANDOM AIRFRAMES INITIALIZING', 5000);
     const jobs = contacts.map(async (contact, index) => {
+      const aircraft = this.randomAircraft();
       const altitude = Math.max(1800, contact.position[1]);
       contact.position[1] = altitude;
+      contact.className = aircraft.displayName.toUpperCase();
       const heading = baseHeading + (index - (contacts.length - 1) / 2) * 0.3;
       const entity = new CombatAircraftEntity(
-        contact.id,
-        contact.position,
-        heading,
-        0.035 + index * 0.006,
-        altitude,
-        aircraft.startSpeed,
+        contact.id, contact.position, heading, 0.035 + index * 0.006,
+        altitude, aircraft.startSpeed, undefined, 0.65 + Math.random() * 0.3,
+        index === 1 ? 'formation' : 'cruise',
       );
       this.airEntities.set(contact.id, entity);
       await entity.start(this.wasmUrl, aircraft);
@@ -274,19 +279,56 @@ export class ArcadeProjectileSystem {
       .then(() => {
         if (token === this.airEntityGeneration) {
           this.airEntitiesReady = true;
-          this.setMessage('AI FIGHTERS · PHYSICS ONLINE', 1800);
+          this.setMessage('AI FLEET · PHYSICS ONLINE', 1800);
         }
       })
       .catch((error: unknown) => {
         if (token !== this.airEntityGeneration) return;
         const detail = error instanceof Error ? error.message : String(error);
         console.error('Could not initialize physical air targets', error);
-        this.setMessage(`空中目標物理初始化失敗 · ${detail}`, 5000);
+        this.setMessage(`AI 飛機初始化失敗 · ${detail}`, 5000);
         this.disposeAirEntities();
       })
       .finally(() => {
         if (token === this.airEntityGeneration) this.airEntitiesStarting = null;
       });
+  }
+
+  private crashAiAircraft(id: string, now: number, reason: string): void {
+    const entity = this.airEntities.get(id);
+    if (!entity || this.pendingAiRespawns.has(id)) return;
+    entity.pause();
+    entity.dispose();
+    this.airEntities.delete(id);
+    this.simulation.destroyAirContact(id);
+    this.pendingAiRespawns.set(id, now + 4500 + Math.random() * 4500);
+    this.setMessage(`${id} · ${reason} · 機場重新派遣中`, 2400);
+  }
+
+  private async respawnAiAircraft(id: string): Promise<void> {
+    const runway = RUNWAYS[Math.floor(Math.random() * RUNWAYS.length)];
+    const aircraft = this.randomAircraft();
+    const heading = Math.random() < 0.5 ? 0 : Math.PI;
+    const startZ = runway.cz + (heading === 0 ? runway.halfLen - 170 : -runway.halfLen + 170);
+    const ground = sampleTerrain(runway.cx, startZ).height;
+    const position: Vec3 = [runway.cx, ground + 24, startZ];
+    const contact = this.simulation.getContact(id);
+    if (!contact) return;
+    this.simulation.respawnAirContact(id, aircraft.displayName.toUpperCase(), position);
+    const altitude = Math.max(ground + 1500, 1500);
+    const behavior: AIFlightBehavior = Math.random() < 0.28 ? 'formation' : 'cruise';
+    const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, aircraft.startSpeed * 0.72, 0.65 + Math.random() * 0.3, behavior);
+    this.airEntities.set(id, entity);
+    try {
+      await entity.start(this.wasmUrl, aircraft);
+      this.notifiedDestroyed.delete(id);
+      this.setMessage(`${aircraft.displayName} · ${runway.name} · 起飛程序開始`, 2600);
+    } catch (error) {
+      console.error('AI runway respawn failed', error);
+      this.airEntities.delete(id);
+      this.simulation.destroyAirContact(id);
+      this.pendingAiRespawns.set(id, performance.now() + 5000);
+    }
   }
 
   private updateAirEntities(mode: string, now: number): void {
@@ -301,18 +343,58 @@ export class ArcadeProjectileSystem {
     }
     if (!this.airEntitiesReady) return;
 
-    for (const [id, entity] of this.airEntities) {
+    for (const [id, at] of this.pendingAiRespawns) {
+      if (now >= at && !this.airEntities.has(id)) {
+        this.pendingAiRespawns.delete(id);
+        void this.respawnAiAircraft(id);
+      }
+    }
+
+    const traffic = this.simulation.contacts
+      .filter((contact) => contact.kind === 'air' && contact.alive)
+      .map((contact) => ({ position: contact.position }));
+    const buildings = airportBuildings();
+
+    for (const [id, entity] of [...this.airEntities]) {
       const contact = this.simulation.getContact(id);
       if (!contact?.alive) {
         entity.pause();
         continue;
       }
-      const state = entity.update(now);
+      const nearby = traffic.filter((item) => item.position !== contact.position);
+      const leader = this.latestSnapshot ? { position: this.latestSnapshot.position, velocity: this.latestSnapshot.velocity } : undefined;
+      if (entity.behavior !== 'formation' && leader) nearby.push({ position: leader.position });
+      const state = entity.update(now, nearby, leader);
       if (!state) continue;
       this.simulation.updateAirContact(id, state.position, state.velocity);
-      if (state.crashed || state.landed) {
-        this.simulation.destroyAirContact(id);
+      const terrain = sampleTerrain(state.position[0], state.position[2]).height;
+      const hitBuilding = buildings.some(([x, z, width, height]) =>
+        Math.abs(state.position[0] - x) < width * 0.5 + 8 &&
+        Math.abs(state.position[2] - z) < 34 &&
+        state.position[1] < terrain + height + 3,
+      );
+      if (state.crashed || (!state.landed && state.airspeed > 25 && state.position[1] <= terrain + 3) || hitBuilding) {
+        this.crashAiAircraft(id, now, hitBuilding ? '建築物碰撞' : '地形／失速墜毀');
+      } else if (state.landed) {
         entity.pause();
+      }
+    }
+
+    // Narrow-phase aircraft collision checks run after physics updates, so separation
+    // is based on actual simulated positions rather than radar marker estimates.
+    const airborne = this.simulation.contacts.filter((contact) => contact.kind === 'air' && contact.alive);
+    for (let i = 0; i < airborne.length; i++) {
+      for (let j = i + 1; j < airborne.length; j++) {
+        if (distanceBetween(airborne[i].position, airborne[j].position) < 24) {
+          this.crashAiAircraft(airborne[i].id, now, '空中相撞');
+          this.crashAiAircraft(airborne[j].id, now, '空中相撞');
+        }
+      }
+      if (this.latestSnapshot && distanceBetween(airborne[i].position, this.latestSnapshot.position) < 24) {
+        this.crashAiAircraft(airborne[i].id, now, '與玩家機碰撞');
+        window.dispatchEvent(new CustomEvent('cfs:aircraft-collision', {
+          detail: { aircraftId: airborne[i].id, position: [...airborne[i].position] },
+        }));
       }
     }
   }

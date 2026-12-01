@@ -805,6 +805,23 @@ async function boot(): Promise<void> {
     showOverlay('crash');
   };
 
+  window.addEventListener('cfs:aircraft-collision', () => {
+    if (mode !== 'flying') return;
+    physics.pause();
+    audio.silence();
+    autopilot.enabled = false;
+    publishAutopilotState();
+    setMode('crashed');
+    crashedAtMs = performance.now();
+    crashTitleEl.textContent = '空中相撞';
+    crashStatsEl.innerHTML =
+      `<dt>事故</dt><dd>與 AI 飛機發生碰撞</dd>` +
+      `<dt>飛行時間</dt><dd>${lastSnap?.time.toFixed(1) ?? '—'} s</dd>` +
+      `<dt>撞擊前速度</dt><dd>${stats.preCrashKt.toFixed(0)} KT</dd>` +
+      `<dt>最大過載</dt><dd>${stats.maxG.toFixed(1)} G</dd>`;
+    showOverlay('crash');
+  });
+
   aircraftSelect.addEventListener('change', () => {
     if (mode !== 'menu') return;
     applyAircraftChoice(aircraftSelect.value);
@@ -863,26 +880,59 @@ async function boot(): Promise<void> {
   document.addEventListener('pointerlockchange', () => {
     document.body.dataset.pointerLocked = String(document.pointerLockElement === stage);
   });
-  // touch: one finger on the scene turns the head; desktop never falls back to drag.
+  // Touch gestures: one finger turns the pilot's head; two fingers optically zoom the pilot camera.
+  // Pinch is deliberately independent from the pod camera and never changes flight controls.
   let lookFinger = -1;
   let lookX = 0;
   let lookY = 0;
+  const zoomTouches = new Map<number, { x: number; y: number }>();
+  let pinchDistance = 0;
   stage.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch' || !canLook() || lookFinger !== -1) return;
+    if (e.pointerType !== 'touch' || !canLook()) return;
+    zoomTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (zoomTouches.size >= 2) {
+      lookFinger = -1;
+      const [a, b] = [...zoomTouches.values()];
+      pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
+      e.preventDefault();
+      stage.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (lookFinger !== -1) return;
     lookFinger = e.pointerId;
     lookX = e.clientX;
     lookY = e.clientY;
     stage.setPointerCapture(e.pointerId);
   });
   stage.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== lookFinger) return;
+    if (zoomTouches.has(e.pointerId)) {
+      zoomTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (zoomTouches.size >= 2) {
+        const [a, b] = [...zoomTouches.values()];
+        const distance = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinchDistance > 1 && distance > 1) {
+          rig.adjustZoom(-Math.log(distance / pinchDistance) / 0.0012);
+        }
+        pinchDistance = distance;
+        e.preventDefault();
+        return;
+      }
+    }
+    if (e.pointerId !== lookFinger || zoomTouches.size > 1) return;
     look.move(e.clientX - lookX, e.clientY - lookY, 0.004);
     lookX = e.clientX;
     lookY = e.clientY;
   });
   const endLook = (e: PointerEvent): void => {
-    if (e.pointerId !== lookFinger) return;
-    lookFinger = -1;
+    zoomTouches.delete(e.pointerId);
+    if (zoomTouches.size < 2) pinchDistance = 0;
+    if (e.pointerId === lookFinger) lookFinger = -1;
+    if (zoomTouches.size === 1) {
+      const [id, point] = [...zoomTouches.entries()][0];
+      lookFinger = id;
+      lookX = point.x;
+      lookY = point.y;
+    }
   };
   stage.addEventListener('pointerup', endLook);
   stage.addEventListener('pointercancel', endLook);

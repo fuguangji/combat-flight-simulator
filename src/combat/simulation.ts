@@ -148,6 +148,17 @@ export class CombatSimulation {
     if (contact?.alive && contact.kind === 'air') this.destroy(contact, contact.position);
   }
 
+  respawnAirContact(id: string, className: string, position: Vec3): void {
+    const contact = this.getContact(id);
+    if (!contact || contact.kind !== 'air') return;
+    contact.className = className;
+    contact.previousPosition = [...position];
+    contact.position = [...position];
+    contact.velocity = [0, 0, 0];
+    contact.health = 5;
+    contact.alive = true;
+  }
+
   fireMissile(aircraft: CombatAircraft, targetId: string, color: string, spec: CombatMissileSpec = {}): boolean {
     const target = this.getContact(targetId);
     if (!target?.alive) return false;
