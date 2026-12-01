@@ -1139,10 +1139,18 @@ async function boot(): Promise<void> {
         );
         c.pitch = Math.max(-0.32, Math.min(0.32,
           (autopilot.targetAltitude - lastSnap.altitude) * autopilot.altitudeGain - attitude.pitch * autopilot.pitchDamping - lastSnap.angularVelocity[2] * 0.24));
-        c.roll = Math.max(-0.45, Math.min(0.45, -attitude.roll * autopilot.rollGain - lastSnap.angularVelocity[0] * 0.22));
-        c.yaw = Math.max(-0.3, Math.min(0.3, headingError * autopilot.headingGain - lastSnap.angularVelocity[1] * autopilot.yawDamping));
-        // Follow mode leaves throttle under pilot control; heading/altitude hold retains its preset.
-        if (autopilot.mode !== 'follow') c.throttle = autopilot.throttle;
+        if (autopilot.mode === 'follow') {
+          // Use a gentle bank to settle onto the trailing formation point, then damp sideslip.
+          const desiredBank = Math.max(-0.48, Math.min(0.48, headingError * 1.25));
+          c.roll = Math.max(-0.85, Math.min(0.85,
+            (desiredBank - attitude.roll) * 2.1 - lastSnap.angularVelocity[0] * 0.22));
+          c.yaw = Math.max(-0.3, Math.min(0.3, -lastSnap.beta * 2.5 - lastSnap.angularVelocity[1] * 0.08));
+        } else {
+          c.roll = Math.max(-0.45, Math.min(0.45, -attitude.roll * autopilot.rollGain - lastSnap.angularVelocity[0] * 0.22));
+          c.yaw = Math.max(-0.3, Math.min(0.3, headingError * autopilot.headingGain - lastSnap.angularVelocity[1] * autopilot.yawDamping));
+          c.throttle = autopilot.throttle;
+        }
+        // Follow mode leaves throttle under pilot control.
       }
       aircraftView?.setControls({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, gear: visualGear, flaps: 0, canopy: visualCanopy });
       if (touchMode && Math.abs(c.throttle - shownThrottle) > 1e-3) {
