@@ -247,7 +247,7 @@ const fillInspector = (): void => {
     });
     const axisChannel = component.animation?.channel === 'pitch' || component.animation?.channel === 'roll' || component.animation?.channel === 'yaw';
     setValue('component-animation-channel', component.animation?.channel ?? '');
-    setValue('missile-animation-channel', component.visualAnimation?.channel ?? ''); setValue('missile-animation-axis', component.visualAnimation?.axis ?? 'x'); setValue('missile-animation-min', component.visualAnimation?.min ?? 0); setValue('missile-animation-max', component.visualAnimation?.max ?? (component.visualAnimation?.channel === 'spin' ? 4 : component.visualAnimation?.channel === 'pulse' ? .08 : .025));
+    setValue('missile-animation-channel', component.visualAnimation?.channel ?? ''); setValue('missile-animation-axis', component.visualAnimation?.axis ?? 'x'); setValue('missile-animation-min', component.visualAnimation?.min ?? (component.visualAnimation?.channel === 'spin' ? -4 : 0)); setValue('missile-animation-max', component.visualAnimation?.max ?? (component.visualAnimation?.channel === 'spin' ? 4 : component.visualAnimation?.channel === 'pulse' ? .08 : .025));
     setValue('component-animation-axis', component.animation?.axis ?? 'x');
     setValue('component-animation-min', Number(((component.animation?.min ?? (axisChannel ? -Math.PI / 4 : 0)) * degrees).toFixed(2)));
     setValue('component-animation-max', Number(((component.animation?.max ?? Math.PI / 4) * degrees).toFixed(2)));
@@ -857,7 +857,7 @@ const commitComponentEdit = (): void => {
   component.rotation = ['x','y','z'].map((axis) => readNumber(`component-rot-${axis}`, 0) * radians) as [number,number,number];
   const channel = ($('component-animation-channel') as HTMLSelectElement).value;
   const missileChannel = ($('missile-animation-channel') as HTMLSelectElement).value;
-  if (IS_MISSILE_EDITOR) { delete component.animation; if (missileChannel) component.visualAnimation = { channel: missileChannel as NonNullable<AircraftVisualComponent['visualAnimation']>['channel'], axis: ($('missile-animation-axis') as HTMLSelectElement).value as 'x' | 'y' | 'z', min: readNumber('missile-animation-min', 0), max: readNumber('missile-animation-max', missileChannel === 'spin' ? 4 : missileChannel === 'pulse' ? .08 : .025) }; else delete component.visualAnimation; }
+  if (IS_MISSILE_EDITOR) { delete component.animation; if (missileChannel) component.visualAnimation = { channel: missileChannel as NonNullable<AircraftVisualComponent['visualAnimation']>['channel'], axis: ($('missile-animation-axis') as HTMLSelectElement).value as 'x' | 'y' | 'z', min: readNumber('missile-animation-min', missileChannel === 'spin' ? -4 : 0), max: readNumber('missile-animation-max', missileChannel === 'spin' ? 4 : missileChannel === 'pulse' ? .08 : .025) }; else delete component.visualAnimation; }
   else if (channel) {
     const axisChannel = channel === 'pitch' || channel === 'roll' || channel === 'yaw';
     component.animation = {
