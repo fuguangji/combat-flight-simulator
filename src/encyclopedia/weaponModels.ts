@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 import nova17Appearance from './weapon-visuals/nova17.json';
+import { createModularAircraft, normalizeAircraftVisualConfig, type AircraftVisualConfig, type AircraftVisualInput } from '../aircraft/builder/modularAircraft';
+
+type SavedMissileVisualAsset = { kind: 'missile-visual'; version: 1; id: string; visual: AircraftVisualInput };
+const savedMissileVisualModules = import.meta.glob('./weapon-visuals/models/*.json', { eager: true, import: 'default' }) as Record<string, SavedMissileVisualAsset>;
+const loadSavedMissileVisual = (id: string): AircraftVisualConfig | null => {
+  const path = Object.keys(savedMissileVisualModules).find((candidate) => candidate.endsWith(`/${id}.json`));
+  if (!path) return null;
+  const asset = savedMissileVisualModules[path];
+  if (asset.kind !== 'missile-visual' || asset.version !== 1 || asset.id !== id || !asset.visual) {
+    throw new Error(`導彈外觀資產格式錯誤：${path}`);
+  }
+  return normalizeAircraftVisualConfig(asset.visual);
+};
 import { KitBuilder, glowMat, hexToNumber, instantiate, mixColor, stdMat, type Anchor, type ModelKit, type V3 } from './modelKit';
 
 /**
@@ -266,6 +279,13 @@ const cache = new Map<string, ModelKit>();
 
 /** Deterministic; geometry and materials are shared between instances (never dispose them). */
 export function buildWeaponModel(id: string, colorHex: string): THREE.Group {
+  const savedVisual = loadSavedMissileVisual(id);
+  if (savedVisual) {
+    const model = createModularAircraft(savedVisual);
+    model.userData.weaponVisualSource = 'saved-editor-asset';
+    model.userData.weaponVisualId = id;
+    return model;
+  }
   const key = `${id}|${colorHex}`;
   let kit = cache.get(key);
   if (!kit) {
@@ -279,7 +299,9 @@ export function buildWeaponModel(id: string, colorHex: string): THREE.Group {
  * Serializes the encyclopedia's fictional display model into the same editable visual format
  * used by the appearance editor. Only mesh geometry and materials are exported.
  */
-export function buildWeaponVisualConfig(id: string, colorHex: string, displayName = id): import('../aircraft/builder/modularAircraft').AircraftVisualConfig {
+export function buildWeaponVisualConfig(id: string, colorHex: string, displayName = id): AircraftVisualConfig {
+  const savedVisual = loadSavedMissileVisual(id);
+  if (savedVisual) return { ...savedVisual, name: savedVisual.name || displayName };
   const root = buildWeaponModel(id, colorHex);
   root.updateMatrixWorld(true);
   const inverseRoot = root.matrixWorld.clone().invert();
