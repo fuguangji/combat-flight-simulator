@@ -29,7 +29,7 @@ describe('shared missile appearance library', () => {
       expect(config.parts.length).toBeGreaterThan(0);
       expect(config.parts.every((part) => part.shape === 'mesh')).toBe(true);
       if (id === 'nova17') {
-        expect(config.parts.some((part) => /exhaust-(flame|core|halo)/.test(part.id))).toBe(false);
+        expect(config.parts.some((part) => /exhaust-(flame|core|halo)/.test(part.name ?? ''))).toBe(false);
         expect(config.exhaust?.haloColor).toBe(nova17Appearance.exhaust.haloColor);
         expect(config.exhaust?.coreLengthRatio).toBe(nova17Appearance.exhaust.coreLengthRatio);
         expect(config.exhaust?.coreWidthRatio).toBe(nova17Appearance.exhaust.coreWidthRatio);
