@@ -120,19 +120,19 @@ describe('modular aircraft component hierarchy', () => {
     }
   });
 
-  it('resolves every registered aircraft into separated editor V2 geometry', () => {
+  it('resolves every registered aircraft into separated editor V2/V3 geometry', () => {
     const fleet = aircraftRegistry.list();
     expect(fleet.length).toBeGreaterThan(1);
     for (const definition of fleet) {
       const config = loadAircraftVisualConfig(definition.key);
       expect(config, definition.key).not.toBeNull();
-      expect(config?.version, definition.key).toBe(2);
+      expect([2, 3]).toContain(config?.version);
       expect(config?.aircraftKey, definition.key).toBe(definition.key);
       expect(config?.components.length, definition.key).toBeGreaterThan(1);
       expect(config?.parts.length, definition.key).toBeGreaterThan(10);
 
       const loaded = loadAircraftVisual(definition.key, definition.id);
-      expect(loaded.config.version, definition.key).toBe(2);
+      expect([2, 3]).toContain(loaded.config.version);
       const positions = new Set<string>();
       loaded.model.updateMatrixWorld(true);
       loaded.model.traverse((node) => {
