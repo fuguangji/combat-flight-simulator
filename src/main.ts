@@ -935,7 +935,7 @@ async function boot(): Promise<void> {
         const [a, b] = [...zoomTouches.values()];
         const distance = Math.hypot(a.x - b.x, a.y - b.y);
         if (pinchDistance > 1 && distance > 1) {
-          rig.adjustZoom(-Math.log(distance / pinchDistance) / 0.0012);
+          rig.adjustZoom(-Math.log(distance / pinchDistance) / 0.002);
         }
         pinchDistance = distance;
         e.preventDefault();
