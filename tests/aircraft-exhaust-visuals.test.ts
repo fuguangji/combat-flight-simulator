@@ -11,7 +11,7 @@ describe('aircraft exhaust smoke visuals', () => {
     expect(steady).toBeCloseTo(12 * 0.8 * 1.38 + 0.65, 6);
     expect(afterburner).toBeGreaterThan(steady);
     // The anchor function has no time/flicker input, so flame oscillation cannot move it.
-n  });
+  });
 
   it('keeps a dense, long-lived smoke trail outside the flame cone', () => {
     const parent = new THREE.Group();
