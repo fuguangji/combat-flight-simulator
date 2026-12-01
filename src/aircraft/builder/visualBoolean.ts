@@ -13,6 +13,9 @@ function makeBrush(part: AircraftVisualPart): Brush {
 
   let geometry = mesh.geometry.clone();
   geometry.applyMatrix4(group.matrix);
+  mesh.geometry.dispose();
+  if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
+  else mesh.material.dispose();
   // CSG must process the complete geometry, not stale material groups or draw ranges
   // left by primitives / an earlier CSG result.
   geometry.clearGroups();
@@ -20,8 +23,9 @@ function makeBrush(part: AircraftVisualPart): Brush {
   for (const name of Object.keys(geometry.attributes)) {
     if (name !== 'position') geometry.deleteAttribute(name);
   }
-  if (!geometry.index) geometry = mergeVertices(geometry, 1e-6);
-  else geometry = mergeVertices(geometry, 1e-6);
+  const indexedGeometry = mergeVertices(geometry, 1e-6);
+  geometry.dispose();
+  geometry = indexedGeometry;
   geometry.clearGroups();
   geometry.setDrawRange(0, Infinity);
   if (geometry.index && geometry.index.count < 3) {
