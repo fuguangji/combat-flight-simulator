@@ -170,7 +170,7 @@ export class AircraftExhaustEffect {
     const lengthFactor = 0.34 + power * 0.66;
     const afterburnerFactor = afterburner ? this.parameters.afterburnerMultiplier : 1;
     const flicker = 1 + Math.sin(this.elapsed * 31) * 0.035 + Math.sin(this.elapsed * 17.3 + 1.7) * 0.022;
-    const pulse = 1 - (parameters.pulseAmplitude ?? 0.04) + Math.sin(this.elapsed * (parameters.pulseRate ?? 12.5)) * (parameters.pulseAmplitude ?? 0.04);
+    const pulse = 1 - (this.parameters.pulseAmplitude ?? 0.04) + Math.sin(this.elapsed * (this.parameters.pulseRate ?? 12.5)) * (this.parameters.pulseAmplitude ?? 0.04);
     const baseLength = this.parameters.length * lengthFactor * afterburnerFactor * flicker;
     // Smoke starts at the time-averaged outer flame tip, not the flickering tip.
     const averageSmokeStart = averageFlameTipDistance(
