@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildWeaponVisualConfig, WEAPON_MODEL_IDS } from '../src/encyclopedia/weaponModels';
+import { buildWeaponModel, buildWeaponVisualConfig, WEAPON_MODEL_IDS } from '../src/encyclopedia/weaponModels';
+import nova17Appearance from '../src/encyclopedia/weapon-visuals/nova17.json';
 import { createModularAircraft } from '../src/aircraft/builder/modularAircraft';
 
 describe('shared missile appearance library', () => {
@@ -7,7 +8,8 @@ describe('shared missile appearance library', () => {
     expect(WEAPON_MODEL_IDS).toHaveLength(10);
     for (const id of WEAPON_MODEL_IDS) {
       const config = buildWeaponVisualConfig(id, '#8fd8ff', id);
-      expect(config.version).toBe(2);
+      expect(config.version).toBe(id === 'nova17' ? 3 : 2);
+      if (id === 'nova17') expect(config.exhaust?.nozzles).toEqual(nova17Appearance.exhaust.nozzles);
       expect(config.parts.length).toBeGreaterThan(0);
       expect(config.parts.every((part) => part.shape === 'mesh')).toBe(true);
       const model = createModularAircraft(config);
@@ -22,5 +24,18 @@ describe('shared missile appearance library', () => {
         else mesh.material.dispose();
       });
     }
+  });
+});
+
+describe('Nova17 integrated visual exhaust', () => {
+  it('keeps the tail flame in the same appearance asset and model', () => {
+    expect(nova17Appearance.visualOnly).toBe(true);
+    expect(nova17Appearance.exhaust.enabled).toBe(true);
+    const model = buildWeaponModel('nova17', '#ffc56b');
+    const tags: string[] = [];
+    model.traverse((object) => { if (object.userData.part) tags.push(String(object.userData.part)); });
+    expect(tags).toContain('exhaust-flame');
+    expect(tags).toContain('exhaust-core');
+    expect(tags).toContain('exhaust-halo');
   });
 });
