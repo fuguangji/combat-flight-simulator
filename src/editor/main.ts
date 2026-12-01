@@ -225,6 +225,7 @@ const commitExhaustEdit = (): void => {
       width: readNumber('exhaust-width', 0.32),
       afterburnerMultiplier: readNumber('exhaust-afterburner', 1.8),
       smokeDensity: readNumber('exhaust-smoke-density', 0.45),
+      smokeLifetimeSeconds: config.exhaust.smokeLifetimeSeconds ?? 9,
       powerThreshold: readNumber('exhaust-threshold', 0.12),
     };
     renderModel(); persist();
