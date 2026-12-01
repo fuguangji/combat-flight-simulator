@@ -18,6 +18,7 @@ import { activeWarnings } from './physics/warnings';
 import { attractCamera } from './ui/attract';
 import { WarningAudio } from './ui/audio';
 import { EngineAudio } from './ui/engineAudio';
+import { EnvironmentAudio } from './ui/environmentAudio';
 import { TUTORIAL_CHAPTERS, Tutorial, chapterSteps, type TutorialFlag, type TutorialView } from './ui/tutorial';
 import { FreeLook } from './ui/look';
 import { TouchControls, isTouchDevice } from './ui/touch';
@@ -482,6 +483,7 @@ async function boot(): Promise<void> {
   const rig = new CameraRig();
   const audio = new WarningAudio();
   const engineAudio = new EngineAudio();
+  const environmentAudio = new EnvironmentAudio();
   const look = new FreeLook();
   const cockpit = mountCockpitShell();
   cockpit.setAircraft(aircraft.key);
@@ -546,6 +548,10 @@ async function boot(): Promise<void> {
     if (event.target === canopyConfirm) closeCanopyConfirm();
   });
   window.addEventListener('cfs:canopy-toggle', requestCanopyToggle);
+  window.addEventListener('cfs:canopy-state', (event) => {
+    const open = Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open);
+    environmentAudio.setCanopyOpen(open);
+  });
   new PanelToggles();
   new NavigationDisplay();
   new CockpitSceneControls(stage, aircraftView);
@@ -747,7 +753,10 @@ async function boot(): Promise<void> {
     stats.minAlt = Infinity;
     stats.preCrashKt = 0;
     physics.resume();
+    environmentAudio.resetFlight();
+    environmentAudio.setEnabled(true);
     engineAudio.setEnabled(true);
+    environmentAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
     window.dispatchEvent(new Event('cfs:flight-start'));
@@ -756,6 +765,7 @@ async function boot(): Promise<void> {
   const startFlight = (): void => {
     if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed') return;
     engineAudio.unlock();
+    environmentAudio.unlock();
     if (mode === 'menu') tutorialOn = false; // restarts keep the current mode; the menu button picks it
     void withFade(beginFlight);
   };
@@ -763,6 +773,7 @@ async function boot(): Promise<void> {
   const startTutorial = (chapter = 0): void => {
     if (mode !== 'menu') return;
     engineAudio.unlock();
+    environmentAudio.unlock();
     tutorialChapter = chapter;
     tutorialOn = true;
     void withFade(beginFlight);
@@ -774,6 +785,8 @@ async function boot(): Promise<void> {
       physics.pause();
       audio.silence();
       engineAudio.setEnabled(false);
+    environmentAudio.setEnabled(false);
+      environmentAudio.setEnabled(false);
       if (document.pointerLockElement) document.exitPointerLock();
       tutorialEl.hidden = true;
       tutorialOn = false;
@@ -789,6 +802,7 @@ async function boot(): Promise<void> {
     physics.pause();
     audio.silence();
     engineAudio.setEnabled(false);
+    environmentAudio.setEnabled(false);
     if (document.pointerLockElement) document.exitPointerLock();
     touch.reset();
     frozenSnap = lastSnap;
@@ -1136,6 +1150,7 @@ async function boot(): Promise<void> {
         }
         audio.update(snap.crashed || snap.landed ? null : (activeWarnings(snap.warnMask)[0] ?? null), now);
         engineAudio.update(snap, mode === 'flying' && !snap.crashed);
+        environmentAudio.update(snap, mode === 'flying' || mode === 'crashed');
         look.update(frameMs / 1000);
         const attitude = attitudeFromQuat(snap.orientation);
         cockpit.setFlightReadout(snap.altitude, snap.airspeed * MS_TO_KT, attitude.heading);

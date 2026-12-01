@@ -18,3 +18,7 @@ The runtime engine ambience currently streams these effects from SFXMint. The so
 ## Hosting note
 
 These files are currently loaded from the source host rather than vendored into this repository. This keeps the repository lightweight, but runtime playback depends on the host remaining available. Before a public release, consider downloading the exact CC0 files into a local `public/audio/` directory and retaining this licence record alongside them.
+
+## Procedural environmental audio
+
+The coastline surf, airport-ground urban ambience, aircraft sonic-boom cue and collision/landing transients are synthesized at runtime with the Web Audio API. They do not use third-party audio files. Spatial levels are based on terrain water/shore proximity, runway-facility distance and altitude; the canopy applies additional attenuation and low-pass filtering. The current world does not yet contain authored city districts, so the urban ambience is localized around airport facility zones rather than a dedicated city street network.
