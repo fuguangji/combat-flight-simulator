@@ -905,7 +905,7 @@ const readAnimationSliders = (): void => {
   if (IS_MISSILE_EDITOR) (previewController as MissileVisualController | null)?.setControls({ spin: readNumber('anim-spin', 0), pulse: readNumber('anim-pulse', 0), vibration: readNumber('anim-vibration', 0) });
   else (previewController as AircraftModelController | null)?.setControls({ pitch: readNumber('anim-pitch', 0), roll: readNumber('anim-roll', 0), yaw: readNumber('anim-yaw', 0), gear: readNumber('anim-gear', 0), flaps: readNumber('anim-flaps', 0), canopy: readNumber('anim-canopy', 0) });
 };
-['pitch', 'roll', 'yaw', 'gear', 'flaps', 'canopy'].forEach((channel) => {
+(IS_MISSILE_EDITOR ? ['spin', 'pulse', 'vibration'] : ['pitch', 'roll', 'yaw', 'gear', 'flaps', 'canopy']).forEach((channel) => {
   $(`anim-${channel}`).addEventListener('input', readAnimationSliders);
 });
 $('animation-reset').addEventListener('click', () => {
