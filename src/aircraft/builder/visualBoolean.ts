@@ -5,6 +5,12 @@ import { createAircraftPart, type AircraftVisualPart } from './modularAircraft';
 
 export type VisualBooleanOperation = 'union' | 'subtract' | 'intersect';
 
+function disposeBrush(brush: Brush): void {
+  brush.geometry.dispose();
+  const materials = Array.isArray(brush.material) ? brush.material : [brush.material];
+  materials.forEach((material) => material.dispose());
+}
+
 function makeBrush(part: AircraftVisualPart): Brush {
   const group = createAircraftPart(part);
   group.updateMatrix();
@@ -87,9 +93,7 @@ export function evaluateVisualBoolean(
       const resultMaterials = Array.isArray(result.material) ? result.material : [result.material];
       resultMaterials.forEach((material) => material.dispose());
     }
-    first.geometry.dispose();
-    first.material.dispose();
-    second.geometry.dispose();
-    second.material.dispose();
+    disposeBrush(first);
+    disposeBrush(second);
   }
 }
