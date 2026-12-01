@@ -3,63 +3,140 @@ import type { Vec3 } from '../core/math';
 export type MissileGuidanceConfig =
   | { program: 'pure-pursuit' }
   | { program: 'lead-pursuit'; maxLeadTime?: number }
-  | { program: 'proportional-navigation'; navigationConstant?: number };
+  | {
+      program: 'proportional-navigation';
+      navigationConstant?: number;      // N'，通常 3~5
+      maxG?: number;                    // 最大過載（單位 g）
+      useAugmented?: boolean;           // 是否使用簡易 APN
+    };
 
 export interface MissileGuidanceInput {
   position: Vec3;
   velocity: Vec3;
   targetPosition: Vec3;
   targetVelocity: Vec3;
+  targetAcceleration?: Vec3;   // 可選，用於 APN
   deltaTime: number;
+  gravity?: Vec3;              // 預設 [0, -9.81, 0]
 }
 
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const EPSILON = 1e-6;
+const G = 9.81;
+
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const subtract = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale = (v: Vec3, s: number): Vec3 => [v[0] * s, v[1] * s, v[2] * s];
 const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
+const length = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
 const normalize = (v: Vec3): Vec3 => {
-  const magnitude = Math.hypot(v[0], v[1], v[2]);
-  return magnitude > 1e-6 ? [v[0] / magnitude, v[1] / magnitude, v[2] / magnitude] : [1, 0, 0];
+  const mag = length(v);
+  return mag > EPSILON ? scale(v, 1 / mag) : [1, 0, 0];
+};
+const clampLength = (v: Vec3, maxLen: number): Vec3 => {
+  const mag = length(v);
+  return mag > maxLen ? scale(v, maxLen / mag) : v;
 };
 
-function leadPursuit(input: MissileGuidanceInput, maxLeadTime: number): Vec3 {
-  const relativePosition = subtract(input.targetPosition, input.position);
-  const distance = Math.hypot(relativePosition[0], relativePosition[1], relativePosition[2]);
-  const speed = Math.hypot(input.velocity[0], input.velocity[1], input.velocity[2]);
-  const leadTime = Math.min(maxLeadTime, distance / Math.max(speed, 300));
-  return normalize([
-    relativePosition[0] + input.targetVelocity[0] * leadTime,
-    relativePosition[1] + input.targetVelocity[1] * leadTime,
-    relativePosition[2] + input.targetVelocity[2] * leadTime,
-  ]);
+function purePursuit(input: MissileGuidanceInput): Vec3 {
+  return normalize(subtract(input.targetPosition, input.position));
 }
 
-export function guideMissile(input: MissileGuidanceInput, config: MissileGuidanceConfig): Vec3 {
-  const relativePosition = subtract(input.targetPosition, input.position);
-  if (config.program === 'pure-pursuit') return normalize(relativePosition);
-  if (config.program === 'lead-pursuit') {
-    return leadPursuit(input, config.maxLeadTime ?? 2.5);
+function leadPursuit(input: MissileGuidanceInput, maxLeadTime: number): Vec3 {
+  const relPos = subtract(input.targetPosition, input.position);
+  const dist = length(relPos);
+  const speed = Math.max(length(input.velocity), 50);
+  const leadTime = Math.min(maxLeadTime, dist / speed);
+  const predicted = add(relPos, scale(input.targetVelocity, leadTime));
+  return normalize(predicted);
+}
+
+/**
+ * True Proportional Navigation (TPN) + optional Augmented PN
+ * 回傳的是「建議的加速度向量」(m/s²)，而不是方向。
+ * 呼叫端再根據這個加速度去更新導彈速度。
+ */
+function proportionalNavigation(
+  input: MissileGuidanceInput,
+  N: number,
+  maxG: number,
+  useAugmented: boolean
+): Vec3 {
+  const relPos = subtract(input.targetPosition, input.position);
+  const range = length(relPos);
+  if (range < 5) {
+    // 非常近距離改用 pure pursuit，避免數值爆炸
+    return scale(purePursuit(input), maxG * G * 0.6);
   }
 
-  const rangeSquared = dot(relativePosition, relativePosition);
-  if (rangeSquared <= 1e-6) return [1, 0, 0];
-  const lineOfSight = normalize(relativePosition);
-  const relativeVelocity = subtract(input.targetVelocity, input.velocity);
-  const closingSpeed = -dot(relativeVelocity, lineOfSight);
-  if (closingSpeed <= 0) return leadPursuit(input, 2.5);
+  const los = scale(relPos, 1 / range);                 // 單位視線向量
+  const relVel = subtract(input.targetVelocity, input.velocity);
+  const closingSpeed = -dot(relVel, los);              // 接近速度（正值表示靠近）
 
-  const lineOfSightRate = cross(relativePosition, relativeVelocity);
-  const navigationAcceleration = cross(
-    [lineOfSightRate[0] / rangeSquared, lineOfSightRate[1] / rangeSquared, lineOfSightRate[2] / rangeSquared],
-    lineOfSight,
-  );
-  const navigationConstant = config.navigationConstant ?? 3;
-  return normalize([
-    input.velocity[0] + navigationAcceleration[0] * closingSpeed * navigationConstant * input.deltaTime,
-    input.velocity[1] + navigationAcceleration[1] * closingSpeed * navigationConstant * input.deltaTime,
-    input.velocity[2] + navigationAcceleration[2] * closingSpeed * navigationConstant * input.deltaTime,
-  ]);
+  // 視線角速度 ω = (r × v) / r²
+  const omega = scale(cross(relPos, relVel), 1 / (range * range));
+
+  // 基本 PN 加速度：a = N * Vc * (ω × los)
+  let accel = scale(cross(omega, los), N * Math.max(closingSpeed, 10));
+
+  // 簡易 APN：加上目標加速度在垂直視線方向的分量
+  if (useAugmented && input.targetAcceleration) {
+    const targetAccelPerp = subtract(
+      input.targetAcceleration,
+      scale(los, dot(input.targetAcceleration, los))
+    );
+    accel = add(accel, scale(targetAccelPerp, 0.5 * N));
+  }
+
+  // 重力補償（可選）
+  if (input.gravity) {
+    accel = subtract(accel, input.gravity);
+  }
+
+  // 限制最大過載
+  return clampLength(accel, maxG * G);
+}
+
+/**
+ * 主要入口
+ * 回傳「期望的加速度向量」(m/s²)
+ */
+export function guideMissile(
+  input: MissileGuidanceInput,
+  config: MissileGuidanceConfig
+): Vec3 {
+  switch (config.program) {
+    case 'pure-pursuit':
+      // 回傳方向 × 一個合理加速度，方便統一介面
+      return scale(purePursuit(input), 15 * G);
+
+    case 'lead-pursuit':
+      return scale(leadPursuit(input, config.maxLeadTime ?? 2.5), 18 * G);
+
+    case 'proportional-navigation':
+    default:
+      return proportionalNavigation(
+        input,
+        config.navigationConstant ?? 4,
+        config.maxG ?? 25,
+        config.useAugmented ?? true
+      );
+  }
+}
+
+/**
+ * 便利函式：直接回傳「下一個時間步的速度方向」
+ * （如果呼叫端只想更新方向而不是加速度）
+ */
+export function guideMissileDirection(
+  input: MissileGuidanceInput,
+  config: MissileGuidanceConfig
+): Vec3 {
+  const accel = guideMissile(input, config);
+  const newVel = add(input.velocity, scale(accel, input.deltaTime));
+  return normalize(newVel);
 }
