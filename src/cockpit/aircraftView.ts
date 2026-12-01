@@ -169,7 +169,7 @@ export class AircraftView {
 
     for (const traffic of this.trafficSnapshots) {
       const definition = aircraftRegistry.find(traffic.aircraftKey);
-      if (!definition || traffic.snapshot.crashed || traffic.snapshot.landed) continue;
+      if (!definition || traffic.snapshot.crashed) continue;
       present.add(traffic.id);
       let visual = this.trafficModels.get(traffic.id);
       if (!visual || visual.root.userData.aircraftKey !== traffic.aircraftKey) {
