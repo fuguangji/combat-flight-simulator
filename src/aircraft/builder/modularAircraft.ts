@@ -65,6 +65,7 @@ export interface AircraftVisualExhaust {
   width: number;
   afterburnerMultiplier: number;
   smokeDensity: number;
+  smokeLifetimeSeconds?: number;
   powerThreshold: number;
 }
 export interface AircraftVisualConfig {
@@ -101,6 +102,7 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
     if (exhaust.width < 0.05 || exhaust.width > 1.2) throw new Error('尾焰寬度必須介於 0.05 到 1.2 公尺');
     if (exhaust.afterburnerMultiplier < 1 || exhaust.afterburnerMultiplier > 4) throw new Error('尾焰視覺倍率必須介於 1 到 4');
     if (exhaust.smokeDensity < 0 || exhaust.smokeDensity > 1) throw new Error('煙霧密度必須介於 0 到 1');
+    if (exhaust.smokeLifetimeSeconds !== undefined && (!Number.isFinite(exhaust.smokeLifetimeSeconds) || exhaust.smokeLifetimeSeconds < 3 || exhaust.smokeLifetimeSeconds > 30)) throw new Error('煙霧生命週期必須介於 3 到 30 秒');
     if (exhaust.powerThreshold < 0 || exhaust.powerThreshold > 0.9) throw new Error('尾焰顯示門檻必須介於 0 到 0.9');
   }
   if (config.aircraftKey !== undefined && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(config.aircraftKey)) throw new Error('模型 aircraftKey 必須是 kebab-case 機型識別碼');
