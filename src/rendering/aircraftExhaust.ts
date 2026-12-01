@@ -91,7 +91,7 @@ export class AircraftExhaustEffect {
   private readonly coreMaterial: THREE.MeshBasicMaterial;
   private readonly haloMaterial: THREE.MeshBasicMaterial;
   private readonly flameMaterials: THREE.MeshBasicMaterial[];
-  private readonly lights: THREE.PointLight[];
+  private readonly light: THREE.PointLight;
   private readonly smokeGeometry = new THREE.BufferGeometry();
   private readonly smokeMaterial: THREE.ShaderMaterial;
   private readonly layers: FlameLayer[];
@@ -119,22 +119,23 @@ export class AircraftExhaustEffect {
     this.coreMaterial = createFlameMaterial(core);
     this.flameMaterials = [this.haloMaterial, this.outerMaterial, this.middleMaterial, this.coreMaterial];
 
-    // One real, shadowless point light per nozzle. Keeping shadows disabled avoids
-    // multiplying shadow-map cost across AI aircraft while still lighting nearby geometry.
-    this.lights = parameters.nozzles.map((nozzle) => {
-      const light = new THREE.PointLight(
-        halo,
-        parameters.lightIntensity ?? 3.5,
-        parameters.lightRange ?? 24,
-        parameters.lightDecay ?? 2,
-      );
-      light.name = 'aircraft-exhaust-light';
-      light.position.set(nozzle[0], nozzle[1], nozzle[2]);
-      light.castShadow = false;
-      light.visible = false;
-      this.group.add(light);
-      return light;
-    });
+    // One shared, shadowless point light per exhaust keeps the scene-light count
+    // bounded even when many AI aircraft are visible at once.
+    const lightPosition = parameters.nozzles.reduce(
+      (sum, nozzle) => [sum[0] + nozzle[0], sum[1] + nozzle[1], sum[2] + nozzle[2]] as [number, number, number],
+      [0, 0, 0] as [number, number, number],
+    ).map((value) => value / parameters.nozzles.length);
+    this.light = new THREE.PointLight(
+      halo,
+      parameters.lightIntensity ?? 3.5,
+      parameters.lightRange ?? 24,
+      parameters.lightDecay ?? 2,
+    );
+    this.light.name = 'aircraft-exhaust-light';
+    this.light.position.set(lightPosition[0], lightPosition[1], lightPosition[2]);
+    this.light.castShadow = false;
+    this.light.visible = false;
+    this.group.add(this.light);
 
     const makeLayer = (material: THREE.MeshBasicMaterial, lengthScale: number, widthScale: number, opacity: number): FlameLayer => {
       const mesh = new THREE.InstancedMesh(this.coneGeometry, material, parameters.nozzles.length);
@@ -236,10 +237,8 @@ export class AircraftExhaustEffect {
     }
 
     const lightFlicker = 0.9 + Math.sin(this.elapsed * 29.0) * 0.055 + Math.sin(this.elapsed * 13.7 + 0.8) * 0.045;
-    for (const light of this.lights) {
-      light.intensity = (this.parameters.lightIntensity ?? 3.5) * intensity * lightFlicker * (afterburner ? 1.25 : 1);
-      light.visible = active && power > 0.025 && light.intensity > 0.01;
-    }
+    this.light.intensity = (this.parameters.lightIntensity ?? 3.5) * intensity * lightFlicker * (afterburner ? 1.25 : 1);
+    this.light.visible = active && power > 0.025 && this.light.intensity > 0.01;
 
     for (const layer of this.layers) {
       for (let i = 0; i < this.parameters.nozzles.length; i++) {
@@ -291,6 +290,6 @@ export class AircraftExhaustEffect {
     this.middleMaterial.dispose();
     this.coreMaterial.dispose();
     this.smokeMaterial.dispose();
-    for (const light of this.lights) light.removeFromParent();
+    this.light.removeFromParent();
   }
 }
