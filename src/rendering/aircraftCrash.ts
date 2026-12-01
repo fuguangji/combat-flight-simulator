@@ -41,7 +41,7 @@ export class AircraftCrashEffect {
   private active = false;
   private readonly originals: THREE.Object3D[] = [];
 
-  constructor(private readonly scene: THREE.Scene, private readonly aircraft: THREE.Object3D) {
+  constructor(private readonly scene: THREE.Object3D, private readonly aircraft: THREE.Object3D) {
     const sparkCount = 48;
     const smokeCount = 36;
     this.sparkPositions = new Float32Array(sparkCount * 3);
