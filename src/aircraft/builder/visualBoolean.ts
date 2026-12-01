@@ -58,6 +58,7 @@ export function evaluateVisualBoolean(
   evaluator.useGroups = false;
   evaluator.attributes = ['position', 'normal'];
   let result: Brush | null = null;
+  let normalizedGeometry: THREE.BufferGeometry | null = null;
   try {
     const op = operation === 'union' ? ADDITION : operation === 'subtract' ? SUBTRACTION : INTERSECTION;
     result = evaluator.evaluate(first, second, op);
@@ -66,6 +67,7 @@ export function evaluateVisualBoolean(
     geometry.setDrawRange(0, Infinity);
     if (!geometry.index) {
       const indexed = mergeVertices(geometry, 1e-6);
+      normalizedGeometry = indexed;
       geometry = indexed;
     }
     geometry.clearGroups();
@@ -79,9 +81,13 @@ export function evaluateVisualBoolean(
     geometry.computeBoundingSphere();
     return geometry.clone();
   } finally {
-    result?.geometry.dispose();
-    if (Array.isArray(result?.material)) result.material.forEach((material) => material.dispose());
-    else result?.material.dispose();
+    if (normalizedGeometry && normalizedGeometry !== result?.geometry) normalizedGeometry.dispose();
+    if (result) {
+      result.geometry.dispose();
+      const resultMaterial = result.material;
+      if (Array.isArray(resultMaterial)) resultMaterial.forEach((material) => material.dispose());
+      else resultMaterial.dispose();
+    }
     first.geometry.dispose();
     first.material.dispose();
     second.geometry.dispose();
