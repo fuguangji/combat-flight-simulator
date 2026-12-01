@@ -55,8 +55,22 @@ export interface AircraftVisualPart {
   meshVertices?: number[];
   meshIndices?: number[];
 }
+export interface AircraftVisualExhaust {
+  /** Engine exit positions in model coordinates (+X forward, +Y up, +Z right), metres. */
+  nozzles: Vec3Tuple[];
+  flameColor: string;
+  coreColor: string;
+  smokeColor: string;
+  length: number;
+  width: number;
+  afterburnerMultiplier: number;
+  smokeDensity: number;
+  powerThreshold: number;
+}
 export interface AircraftVisualConfig {
-  version: 2;
+  version: 2 | 3;
+  /** Present only in V3; V2 explicitly means no configured exhaust. */
+  exhaust?: AircraftVisualExhaust;
   name?: string;
   /** Optional binding to the aircraft registry key; when present it must match the visual asset filename. */
   aircraftKey?: string;
@@ -68,7 +82,27 @@ export interface LegacyAircraftVisualConfig { version: 1; name?: string; aircraf
 export type AircraftVisualInput = AircraftVisualConfig | LegacyAircraftVisualConfig;
 
 export function validateAircraftVisualConfig(config: AircraftVisualConfig): void {
-  if (config.version !== 2 || !Array.isArray(config.components) || !Array.isArray(config.parts)) throw new Error('模型格式錯誤：需要 version 2、components 與 parts');
+  if (![2, 3].includes(config.version) || !Array.isArray(config.components) || !Array.isArray(config.parts)) throw new Error('模型格式錯誤：需要 version 2/3、components 與 parts');
+  if (config.version === 3 && !config.exhaust) throw new Error('V3 模型必須包含 exhaust 尾焰設定');
+  if (config.version === 2 && config.exhaust) throw new Error('V2 模型不可包含 exhaust；有尾焰設定時請使用 V3');
+  if (config.exhaust) {
+    const exhaust = config.exhaust;
+    if (!Array.isArray(exhaust.nozzles) || exhaust.nozzles.length < 1 || exhaust.nozzles.length > 8 ||
+        !exhaust.nozzles.every((point) => Array.isArray(point) && point.length === 3 && point.every((value) => Number.isFinite(value)))) {
+      throw new Error('尾焰噴口必須包含 1 到 8 組有限 [X, Y, Z] 座標');
+    }
+    for (const key of ['flameColor', 'coreColor', 'smokeColor'] as const) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(exhaust[key])) throw new Error(`尾焰 ${key} 必須是 #RRGGBB`);
+    }
+    for (const key of ['length', 'width', 'afterburnerMultiplier', 'smokeDensity', 'powerThreshold'] as const) {
+      if (!Number.isFinite(exhaust[key])) throw new Error(`尾焰 ${key} 必須是有限數值`);
+    }
+    if (exhaust.length < 0.2 || exhaust.length > 5) throw new Error('尾焰長度必須介於 0.2 到 5 公尺');
+    if (exhaust.width < 0.05 || exhaust.width > 1.2) throw new Error('尾焰寬度必須介於 0.05 到 1.2 公尺');
+    if (exhaust.afterburnerMultiplier < 1 || exhaust.afterburnerMultiplier > 4) throw new Error('尾焰視覺倍率必須介於 1 到 4');
+    if (exhaust.smokeDensity < 0 || exhaust.smokeDensity > 1) throw new Error('煙霧密度必須介於 0 到 1');
+    if (exhaust.powerThreshold < 0 || exhaust.powerThreshold > 0.9) throw new Error('尾焰顯示門檻必須介於 0 到 0.9');
+  }
   if (config.aircraftKey !== undefined && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(config.aircraftKey)) throw new Error('模型 aircraftKey 必須是 kebab-case 機型識別碼');
   const ids = new Set<string>();
   const components = new Map<string, AircraftVisualComponent>();
@@ -133,7 +167,7 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
 }
 
 export function normalizeAircraftVisualConfig(input: AircraftVisualInput): AircraftVisualConfig {
-  if (input.version === 2) { validateAircraftVisualConfig(input); return input; }
+  if (input.version === 2 || input.version === 3) { validateAircraftVisualConfig(input); return input; }
   if (input.version !== 1 || !Array.isArray(input.parts)) throw new Error('不支援的模型 JSON 格式');
   const ids = new Set<string>(); const byId = new Map<string, LegacyAircraftVisualPart>();
   for (const part of input.parts) { if (!part.id || ids.has(part.id)) throw new Error(`零件 ID 無效或重複：${part.id}`); ids.add(part.id); byId.set(part.id, part); }
