@@ -95,7 +95,7 @@ export class CameraRig {
   private zoom = 1;
 
   adjustZoom(wheelDelta: number): void {
-    this.zoom = clamp(this.zoom * Math.exp(-wheelDelta * 0.002), 0.38, 2.4);
+    this.zoom = clamp(this.zoom * Math.exp(-wheelDelta * 0.0014), 0.5, 3.2);
   }
 
   reset(): void {
@@ -113,8 +113,8 @@ export class CameraRig {
     const t = nowMs / 1000;
 
     // --- Field of view widens with speed (100 m/s -> 350 m/s adds up to 9 %).
-    const fovTarget = def.fovY * (1 + 0.09 * smoothstep(100, 350, s.airspeed)) / this.zoom;
-    this.fov = Number.isNaN(this.fov) ? fovTarget : this.fov + (fovTarget - this.fov) * damp(3, dt);
+    const fovTarget = def.fovY * (1 + 0.09 * smoothstep(100, 350, s.airspeed)) * 1.08 / this.zoom;
+    this.fov = Number.isNaN(this.fov) ? fovTarget : this.fov + (fovTarget - this.fov) * damp(4, dt);
 
     // --- Head sag under G (body-frame Y). 1 g is neutral.
     const headTarget = clamp(-0.045 * (s.loadFactor - 1), -0.18, 0.08);

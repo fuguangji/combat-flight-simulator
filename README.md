@@ -109,6 +109,13 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 ## 變更紀錄
 
+### 撥動開關重設計與座艙佈局（2026-12-02）
+- 3D 撥動開關改為每機型獨立造型（蝙蝠柄／槳式／搖臂／滑動／護蓋），設計規則寫入 `editor/docs/aircraft-visual-format.md`「座艙撥動開關設計規範」，資料在 `src/cockpit/switchDesign.ts`。
+- 開關列移到 MFD 下方（最高點 ≤ 0.39 m，MFD 下緣 0.42 m），不再遮擋螢幕；只保留飛行相關開關（移除 PAUSE、CENTER）。
+- 移除座艙外殼中與飛行無關的按鈕（STORE／MISSILE／CANNON／CENTER／GEAR／CANOPY）。
+- 駕駛視角 zoom：預設視野略寬、範圍 0.5–3.2、滾輪靈敏度降低。
+- 未驗證：3D 造型與佈局無法在此環境（無 Three.js）實際渲染，僅以資料與型別檢查驗證。「調整各機型飛行參數」尚待確認調整方向。
+
 ### 座艙、教學、機場與航艦（2026-11-26）
 
 - **駕駛艙面板依機型不同**（`src/cockpit/panelVariants.ts`）：16 架各有獨立的版型（寬／雙／疊／緊湊）、座艙框（泡型／框型／厚重／纖細）、配色、圓盤表數量與銘牌，全為原創設計。
