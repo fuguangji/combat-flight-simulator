@@ -5,6 +5,7 @@ import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
 import { CockpitMfd } from './mfd';
 import { AircraftExhaustEffect } from '../rendering/aircraftExhaust';
+import { AircraftCrashEffect } from '../rendering/aircraftCrash';
 import { AircraftEquipmentEntities, type RuntimeMount, type WorldEquipmentEntity } from '../aircraft/loadoutEntities';
 import type { Vec3 } from '../core/math';
 import type { Renderer } from '../rendering/Renderer';
@@ -23,12 +24,15 @@ export class AircraftView {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100_000);
   private readonly trafficRoot = new THREE.Group();
-  private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null }>();
+  private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }>();
   private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> = [];
+  private readonly retiredTrafficIds = new Set<string>();
   private playerSnapshot: AircraftSnapshot | null = null;
   private model: THREE.Group | null = null;
   private controller: AircraftModelController | null = null;
   private playerExhaust: AircraftExhaustEffect | null = null;
+  private crashEffect: AircraftCrashEffect | null = null;
+  private crashActive = false;
   private equipmentEntities: AircraftEquipmentEntities | null = null;
   private cockpitControlGroups: THREE.Group[] = [];
   private readonly mfd = new CockpitMfd();
@@ -103,6 +107,8 @@ export class AircraftView {
       }
     });
     this.scene.add(this.model);
+    this.crashEffect = new AircraftCrashEffect(this.scene, this.model);
+    this.crashActive = false;
     this.attachCockpitControls();
     this.attachMfd();
     this.controller = new AircraftModelController(this.model, loaded.config.components);
@@ -198,14 +204,17 @@ export class AircraftView {
     const player = this.playerSnapshot;
     if (!player) return;
     const present = new Set<string>();
+    const liveIds = new Set(this.trafficSnapshots.map((traffic) => traffic.id));
+    for (const id of this.retiredTrafficIds) if (!liveIds.has(id)) this.retiredTrafficIds.delete(id);
     const playerRotation = new THREE.Quaternion(...player.orientation).normalize();
     const worldToBody = playerRotation.clone().invert();
     const bodyToThree = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
     const playerPosition = new THREE.Vector3(...player.position);
 
     for (const traffic of this.trafficSnapshots) {
+      if (this.retiredTrafficIds.has(traffic.id)) continue;
       const definition = aircraftRegistry.find(traffic.aircraftKey);
-      if (!definition || traffic.snapshot.crashed) continue;
+      if (!definition) continue;
       present.add(traffic.id);
       let visual = this.trafficModels.get(traffic.id);
       if (!visual || visual.root.userData.aircraftKey !== traffic.aircraftKey) {
@@ -222,6 +231,8 @@ export class AircraftView {
           exhaust: loaded.config.version === 3 && loaded.config.exhaust
             ? new AircraftExhaustEffect(loaded.model, loaded.config.exhaust)
             : null,
+          crash: new AircraftCrashEffect(this.trafficRoot, root),
+          crashAge: null,
         };
         this.trafficModels.set(traffic.id, visual);
       }
@@ -235,9 +246,29 @@ export class AircraftView {
       visual.root.position.copy(relativePosition);
       visual.root.quaternion.copy(bodyToThree).multiply(relativeRotation);
       visual.root.visible = relativePosition.lengthSq() < 50_000 * 50_000;
-      visual.controller.setControls({ pitch: state.elevator });
-      visual.controller.update(deltaSeconds);
-      visual.exhaust?.update(state, deltaSeconds);
+      if (state.crashed) {
+        if (visual.crashAge === null) {
+          visual.crashAge = 0;
+          visual.crash.trigger();
+        } else {
+          visual.crashAge += deltaSeconds;
+        }
+        visual.exhaust?.update(state, deltaSeconds);
+        visual.crash.update(deltaSeconds);
+        if (visual.crashAge > 5.1) {
+          this.disposeTrafficModel(traffic.id, visual);
+          this.retiredTrafficIds.add(traffic.id);
+          present.delete(traffic.id);
+        }
+      } else {
+        if (visual.crashAge !== null) {
+          visual.crash.reset();
+          visual.crashAge = null;
+        }
+        visual.controller.setControls({ pitch: state.elevator });
+        visual.controller.update(deltaSeconds);
+        visual.exhaust?.update(state, deltaSeconds);
+      }
     }
 
     for (const [id, visual] of this.trafficModels) {
@@ -245,8 +276,9 @@ export class AircraftView {
     }
   }
 
-  private disposeTrafficModel(id: string, visual: { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null }): void {
+  private disposeTrafficModel(id: string, visual: { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }): void {
     visual.exhaust?.dispose();
+    visual.crash.dispose();
     this.trafficRoot.remove(visual.root);
     visual.root.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -326,7 +358,17 @@ export class AircraftView {
     this.camera.rotation.set(pitch, -yaw, 0, 'YXZ');
     this.camera.updateMatrixWorld(true);
     this.controller?.update(deltaSeconds);
-    if (this.playerSnapshot) this.playerExhaust?.update(this.playerSnapshot, deltaSeconds);
+    if (this.playerSnapshot) {
+      this.playerExhaust?.update(this.playerSnapshot, deltaSeconds);
+      if (this.playerSnapshot.crashed && !this.crashActive) {
+        this.crashEffect?.trigger();
+        this.crashActive = true;
+      } else if (!this.playerSnapshot.crashed && this.crashActive) {
+        this.crashEffect?.reset();
+        this.crashActive = false;
+      }
+    }
+    this.crashEffect?.update(deltaSeconds);
     this.updateTrafficModels(deltaSeconds);
     this.renderer.render(this.scene, this.camera);
   }

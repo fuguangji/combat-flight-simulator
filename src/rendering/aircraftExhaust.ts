@@ -5,6 +5,16 @@ import type { AircraftSnapshot } from '../physics/stateLayout';
 type Nozzle = AircraftExhaustParameters['nozzles'][number];
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+const OUTER_FLAME_LENGTH_SCALE = 1.38;
+
+/** Average flame-tip offset, intentionally independent of per-frame flame flicker. */
+export const averageFlameTipDistance = (
+  configuredLength: number,
+  lengthFactor: number,
+  afterburnerMultiplier: number,
+  afterburner: boolean,
+): number => configuredLength * lengthFactor * (afterburner ? afterburnerMultiplier : 1) * OUTER_FLAME_LENGTH_SCALE + 0.65;
+
 const smoothstep = (edge0: number, edge1: number, value: number): number => {
   const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
@@ -161,6 +171,10 @@ export class AircraftExhaustEffect {
     const flicker = 1 + Math.sin(this.elapsed * 31) * 0.035 + Math.sin(this.elapsed * 17.3 + 1.7) * 0.022;
     const pulse = 0.96 + Math.sin(this.elapsed * 12.5) * 0.04;
     const baseLength = this.parameters.length * lengthFactor * afterburnerFactor * flicker;
+    // Smoke starts at the time-averaged outer flame tip, not the flickering tip.
+    const averageSmokeStart = averageFlameTipDistance(
+      this.parameters.length, lengthFactor, this.parameters.afterburnerMultiplier, afterburner,
+    );
     const baseWidth = this.parameters.width * (0.7 + power * 0.3) * (afterburner ? 1.08 : 1) * pulse;
 
     for (const layer of this.layers) {
@@ -195,7 +209,7 @@ export class AircraftExhaustEffect {
       const offset = i * 3;
       this.smokeAges[i] = age;
       // Start beyond the flame tip, not inside the bright flame cone.
-      this.smokePositions[offset] = nozzle[0] - baseLength * 1.38 - 0.65 - age * this.smokeDrift;
+      this.smokePositions[offset] = nozzle[0] - averageSmokeStart - age * this.smokeDrift;
       this.smokePositions[offset + 1] = nozzle[1] + Math.sin(this.elapsed * 0.7 + i * 1.83) * spread;
       this.smokePositions[offset + 2] = nozzle[2] + Math.cos(this.elapsed * 0.63 + i * 2.11) * spread;
     }
