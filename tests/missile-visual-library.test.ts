@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { buildWeaponModel, buildWeaponVisualConfig, WEAPON_MODEL_IDS } from '../src/encyclopedia/weaponModels';
+import { buildWeaponModel, buildWeaponVisualConfig, parseSavedMissileVisualAsset, WEAPON_MODEL_IDS } from '../src/encyclopedia/weaponModels';
 import nova17Appearance from '../src/encyclopedia/weapon-visuals/nova17.json';
 import { createModularAircraft } from '../src/aircraft/builder/modularAircraft';
 
 describe('shared missile appearance library', () => {
+  it('accepts the editor-exported missile visual envelope and rejects mismatched asset IDs', () => {
+    const asset = {
+      kind: 'missile-visual',
+      version: 1,
+      id: 'test-visual',
+      visual: {
+        version: 2,
+        name: 'Test visual',
+        components: [{ id: 'missile-root', name: '外觀主體' }],
+        parts: [{ id: 'shell', componentId: 'missile-root', shape: 'box' }],
+      },
+    };
+    expect(parseSavedMissileVisualAsset('test-visual', asset).parts).toHaveLength(1);
+    expect(() => parseSavedMissileVisualAsset('nova17', asset)).toThrow(/ID/);
+  });
+
   it('exposes editable visual geometry for every encyclopedia model', () => {
     expect(WEAPON_MODEL_IDS).toHaveLength(10);
     for (const id of WEAPON_MODEL_IDS) {
@@ -12,6 +28,15 @@ describe('shared missile appearance library', () => {
       if (id === 'nova17') expect(config.exhaust?.nozzles).toEqual(nova17Appearance.exhaust.nozzles);
       expect(config.parts.length).toBeGreaterThan(0);
       expect(config.parts.every((part) => part.shape === 'mesh')).toBe(true);
+      if (id === 'nova17') {
+        expect(config.parts.some((part) => /exhaust-(flame|core|halo)/.test(part.name ?? ''))).toBe(false);
+        expect(config.exhaust?.haloColor).toBe(nova17Appearance.exhaust.haloColor);
+        expect(config.exhaust?.coreLengthRatio).toBe(nova17Appearance.exhaust.coreLengthRatio);
+        expect(config.exhaust?.coreWidthRatio).toBe(nova17Appearance.exhaust.coreWidthRatio);
+        expect(config.exhaust?.opacity).toBe(nova17Appearance.exhaust.opacity);
+        expect(config.exhaust?.pulseRate).toBe(nova17Appearance.exhaust.pulse.rate);
+        expect(config.exhaust?.pulseAmplitude).toBe(nova17Appearance.exhaust.pulse.amplitude);
+      }
       const model = createModularAircraft(config);
       let meshCount = 0;
       model.traverse((object) => { if ((object as import('three').Mesh).isMesh) meshCount++; });

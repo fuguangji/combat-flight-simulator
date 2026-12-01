@@ -81,7 +81,7 @@ export class AircraftExhaustEffect {
     const flame = new THREE.Color(parameters.flameColor);
     const core = new THREE.Color(parameters.coreColor);
     const middle = flame.clone().lerp(core, 0.42);
-    const halo = flame.clone().lerp(new THREE.Color(0xffffff), 0.2);
+    const halo = parameters.haloColor ? new THREE.Color(parameters.haloColor) : flame.clone().lerp(new THREE.Color(0xffffff), 0.2);
 
     this.haloMaterial = new THREE.MeshBasicMaterial({ ...shared, color: halo, opacity: 0 });
     this.outerMaterial = new THREE.MeshBasicMaterial({ ...shared, color: flame, opacity: 0 });
@@ -97,11 +97,12 @@ export class AircraftExhaustEffect {
       return { mesh, lengthScale, widthScale, opacity };
     };
 
+    const flameOpacity = clamp(parameters.opacity ?? 1, 0, 1);
     this.layers = [
-      makeLayer(this.haloMaterial, 1.38, 1.42, 0.12),
-      makeLayer(this.outerMaterial, 1.16, 1.18, 0.34),
-      makeLayer(this.middleMaterial, 0.88, 0.76, 0.54),
-      makeLayer(this.coreMaterial, 0.57, 0.34, 0.82),
+      makeLayer(this.haloMaterial, 1.38, 1.42, 0.12 * flameOpacity),
+      makeLayer(this.outerMaterial, 1.16, 1.18, 0.34 * flameOpacity),
+      makeLayer(this.middleMaterial, 0.88, 0.76, 0.54 * flameOpacity),
+      makeLayer(this.coreMaterial, parameters.coreLengthRatio ?? 0.57, parameters.coreWidthRatio ?? 0.34, 0.82 * flameOpacity),
     ];
 
     this.smokeLifetime = Math.max(3, parameters.smokeLifetimeSeconds ?? 9);
@@ -169,7 +170,7 @@ export class AircraftExhaustEffect {
     const lengthFactor = 0.34 + power * 0.66;
     const afterburnerFactor = afterburner ? this.parameters.afterburnerMultiplier : 1;
     const flicker = 1 + Math.sin(this.elapsed * 31) * 0.035 + Math.sin(this.elapsed * 17.3 + 1.7) * 0.022;
-    const pulse = 0.96 + Math.sin(this.elapsed * 12.5) * 0.04;
+    const pulse = 1 - (this.parameters.pulseAmplitude ?? 0.04) + Math.sin(this.elapsed * (this.parameters.pulseRate ?? 12.5)) * (this.parameters.pulseAmplitude ?? 0.04);
     const baseLength = this.parameters.length * lengthFactor * afterburnerFactor * flicker;
     // Smoke starts at the time-averaged outer flame tip, not the flickering tip.
     const averageSmokeStart = averageFlameTipDistance(

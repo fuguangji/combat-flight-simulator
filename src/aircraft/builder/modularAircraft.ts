@@ -66,6 +66,16 @@ export interface AircraftVisualExhaust {
   afterburnerMultiplier: number;
   smokeDensity: number;
   smokeLifetimeSeconds?: number;
+  smokeOpacity?: number;
+  smokeSize?: number;
+  smokeSpread?: number;
+  smokeDriftDistance?: number;
+  haloColor?: string;
+  coreLengthRatio?: number;
+  coreWidthRatio?: number;
+  opacity?: number;
+  pulseRate?: number;
+  pulseAmplitude?: number;
   powerThreshold: number;
 }
 export interface AircraftVisualConfig {
@@ -95,6 +105,7 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
     for (const key of ['flameColor', 'coreColor', 'smokeColor'] as const) {
       if (!/^#[0-9a-fA-F]{6}$/.test(exhaust[key])) throw new Error(`尾焰 ${key} 必須是 #RRGGBB`);
     }
+    if (exhaust.haloColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(exhaust.haloColor)) throw new Error('尾焰 haloColor 必須是 #RRGGBB');
     for (const key of ['length', 'width', 'afterburnerMultiplier', 'smokeDensity', 'powerThreshold'] as const) {
       if (!Number.isFinite(exhaust[key])) throw new Error(`尾焰 ${key} 必須是有限數值`);
     }
@@ -103,6 +114,15 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
     if (exhaust.afterburnerMultiplier < 1 || exhaust.afterburnerMultiplier > 4) throw new Error('尾焰視覺倍率必須介於 1 到 4');
     if (exhaust.smokeDensity < 0 || exhaust.smokeDensity > 1) throw new Error('煙霧密度必須介於 0 到 1');
     if (exhaust.smokeLifetimeSeconds !== undefined && (!Number.isFinite(exhaust.smokeLifetimeSeconds) || exhaust.smokeLifetimeSeconds < 3 || exhaust.smokeLifetimeSeconds > 30)) throw new Error('煙霧生命週期必須介於 3 到 30 秒');
+    if (exhaust.smokeOpacity !== undefined && (!Number.isFinite(exhaust.smokeOpacity) || exhaust.smokeOpacity < 0 || exhaust.smokeOpacity > 0.8)) throw new Error('煙霧透明度必須介於 0 到 0.8');
+    if (exhaust.smokeSize !== undefined && (!Number.isFinite(exhaust.smokeSize) || exhaust.smokeSize < 2 || exhaust.smokeSize > 48)) throw new Error('煙霧尺寸必須介於 2 到 48');
+    if (exhaust.smokeSpread !== undefined && (!Number.isFinite(exhaust.smokeSpread) || exhaust.smokeSpread < 0.1 || exhaust.smokeSpread > 8)) throw new Error('煙霧擴散必須介於 0.1 到 8');
+    if (exhaust.smokeDriftDistance !== undefined && (!Number.isFinite(exhaust.smokeDriftDistance) || exhaust.smokeDriftDistance < 2 || exhaust.smokeDriftDistance > 60)) throw new Error('煙霧延伸距離必須介於 2 到 60');
+    if (exhaust.coreLengthRatio !== undefined && (!Number.isFinite(exhaust.coreLengthRatio) || exhaust.coreLengthRatio < 0.1 || exhaust.coreLengthRatio > 1)) throw new Error('焰心長度比例必須介於 0.1 到 1');
+    if (exhaust.coreWidthRatio !== undefined && (!Number.isFinite(exhaust.coreWidthRatio) || exhaust.coreWidthRatio < 0.1 || exhaust.coreWidthRatio > 1)) throw new Error('焰心寬度比例必須介於 0.1 到 1');
+    if (exhaust.opacity !== undefined && (!Number.isFinite(exhaust.opacity) || exhaust.opacity < 0 || exhaust.opacity > 1)) throw new Error('尾焰透明度必須介於 0 到 1');
+    if (exhaust.pulseRate !== undefined && (!Number.isFinite(exhaust.pulseRate) || exhaust.pulseRate < 0 || exhaust.pulseRate > 30)) throw new Error('尾焰脈動頻率必須介於 0 到 30');
+    if (exhaust.pulseAmplitude !== undefined && (!Number.isFinite(exhaust.pulseAmplitude) || exhaust.pulseAmplitude < 0 || exhaust.pulseAmplitude > 0.5)) throw new Error('尾焰脈動幅度必須介於 0 到 0.5');
     if (exhaust.powerThreshold < 0 || exhaust.powerThreshold > 0.9) throw new Error('尾焰顯示門檻必須介於 0 到 0.9');
   }
   if (config.aircraftKey !== undefined && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(config.aircraftKey)) throw new Error('模型 aircraftKey 必須是 kebab-case 機型識別碼');
