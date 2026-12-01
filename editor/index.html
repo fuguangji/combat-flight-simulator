@@ -131,6 +131,7 @@
           <div class="section-label">引擎尾焰（純視覺設定）</div>
           <label class="check-line"><input id="exhaust-enabled" type="checkbox" /> 啟用 V3 尾焰設定</label>
           <div id="exhaust-settings" hidden>
+            <input id="exhaust-width" type="hidden" value="0.32" />
             <label>噴口位置（JSON；模型座標 X/Y/Z，公尺）<textarea id="exhaust-nozzles" rows="3" spellcheck="false"></textarea></label>
             <div class="field-grid material-grid">
               <label>外焰顏色<input id="exhaust-flame-color" type="color" /></label>
@@ -139,7 +140,8 @@
             </div>
             <div class="field-grid">
               <label>尾焰長度（m）<input id="exhaust-length" type="number" min="0.2" max="5" step="0.05" /></label>
-              <label>尾焰寬度（m）<input id="exhaust-width" type="number" min="0.05" max="1.2" step="0.01" /></label>
+              <label>火焰半徑（m）<input id="exhaust-flame-radius" type="number" min="0.03" max="1.5" step="0.01" /></label>
+              <label>火焰擾動（0–1）<input id="exhaust-flame-turbulence" type="number" min="0" max="1" step="0.01" /></label>
               <label>加力外觀倍率<input id="exhaust-afterburner" type="number" min="1" max="4" step="0.05" /></label>
               <label>煙霧密度<input id="exhaust-smoke-density" type="number" min="0" max="1" step="0.01" /></label>
               <label>煙霧透明度<input id="exhaust-smoke-opacity" type="number" min="0" max="0.8" step="0.01" /></label>
@@ -153,6 +155,10 @@
               <label>尾焰透明度<input id="exhaust-opacity" type="number" min="0" max="1" step="0.01" /></label>
               <label>脈動頻率<input id="exhaust-pulse-rate" type="number" min="0" max="30" step="0.1" /></label>
               <label>脈動幅度<input id="exhaust-pulse-amplitude" type="number" min="0" max="0.5" step="0.01" /></label>
+              <div class="section-label">實體光源（照亮周圍模型）</div>
+              <label>光源強度<input id="exhaust-light-intensity" type="number" min="0" max="20" step="0.1" /></label>
+              <label>照明半徑／距離（m）<input id="exhaust-light-range" type="number" min="1" max="100" step="1" /></label>
+              <label>光線衰減<input id="exhaust-light-decay" type="number" min="1" max="3" step="0.1" /></label>
               <label>顯示門檻<input id="exhaust-threshold" type="number" min="0" max="0.9" step="0.01" /></label>
             </div>
           </div>
