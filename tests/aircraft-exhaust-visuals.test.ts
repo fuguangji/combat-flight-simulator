@@ -14,7 +14,7 @@ describe('aircraft exhaust smoke visuals', () => {
     // The anchor function has no time/flicker input, so flame oscillation cannot move it.
   });
 
-  it('creates real shadowless point lights at each nozzle and scales them with engine power', () => {
+  it('creates a real shadowless exhaust point light and scales it with engine power', () => {
     const parent = new THREE.Group();
     const parameters = {
       ...viperVisual.exhaust,
@@ -26,8 +26,8 @@ describe('aircraft exhaust smoke visuals', () => {
     const effect = new AircraftExhaustEffect(parent, parameters);
     const group = parent.getObjectByName('aircraft-exhaust-effects');
     const lights = group?.children.filter((child): child is THREE.PointLight => (child as THREE.PointLight).isPointLight) ?? [];
-    expect(lights).toHaveLength(2);
-    expect(lights[0].position.toArray()).toEqual([-3, 0.2, -0.4]);
+    expect(lights).toHaveLength(1);
+    expect(lights[0].position.toArray()).toEqual([-3, 0.2, 0]);
     expect(lights[0].distance).toBe(32);
     expect(lights[0].decay).toBe(2);
     expect(lights[0].castShadow).toBe(false);
