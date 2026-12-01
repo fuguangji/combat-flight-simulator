@@ -202,6 +202,8 @@ export class AircraftCrashEffect {
   reset(): void {
     for (const original of this.originals) original.visible = true;
     this.originals.length = 0;
+    this.sparkVelocities.length = 0;
+    this.smokeVelocities.length = 0;
     for (const part of this.detached) {
       this.scene.remove(part.object);
       for (const entry of part.materials) entry.material.dispose();
