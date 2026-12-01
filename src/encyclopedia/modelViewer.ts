@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { AircraftDefinition } from '../aircraft/registry';
 import type { Anchor } from './modelKit';
-import { buildWeaponModel, weaponAnchors } from './weaponModels';
+import { buildWeaponVisualConfig, weaponAnchors } from './weaponModels';
+import { createModularAircraft } from '../aircraft/builder/modularAircraft';
 import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 
 type WeaponDefinition = {
@@ -227,7 +228,7 @@ export class EncyclopediaViewer {
       `冷卻 ${item.cooldown.toFixed(1)} s`,
       `演出時間 ${item.life.toFixed(2)} s`,
     ].join('　·　');
-    this.replaceModel(buildWeaponModel(item.id, item.color));
+    this.replaceModel(createModularAircraft(buildWeaponVisualConfig(item.id, item.color, item.name)));
     if (this.elements.chart) this.elements.chart.innerHTML = this.weaponChart(item);
     this.showParts(weaponAnchors(item.id, item.color));
   }
