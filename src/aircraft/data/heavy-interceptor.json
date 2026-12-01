@@ -25,7 +25,15 @@
       1.05,
       0
     ],
-    "fovDeg": 70
+    "fovDeg": 70,
+    "podCamera": {
+      "offset": [
+        0,
+        -0.45,
+        0
+      ],
+      "fovDeg": 58
+    }
   },
   "physics": {
     "empty_mass": 15800,
