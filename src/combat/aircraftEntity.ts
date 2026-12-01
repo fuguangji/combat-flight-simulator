@@ -3,6 +3,7 @@ import { clamp, quatMultiply, type Quat, type Vec3 } from '../core/math';
 import type { AircraftDefinition } from '../aircraft/registry';
 import { PhysicsClient, type ControlInput } from '../physics/PhysicsClient';
 import type { AircraftSnapshot } from '../physics/stateLayout';
+import { sampleTerrain } from '../terrain/procedural';
 
 const wrapPi = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
 
@@ -18,6 +19,7 @@ export class CombatAircraftEntity {
     private readonly orbitRate: number,
     private readonly altitude: number,
     private readonly cruiseSpeed: number,
+    private readonly initialSpeed = cruiseSpeed,
   ) {
     this.center = [...position];
   }
@@ -28,16 +30,16 @@ export class CombatAircraftEntity {
     const pitchRotation: Quat = [0, 0, Math.sin(aircraft.startAlpha / 2), Math.cos(aircraft.startAlpha / 2)];
     const orientation = quatMultiply(yawRotation, pitchRotation);
     const velocity: Vec3 = [
-      Math.sin(this.heading) * this.cruiseSpeed,
+      Math.sin(this.heading) * this.initialSpeed,
       0,
-      -Math.cos(this.heading) * this.cruiseSpeed,
+      -Math.cos(this.heading) * this.initialSpeed,
     ];
     await this.physics.start(wasmUrl, aircraft.toPhysicsArray(), {
       initialState: { position: [...this.center], velocity, orientation },
     });
   }
 
-  update(nowMs: number): AircraftSnapshot | null {
+  update(nowMs: number, traffic: readonly AircraftSnapshot[] = []): AircraftSnapshot | null {
     if (this.paused) return null;
     const snapshot = this.physics.sample(nowMs);
     if (!snapshot) return null;
@@ -48,11 +50,40 @@ export class CombatAircraftEntity {
       this.altitude,
       this.center[2] - Math.cos(pathAngle) * 2800,
     ];
-    const desiredHeading = Math.atan2(waypoint[0] - snapshot.position[0], -(waypoint[2] - snapshot.position[2]));
+    let desiredHeading = Math.atan2(waypoint[0] - snapshot.position[0], -(waypoint[2] - snapshot.position[2]));
+    let avoidanceStrength = 0;
+    // Non-tactical traffic separation: gently bias away from nearby aircraft.
+    for (const other of traffic) {
+      const dx = snapshot.position[0] - other.position[0];
+      const dz = snapshot.position[2] - other.position[2];
+      const horizontal = Math.hypot(dx, dz);
+      const vertical = Math.abs(snapshot.position[1] - other.position[1]);
+      if (horizontal < 900 && vertical < 500 && horizontal > 1) {
+        const weight = (1 - horizontal / 900) * (1 - vertical / 650);
+        const awayHeading = Math.atan2(dx, -dz);
+        desiredHeading += wrapPi(awayHeading - desiredHeading) * weight * 0.85;
+        avoidanceStrength = Math.max(avoidanceStrength, weight);
+      }
+    }
+    // Terrain look-ahead uses the same deterministic height field as the world renderer.
+    const lookAhead = 650;
+    const terrainX = snapshot.position[0] + Math.sin(attitude.heading) * lookAhead;
+    const terrainZ = snapshot.position[2] - Math.cos(attitude.heading) * lookAhead;
+    const terrainHeight = sampleTerrain(terrainX, terrainZ).height;
+    const terrainClearance = snapshot.altitude - terrainHeight;
+    if (terrainClearance < 420) {
+      const turnSide = Math.sin(this.heading * 3.1 + snapshot.time * 0.17) >= 0 ? 1 : -1;
+      desiredHeading += turnSide * clamp((420 - terrainClearance) / 420, 0, 1) * 0.8;
+      avoidanceStrength = Math.max(avoidanceStrength, 0.65);
+    }
     const headingError = wrapPi(desiredHeading - attitude.heading);
     const desiredBank = clamp(headingError * 1.6, -0.55, 0.55);
     const verticalSpeed = snapshot.velocity[1];
-    const desiredPitch = clamp((this.altitude - snapshot.altitude) * 0.0005 - verticalSpeed * 0.055, -0.22, 0.22);
+    const desiredPitch = clamp(
+      (this.altitude - snapshot.altitude) * 0.0005 - verticalSpeed * 0.055 +
+      (terrainClearance < 420 ? clamp((420 - terrainClearance) / 420, 0, 1) * 0.18 : 0),
+      -0.22, 0.32,
+    );
     const controls: ControlInput = {
       throttle: clamp(0.35 + (this.cruiseSpeed - snapshot.airspeed) * 0.003, 0.2, 0.85),
       pitch: clamp((desiredPitch - attitude.pitch) * 2.2, -0.65, 0.65),
