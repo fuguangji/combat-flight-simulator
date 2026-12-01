@@ -55,3 +55,14 @@
 
 .json-success{padding:10px;border:1px solid rgba(110,190,145,.55);border-radius:5px;background:rgba(110,190,145,.1);color:#a8e6bf!important;white-space:pre-wrap;overflow-wrap:anywhere}
 .json-actions button:disabled{opacity:.38;cursor:not-allowed;filter:grayscale(1)}
+
+
+.missile-library{margin:0 12px 12px;padding:0 9px 9px;border:1px solid var(--line);border-radius:5px;background:#151b23;max-height:220px;overflow:auto;flex:none}
+.missile-library summary{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 2px;background:#151b23;color:var(--text);font-size:11px;font-weight:700;cursor:pointer;list-style:none}
+.missile-library summary::-webkit-details-marker{display:none}
+.missile-library summary small{color:var(--muted);font-size:9px;font-weight:400}
+.missile-library>p{margin:0 0 8px;color:var(--muted);font-size:9px;line-height:1.5}
+.missile-library-list{display:grid;grid-template-columns:1fr;gap:5px}
+.missile-library-entry{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:7px 8px;text-align:left;white-space:normal;background:#202936}
+.missile-library-entry strong{font-size:10px;font-weight:600}
+.missile-library-entry small{font-size:9px;color:var(--muted)}
