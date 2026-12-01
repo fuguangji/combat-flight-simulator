@@ -357,10 +357,16 @@ export class ArcadeProjectileSystem {
     }
   }
 
+  private publishTrafficVisuals(now: number): void {
+    this.publishTrafficVisuals(now);
+  }
+
   private updateAirEntities(mode: string, now: number): void {
     if (mode !== 'flying') {
       for (const entity of this.airEntities.values()) entity.pause();
       this.aiActive = false;
+      // Continue publishing frozen airframes and wrecks while the player is crashed/paused.
+      this.publishTrafficVisuals(now);
       return;
     }
     if (!this.aiActive) {
