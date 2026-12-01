@@ -195,6 +195,7 @@ const fillExhaustInspector = (): void => {
   const enabled = config.version === 3 && Boolean(config.exhaust);
   ($('exhaust-enabled') as HTMLInputElement).checked = enabled;
   $('exhaust-settings').toggleAttribute('hidden', !enabled);
+  $('exhaust-animation-sliders').toggleAttribute('hidden', !enabled);
   if (!enabled || !config.exhaust) return;
   setValue('exhaust-nozzles', JSON.stringify(config.exhaust.nozzles, null, 2));
   setValue('exhaust-flame-color', config.exhaust.flameColor);
