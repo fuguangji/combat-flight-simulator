@@ -481,7 +481,7 @@ async function boot(): Promise<void> {
   const look = new FreeLook();
   const cockpit = mountCockpitShell();
   cockpit.setAircraft(aircraft.key);
-  aircraftView = new AircraftView(stage);
+  aircraftView = new AircraftView(stage, renderer);
   aircraftView.setAircraft(aircraft);
   aircraftView.setVisible(false);
   let visualGear = 0;
