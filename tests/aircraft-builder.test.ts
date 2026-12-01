@@ -68,6 +68,21 @@ describe('modular aircraft component hierarchy', () => {
     expect(migrated.parts.every((part) => migrated.components.some((component) => component.id === part.componentId))).toBe(true);
   });
 
+  it('validates V3 exhaust configuration and preserves the V2 no-exhaust contract', () => {
+    const v3: AircraftVisualConfig = {
+      version: 3,
+      exhaust: {
+        nozzles: [[-3, 0, 0]], flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f',
+        length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, powerThreshold: 0.12,
+      },
+      components: [{ id: 'root', name: '根' }],
+      parts: [],
+    };
+    expect(normalizeAircraftVisualConfig(v3).version).toBe(3);
+    expect(() => normalizeAircraftVisualConfig({ ...v3, exhaust: undefined } as unknown as AircraftVisualConfig)).toThrow(/V3/);
+    expect(() => normalizeAircraftVisualConfig({ ...v3, version: 2 } as AircraftVisualConfig)).toThrow(/V2/);
+  });
+
   it('rejects orphaned legacy parts rather than silently moving them to root', () => {
     const legacy: LegacyAircraftVisualConfig = {
       version: 1, parts: [{ id: 'loose', shape: 'box', parent: 'not-found' }],
