@@ -155,7 +155,7 @@ describe('modular aircraft component hierarchy', () => {
   it('loads the editor asset by aircraft key through the shared game repository', () => {
     const config = loadAircraftVisualConfig('viper-t21');
     expect(config).not.toBeNull();
-    expect(config?.version).toBe(2);
+    expect(config?.version).toBe(3);
     expect(config?.components[0].id).toBe('aircraft-root');
     expect(config?.aircraftKey).toBe('viper-t21');
     expect(config?.components.some((component) => component.id === 'cockpit-interior')).toBe(true);
@@ -168,9 +168,9 @@ describe('modular aircraft component hierarchy', () => {
     expect(config?.components.find((component) => component.id === 'component-canopy')?.position).toEqual([0.95, 0.3, 0]);
     expect(config?.components.find((component) => component.id === 'gear-lever')?.animation?.channel).toBe('gear');
     const loaded = loadAircraftVisual('viper-t21', 0);
-    expect(loaded.config.version).toBe(2);
+    expect(loaded.config.version).toBe(3);
     expect(loaded.model.userData.aircraftKey).toBe('viper-t21');
-    expect(loaded.model.userData.visualSchemaVersion).toBe(2);
+    expect(loaded.model.userData.visualSchemaVersion).toBe(3);
   });
 
   it('rejects malformed geometry values before Three.js construction', () => {
