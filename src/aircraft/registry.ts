@@ -20,7 +20,7 @@ export interface AircraftJson {
   key: string;
   displayName: string;
   description: string;
-  cockpit: { eyeOffset: [number, number, number]; fovDeg: number };
+  cockpit: { eyeOffset: [number, number, number]; fovDeg: number; podCamera?: { offset: [number, number, number]; fovDeg: number } };
   physics: Record<string, number | number[][]>;
   /** Optional canonical visual model; editor and runtime consume this same field. */
   visual?: AircraftVisualInput;
@@ -55,6 +55,8 @@ export class AircraftDefinition {
   readonly eyeOffset: Vec3;
   /** Vertical field of view of the cockpit camera, radians. */
   readonly fovY: number;
+  /** Fixed body-mounted downward observation camera, in body-frame metres. */
+  readonly podCamera: { offset: Vec3; fovY: number };
   /** Equals `start_throttle` in the physics block (used to re-sync input on reset). */
   readonly startThrottle: number;
   readonly startAltitude: number; // m
@@ -79,6 +81,7 @@ export class AircraftDefinition {
     this.specs = json.specs ?? { emptyMassKg: p.empty_mass as number, mtowKg: p.empty_mass as number, payloadKg: 0, fuelKg: p.fuel_capacity as number, cruiseBurnKgMin: 0, boostBurnKgMin: 0, maxMach: p.max_mach as number, gPositive: p.g_limit_pos as number, gNegative: p.g_limit_neg as number, thrustKN: (p.max_thrust_sl as number) / 1000, ceilingM: 0, rangeKm: 0 };
     this.eyeOffset = [...json.cockpit.eyeOffset];
     this.fovY = degToRad(json.cockpit.fovDeg);
+    this.podCamera = { offset: [...(json.cockpit.podCamera?.offset ?? [0, -0.45, 0])], fovY: degToRad(json.cockpit.podCamera?.fovDeg ?? 58) };
     this.scalars = PHYSICS_KEYS.map((k) => p[k] as number);
     this.hull = (p.hull as number[][]).flat();
     const get = (k: string): number => p[k] as number;
@@ -106,6 +109,7 @@ export class AircraftDefinition {
       problems.push('cockpit.eyeOffset must be [x, y, z]');
     }
     if (!c || !isNum(c.fovDeg) || c.fovDeg < 30 || c.fovDeg > 120) problems.push('cockpit.fovDeg must be 30..120');
+    if (c?.podCamera && (!Array.isArray(c.podCamera.offset) || c.podCamera.offset.length !== 3 || !c.podCamera.offset.every(isNum) || !isNum(c.podCamera.fovDeg) || c.podCamera.fovDeg < 25 || c.podCamera.fovDeg > 100)) problems.push('cockpit.podCamera must contain offset [x,y,z] and fovDeg 25..100');
     const p = o.physics;
     if (!p || typeof p !== 'object') {
       problems.push('physics block missing');
