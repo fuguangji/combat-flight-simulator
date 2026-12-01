@@ -32,7 +32,7 @@ const SKY = /* wgsl */ `
 struct SkyOut { @builtin(position) pos: vec4<f32>, @location(0) ndc: vec2<f32> };
 fn cloudHash(p0: vec2<f32>) -> f32 {
   var p = fract(p0 * vec2<f32>(123.34, 456.21));
-  p += dot(p, p + vec2<f32>(45.32, 45.32));
+  p += vec2<f32>(dot(p, p + vec2<f32>(45.32, 45.32)));
   return fract(p.x * p.y);
 }
 fn cloudNoise(p: vec2<f32>) -> f32 {
