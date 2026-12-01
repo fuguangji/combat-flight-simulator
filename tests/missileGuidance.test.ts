@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MISSILE_CATALOG } from '../src/combat/missileCatalog';
 import { guideMissile } from '../src/combat/missileGuidance';
+import { MISSILE_GUIDANCE_REGISTRY } from '../src/combat/guidance';
 import weaponCatalog from '../src/combat/weapons.json';
 
 const movingTarget = {
@@ -42,6 +43,20 @@ describe('missile database', () => {
       expect(missile.model.length).toBeGreaterThan(0);
       expect(missile.model.radius).toBeGreaterThan(0);
       expect(missile.model.fins).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('per-missile guidance modules', () => {
+  it('registers an independent guidance program for every catalog missile, returning unit vectors', () => {
+    const ids = Object.keys(MISSILE_CATALOG);
+    expect(Object.keys(MISSILE_GUIDANCE_REGISTRY).sort()).toEqual([...ids].sort());
+    for (const id of ids) {
+      const program = MISSILE_GUIDANCE_REGISTRY[id];
+      expect(typeof program).toBe('function');
+      const direction = program(missile);
+      expect(Math.hypot(...direction)).toBeCloseTo(1, 6);
+      expect(direction).toEqual(guideMissile(missile, MISSILE_CATALOG[id].guidance));
     }
   });
 });

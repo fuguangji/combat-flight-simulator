@@ -131,6 +131,14 @@ export class EncyclopediaViewer {
   private animate = (): void => {
     requestAnimationFrame(this.animate);
     if (!this.active) return;
+    const t = performance.now() / 1000;
+    const pulse = 1 + Math.sin(t * 5.2) * 0.12;
+    this.root.traverse((object) => {
+      const part = object.userData.part;
+      if (part === 'exhaust-flame') object.scale.setScalar(pulse);
+      else if (part === 'exhaust-core') object.scale.setScalar(0.96 + Math.sin(t * 5.2 + 0.35) * 0.08);
+      else if (part === 'exhaust-halo') object.scale.y = object.scale.z = 1 + Math.sin(t * 5.2 - 0.2) * 0.1;
+    });
     this.renderer.render(this.scene, this.camera);
   };
 

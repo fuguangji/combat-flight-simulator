@@ -35,6 +35,30 @@
       "fovDeg": 58
     }
   },
+  "effects": {
+    "exhaust": {
+      "nozzles": [
+        [
+          -3.17,
+          -0.02,
+          -0.48
+        ],
+        [
+          -3.17,
+          -0.02,
+          0.48
+        ]
+      ],
+      "flameColor": "#8BCBFF",
+      "coreColor": "#F1FCFF",
+      "smokeColor": "#82949D",
+      "length": 1.7,
+      "width": 0.32,
+      "afterburnerMultiplier": 2.1,
+      "smokeDensity": 0.035,
+      "powerThreshold": 0.2
+    }
+  },
   "physics": {
     "empty_mass": 17500,
     "fuel_capacity": 16000,
@@ -120,5 +144,22 @@
         0
       ]
     ]
+  },
+  "loadout": {
+    "wing": {
+      "enabled": true,
+      "slotLimit": 4,
+      "capacity": 8
+    },
+    "pod": {
+      "enabled": true,
+      "slotLimit": 2,
+      "capacity": 8
+    },
+    "gameplay": {
+      "accelerationPenaltyPerUnit": 0.006,
+      "handlingPenaltyPerUnit": 0.004,
+      "maxPenalty": 0.12
+    }
   }
 }

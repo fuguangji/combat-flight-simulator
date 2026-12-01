@@ -55,3 +55,34 @@
 
 .json-success{padding:10px;border:1px solid rgba(110,190,145,.55);border-radius:5px;background:rgba(110,190,145,.1);color:#a8e6bf!important;white-space:pre-wrap;overflow-wrap:anywhere}
 .json-actions button:disabled{opacity:.38;cursor:not-allowed;filter:grayscale(1)}
+
+
+.missile-library{margin:0 12px 12px;padding:0 9px 9px;border:1px solid var(--line);border-radius:5px;background:#151b23;max-height:220px;overflow:auto;flex:none}
+.missile-library summary{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 2px;background:#151b23;color:var(--text);font-size:11px;font-weight:700;cursor:pointer;list-style:none}
+.missile-library summary::-webkit-details-marker{display:none}
+.missile-library summary small{color:var(--muted);font-size:9px;font-weight:400}
+.missile-library>p{margin:0 0 8px;color:var(--muted);font-size:9px;line-height:1.5}
+.missile-library-list{display:grid;grid-template-columns:1fr;gap:5px}
+.missile-library-entry{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:7px 8px;text-align:left;white-space:normal;background:#202936}
+.missile-library-entry strong{font-size:10px;font-weight:600}
+.missile-library-entry small{font-size:9px;color:var(--muted)}
+
+#exhaust-inspector{background:#171e27}#exhaust-settings[hidden]{display:none}#exhaust-nozzles{font:10px/1.5 ui-monospace,monospace}
+
+
+/* Collapsible editor tool groups keep the structure list available without forcing every tool open. */
+.tool-group{margin:8px 10px 0;border:1px solid var(--line);border-radius:6px;background:#151b23;flex:none}
+.tool-group>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 11px;color:var(--text);font-size:11px;font-weight:700;cursor:pointer;list-style:none}
+.tool-group>summary::-webkit-details-marker{display:none}
+.tool-group>summary::after{content:'＋';color:var(--green);font:14px 'IBM Plex Mono',monospace}
+.tool-group[open]>summary::after{content:'−'}
+.tool-group>summary small{margin-left:auto;color:var(--muted);font-size:9px;font-weight:400}
+.tool-group-content{padding:0 0 8px}
+.tool-group .component-tools{padding:0 10px}
+.tool-group .quick-tools{padding:8px 10px 4px}
+.tool-group .boolean-tools{padding:0 10px 10px;border:0}
+.tool-group .boolean-tools .section-label{margin-top:0}
+#missile-data-tools{display:inline-flex;align-items:center;gap:6px}
+#missile-select,#aircraft-select{max-width:250px;min-width:130px;padding:7px 8px;border:1px solid var(--line);border-radius:4px;background:#11161e;color:var(--text);font:10px 'IBM Plex Mono',monospace}
+#missile-data-tools[hidden],#aircraft-data-tools[hidden]{display:none}
+@media(max-width:760px){.tool-group{margin:7px 8px 0}.viewport-toolbar{align-items:flex-start;gap:8px;flex-wrap:wrap}.viewport-toolbar>div:first-child{display:flex;align-items:center;gap:6px;flex-wrap:wrap}}

@@ -19,7 +19,7 @@ const disposeModel = (model: ReturnType<typeof createModularAircraft>): void => 
  * Validate the exact JSON shape accepted by the editor's import action.
  * Full aircraft records are checked as aircraft records, then their nested
  * visual payload is normalized and built by the same runtime model factory.
- * Standalone visual JSON (V1/V2) follows the visual-only import path.
+ * Standalone visual JSON (V1/V2/V3) follows the visual-only import path.
  */
 export function validateEditorImportPayload(raw: unknown): void {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {

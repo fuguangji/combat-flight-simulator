@@ -1,4 +1,4 @@
-# 飛機模型建模者手冊（V2）
+# 飛機模型建模者手冊（V3）
 
 > 本文件是飛機模型編輯器與遊戲端共用的建模規範。編輯器端副本位於 `editor/docs/aircraft-visual-format.md`；遊戲端副本位於 `docs/aircraft-visual-format.md`。兩份內容應同步維護。
 
@@ -17,9 +17,9 @@
 
 所有長度、位置和縮放都以公尺為單位；旋轉使用弧度。不要把「前方」誤設為 +Z，也不要把機翼左右方向放到 X 軸。
 
-## 2. V2 檔案結構
+## 2. V2 / V3 檔案結構
 
-每架飛機的飛行與座艙資料仍以 `src/aircraft/data/<aircraft-key>.json` 為準；外觀模型則獨立儲存為 `src/aircraft/visuals/<aircraft-key>.json`。編輯器只負責外觀建模，匯出時一律輸出純視覺 V2 JSON，不會包入或改動 `physics`、`cockpit`、`specs`。請將匯出結果存入 `src/aircraft/visuals/`，不要用它取代 `data` 中的完整機型資料。
+每架飛機的飛行與座艙資料仍以 `src/aircraft/data/<aircraft-key>.json` 為準；外觀模型則獨立儲存為 `src/aircraft/visuals/<aircraft-key>.json`。編輯器只負責外觀建模，匯出時無尾焰輸出純視覺 V2/V3 JSON、有尾焰輸出純視覺 V3 JSON，不會包入或改動 `physics`、`cockpit`、`specs`。請將匯出結果存入 `src/aircraft/visuals/`，不要用它取代 `data` 中的完整機型資料。
 
 遊戲載入外觀時，若機型資料內有 `visual` 會優先使用；否則讀取 `src/aircraft/visuals/<aircraft-key>.json`，最後才使用程序化預設模型。新建或修改外觀時，請以獨立的 `visuals` 檔案作為編輯器匯出目標。
 
@@ -48,7 +48,7 @@
 }
 ```
 
-- `version` 必須是 `2`。
+- `version: 2` 表示沒有尾焰設定；`version: 3` 表示具有 `exhaust` 欄位。\n- `version: 3` 的 `exhaust` 必須包含 `nozzles`、`flameColor`、`coreColor`、`smokeColor`、`length`、`width`、`afterburnerMultiplier`、`smokeDensity`、`powerThreshold`。\n- `nozzles` 是模型座標中的噴口位置，格式為 `[[x, y, z], ...]`，單位為公尺；其餘欄位皆為視覺渲染參數，不參與飛行物理。\n- 版本 1 舊資料仍會遷移為 V2；不會自動生成尾焰。 舊機型資料中的 `effects.exhaust` 僅保留作為相容遷移來源；V3 視覺檔一旦存在，遊戲渲染以 `visual.exhaust` 為準。
 - `components` 是階層節點；必須只有一個根節點，建議 ID 固定為 `aircraft-root`。
 - `parts` 是實際幾何；每個 part 必須指定存在的 `componentId`。
 - `aircraftKey` 必須與對應 `src/aircraft/data/*.json` 的 `key` 一致；它只用來識別這份外觀屬於哪架飛機。
@@ -103,7 +103,7 @@
 
 這些是目前範本的校準起點，不是所有機型都必須照抄。每架飛機都應依座椅實際位置微調眼點。
 
-**眼點設定位置：** `src/aircraft/data/<aircraft-data-file>.json` 的 `cockpit.eyeOffset`，格式為 `[x, y, z]`。這個欄位屬於機型設定，不是 V2 視覺 JSON 的 `parts` 欄位。
+**眼點設定位置：** `src/aircraft/data/<aircraft-data-file>.json` 的 `cockpit.eyeOffset`，格式為 `[x, y, z]`。這個欄位屬於機型設定，不是 V2/V3 視覺 JSON 的 `parts` 欄位。
 
 例如：
 
@@ -165,7 +165,81 @@
 
 材質的 `metalness`、`roughness`、`opacity` 範圍均為 0 到 1。幾何尺寸必須是大於 0 的有限數值。
 
-## 8. 動畫綁定
+## 8. 尾焰視覺設定（V3）
+
+在飛機模型編輯器右側的「引擎尾焰」區塊啟用 V3 設定。勾選後會把目前機型舊版的尾焰資料複製到視覺設定（若沒有舊資料則使用預設值）；取消勾選會移除 `exhaust` 並降回 V2。
+
+- 噴口位置：使用模型座標 `[x, y, z])，可輸入多組噴口；每個模型最多 8 組。
+- 外焰、焰心、煙霧顏色：純顯示色彩，可使用任意合法的 `#RRGGBB`。
+- 長度、寬度：控制尾焰外觀尺寸，單位為公尺。
+- 加力外觀倍率：只控制動畫外觀比例，不影響飛行物理。
+- 煙霧密度、透明度、尺寸、生命週期、擴散與延伸距離：分別控制粒子濃度、透明度、螢幕尺寸、可見時間與分布範圍；只影響畫面。
+- 顯示門檻：控制尾焰開始顯示的視覺強度門檻。
+- 動畫測試台的「尾焰預覽強度」可即時檢查顏色、噴口位置與粒子效果；不會寫入飛行參數。
+
+V3 範例：
+
+```json
+{
+  "version": 3,
+  "exhaust": {
+    "nozzles": [[-3.1, -0.02, -0.48], [-3.1, -0.02, 0.48]],
+    "flameColor": "#ff9a4a",
+    "coreColor": "#fff0d4",
+    "smokeColor": "#766e68",
+    "length": 1.75,
+    "width": 0.38,
+    "afterburnerMultiplier": 1.9,
+    "smokeDensity": 0.22,
+    "powerThreshold": 0.2
+  },
+  "components": [{ "id": "aircraft-root", "name": "飛機本體" }],
+  "parts": []
+}
+```
+
+
+## 8A. 虛構裝備外觀與整合尾焰（Weapon Appearance V1）
+
+裝備外觀使用獨立 JSON，例如 `src/encyclopedia/weapon-visuals/nova17.json`。這份資料描述圖鑑／模型展示所需的視覺識別、配色、模型預設與尾焰；它不是機型資料，也不應放進 `physics`、玩法欄位或任何現實裝備參數表。
+
+- `schema`:固定為 `cfs.weapon-appearance.v1`。
+- `id`:對應圖鑑模型 ID；Nova17 的顯示名稱為「Nova17 超新星17號」。
+- `visualOnly`:必須為 `true`，表示此檔案只供外觀渲染。
+- `modelPreset`:選擇 `weaponModels.ts` 中的原創程序化造型。
+- `palette`、`style`:外殼配色與美術描述。
+- `exhaust`:同一份外觀資產中的尾焰設定，包括噴口視覺位置、外焰／焰心／光暈顏色、長寬、焰心比例、透明度、脈動與煙霧顯示選項。這些值只控制圖鑑動畫與匯出的視覺網格。
+
+編輯器匯出的完整可編輯模型 JSON，請存為 `src/encyclopedia/weapon-visuals/models/<id>.json`（例如 `models/nova17.json`）。這個檔案使用 `{"kind":"missile-visual","version":1,"id":"nova17","visual":{...}}` 外層格式；原本的 `src/encyclopedia/weapon-visuals/<id>.json` 仍保留配色、預設造型與圖鑑尾焰美術設定，兩者用途不同。共用模型載入器會優先讀取 `models/` 中的編輯器模型，沒有該檔案時才使用程序化預設。
+
+Nova17 範例的尾焰由外焰、焰心與光暈三層組成；圖鑑預覽會以時間脈動動畫呈現。煙霧目前關閉。若將外觀匯出至編輯器相容格式，會使用 V3 視覺結構保存尾焰描述，並把可見尾焰網格一併匯出。
+
+**重要界線：** 裝備尾焰是美術效果，不代表真實推進系統；不得將此 JSON 的顏色、長度、位置、脈動或煙霧欄位解讀成推力、燃燒、導引、速度、射程、命中或其他物理／武器參數。裝備玩法資料仍與外觀 JSON 分離。
+
+
+## 8B. 引擎煙霧與大氣雲層（純視覺）
+
+V3 的 `exhaust` 可使用下列煙霧欄位；它們只控制視覺粒子，不參與推力、飛行物理或空氣動力計算：
+
+| 欄位 | 意義 | 建議範圍 |
+|---|---|---|
+| `smokeColor` | 煙霧顏色（十六進位色碼） | 依美術風格 |
+| `smokeDensity` | 粒子密度／視覺濃度 | 0–1 |
+| `smokeOpacity` | 整體透明度 | 0–0.8 |
+| `smokeSize` | 粒子基準螢幕尺寸（px），會依深度縮放 | 8–36 |
+| `smokeLifetimeSeconds` | 粒子可見時間 | 3–15 秒 |
+| `smokeSpread` | 煙霧橫向擴散尺度 | 0.1–4 |
+| `smokeDriftDistance` | 粒子沿機體後方延伸的視覺距離 | 2–30 |
+| `haloColor` | 尾焰光暈顏色 | `#RRGGBB` |
+| `coreLengthRatio` / `coreWidthRatio` | 焰心相對外焰的長寬比例 | 0.1–1 |
+| `opacity` | 尾焰整體透明度 | 0–1 |
+| `pulseRate` / `pulseAmplitude` | 尾焰脈動頻率與幅度 | 0–30 / 0–0.5 |
+
+煙霧粒子從火焰尾端之外生成，避免被火焰遮住；以固定大小的粒子池重複使用，並以較長生命週期形成連續煙帶。舊機型未提供新欄位時，渲染器會使用內建預設值。
+
+世界渲染器的天空另有程序化雲層：WebGL2 與 WebGPU 使用相同的雙高度雲層視覺邏輯，依攝影機高度顯示上方或下方雲層。雲層是天空著色器的程序化效果，不會生成碰撞體，也不影響飛行或能見度物理。
+
+## 9. 動畫綁定
 
 動畫寫在 Component 的 `animation`：
 
@@ -185,16 +259,17 @@
 
 動畫測試台用來確認方向和行程。動畫只影響視覺節點，不改變飛行物理。
 
-## 9. 匯入、匯出與生成規則
+## 10. 匯入、匯出與生成規則
 
-- 編輯器匯出一律是純視覺 V2 JSON，不得包含外層完整機型的 `id`、`key`、`physics`、`cockpit` 或 `specs`。
+- 編輯器匯出一律是純視覺 V2/V3 JSON，不得包含外層完整機型的 `id`、`key`、`physics`、`cockpit` 或 `specs`。
 - 將檔案命名為 `<aircraft-key>.json`，並放進 `src/aircraft/visuals/`。
+- 導彈編輯器匯出的 `missile-visual v1`，命名為 `<id>.json` 並放進 `src/encyclopedia/weapon-visuals/models/`；請勿覆蓋同層的 `<id>.json` 美術描述檔。
 - 專屬視覺 JSON 會優先於程序生成模型。
 - `scripts/generate-visual-assets.mjs` 會在開發、建置與 Pages CI 前，為尚無專屬檔案的機型生成 V2 預設模型；已存在的手工模型不會被覆蓋。
 - 不要把模型幾何欄位塞進飛行物理的 `physics` 區塊。
 - 不要以 CSS 形狀代替真正的 3D 座艙零件。
 
-## 10. 完成前檢查清單
+## 11. 完成前檢查清單
 
 - [ ] 機首朝 +X、上方朝 +Y、右翼朝 +Z。
 - [ ] 只有一個根組件，所有 Component 都有有效父節點。
@@ -205,7 +280,7 @@
 - [ ] 動畫樞軸與方向正確。
 - [ ] 匯出 JSON 可由遊戲端共用載入器讀取。
 
-## 11. 驗證
+## 12. 驗證
 
 在遊戲專案根目錄執行：
 
@@ -215,7 +290,7 @@ npm test -- --run tests/aircraft-builder.test.ts
 npm run build
 ```
 
-V2 的結構驗證會拒絕多個根節點、孤兒組件、循環父子關係、重複 ID、孤兒 Part、無效幾何尺寸及不合法動畫欄位。完成建模後仍須在遊戲中實際檢查第一人稱座艙視角；通過 JSON 驗證不等於視覺比例已經校準。
+V2/V3 的結構驗證會拒絕多個根節點、孤兒組件、循環父子關係、重複 ID、孤兒 Part、無效幾何尺寸及不合法動畫欄位。完成建模後仍須在遊戲中實際檢查第一人稱座艙視角；通過 JSON 驗證不等於視覺比例已經校準。
 
 ## 座艙撥動開關設計規範
 

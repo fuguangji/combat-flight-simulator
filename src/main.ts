@@ -1,5 +1,6 @@
 import './ui/style.css';
 import { aircraftRegistry, type AircraftDefinition } from './aircraft/registry';
+import { applyLoadoutPreview, getArcadeLoadoutPenalty, type LoadoutMount } from './aircraft/loadout';
 import weaponCatalog from './combat/weapons.json';
 import { detectCapabilities } from './core/capabilities';
 import { CameraRig, attitudeFromQuat } from './cockpit/camera';
@@ -19,6 +20,7 @@ import { attractCamera } from './ui/attract';
 import { WarningAudio } from './ui/audio';
 import { EngineAudio } from './ui/engineAudio';
 import { EnvironmentAudio } from './ui/environmentAudio';
+import { CombatAudio } from './ui/combatAudio';
 import { TUTORIAL_CHAPTERS, Tutorial, chapterSteps, type TutorialFlag, type TutorialView } from './ui/tutorial';
 import { FreeLook } from './ui/look';
 import { TouchControls, isTouchDevice } from './ui/touch';
@@ -27,6 +29,8 @@ import { EncyclopediaViewer } from './encyclopedia/modelViewer';
 import * as THREE from 'three';
 import { RUNWAYS } from './world/sites';
 import { sampleTerrain } from './terrain/procedural';
+import type { Vec3 } from './core/math';
+import { getFollowWaypoint } from './flight/followGuidance';
 
 type Mode = 'loading' | 'menu' | 'flying' | 'paused' | 'crashed';
 
@@ -133,6 +137,8 @@ async function boot(): Promise<void> {
   })();
   if (!weaponCatalog.some((weapon) => weapon.id === selectedEquipment)) selectedEquipment = 'nova17';
   document.body.dataset.equipment = selectedEquipment;
+  let selectedMount: LoadoutMount = (() => { try { return localStorage.getItem('cfs.loadout.mount') === 'pod' ? 'pod' : 'wing'; } catch { return 'wing'; } })();
+  let selectedMountCount = (() => { try { return Math.max(1, Number(localStorage.getItem('cfs.loadout.count')) || 2); } catch { return 2; } })();
   let hangarPreviewRenderer: THREE.WebGLRenderer | null = null;
   let hangarPreviewScene: THREE.Scene | null = null;
   let hangarPreviewCamera: THREE.PerspectiveCamera | null = null;
@@ -156,6 +162,8 @@ async function boot(): Promise<void> {
     }
     hangarPreviewRoot.clear();
     hangarPreviewRoot.add(encyclopedia.createAircraftModel(definition.id));
+    const weapon = weaponCatalog.find((item) => item.id === selectedEquipment) ?? weaponCatalog[0];
+    if (weapon) applyLoadoutPreview(hangarPreviewRoot, definition, weapon, selectedMount, selectedMountCount);
     hangarPreviewRoot.rotation.set(-0.12, -0.52, 0);
   };
 
@@ -260,6 +268,10 @@ async function boot(): Promise<void> {
     menuPanel.classList.remove('subpage-open');
   };
   let aircraftView: AircraftView | null = null;
+  const syncRuntimeLoadout = (definition: AircraftDefinition = aircraft): void => {
+    const selected = weaponCatalog.find((item) => item.id === selectedEquipment) ?? weaponCatalog[0];
+    if (selected) aircraftView?.setLoadout(definition, { id: selected.id, color: selected.color }, selectedMount, selectedMountCount);
+  };
   const applyAircraftChoice = (key: string): void => {
     const next = aircraftRegistry.find(key);
     if (!next || next === aircraft) return;
@@ -267,6 +279,7 @@ async function boot(): Promise<void> {
     hangarPreviewSelected = next;
     setHangarPreviewModel(next);
     aircraftView?.setAircraft(next);
+    syncRuntimeLoadout(next);
     aircraftSelect.value = aircraft.key;
     physics.setAircraft(aircraft.toPhysicsArray());
     window.dispatchEvent(new CustomEvent('cfs:aircraft', { detail: aircraft.key }));
@@ -275,6 +288,7 @@ async function boot(): Promise<void> {
     showAircraft();
     try { localStorage.setItem('cfs.aircraft', aircraft.key); } catch { /* storage optional */ }
     renderHangar();
+    renderEquipment();
   };
   let hangarRoster: HTMLDivElement | null = null;
   let hangarDetailTitle: HTMLElement | null = null;
@@ -423,6 +437,47 @@ async function boot(): Promise<void> {
   };
   const renderEquipment = (): void => {
     equipmentGrid.replaceChildren();
+    const loadoutControls = $<HTMLDivElement>('loadout-controls');
+    loadoutControls.replaceChildren();
+    const mountLabel = document.createElement('label');
+    mountLabel.textContent = '掛載位置 / MOUNT';
+    const mountSelect = document.createElement('select');
+    const rules = aircraft.loadout;
+    for (const [value, label] of [['wing', '機翼掛載'], ['pod', '莢艙掛載']] as const) {
+      const rule = rules[value];
+      const option = new Option(rule.enabled ? label + ' · ' + rule.slotLimit + ' 格 / 容量 ' + rule.capacity : label + ' · 不支援', value);
+      option.disabled = !rule.enabled;
+      mountSelect.add(option);
+    }
+    if (!rules[selectedMount].enabled) selectedMount = rules.wing.enabled ? 'wing' : 'pod';
+    mountSelect.value = selectedMount;
+    const countLabel = document.createElement('label');
+    countLabel.textContent = '數量 / COUNT';
+    const countSelect = document.createElement('select');
+    const activeRule = rules[selectedMount];
+    const maxCount = Math.max(1, Math.min(activeRule.slotLimit, activeRule.capacity));
+    selectedMountCount = Math.min(selectedMountCount, maxCount);
+    for (let count = 1; count <= maxCount; count++) countSelect.add(new Option(String(count), String(count)));
+    countSelect.value = String(selectedMountCount);
+    const penalty = getArcadeLoadoutPenalty(aircraft, selectedMountCount);
+    const summary = document.createElement('small');
+    summary.textContent = '目前機型：' + aircraft.displayName + ' · 上限 ' + activeRule.slotLimit + ' 格 / 遊戲容量 ' + activeRule.capacity + ' · 街機負載等級：加速 -' + Math.round(penalty.acceleration * 100) + '%、操控反應 -' + Math.round(penalty.handling * 100) + '%（展示數值）';
+    mountSelect.addEventListener('change', () => {
+      selectedMount = mountSelect.value as LoadoutMount;
+      selectedMountCount = 1;
+      try { localStorage.setItem('cfs.loadout.mount', selectedMount); localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
+      setHangarPreviewModel(hangarPreviewSelected);
+      syncRuntimeLoadout();
+      renderEquipment();
+    });
+    countSelect.addEventListener('change', () => {
+      selectedMountCount = Number(countSelect.value);
+      try { localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
+      setHangarPreviewModel(hangarPreviewSelected);
+      syncRuntimeLoadout();
+      renderEquipment();
+    });
+    loadoutControls.append(mountLabel, mountSelect, countLabel, countSelect, summary);
     for (const option of equipmentOptions) {
       const card = document.createElement('article');
       card.className = 'selection-card';
@@ -441,6 +496,8 @@ async function boot(): Promise<void> {
         document.body.dataset.equipment = selectedEquipment;
         try { localStorage.setItem('cfs.equipment', selectedEquipment); } catch { /* storage optional */ }
         window.dispatchEvent(new CustomEvent('cfs:equipment-select', { detail: { id: selectedEquipment } }));
+        setHangarPreviewModel(hangarPreviewSelected);
+        syncRuntimeLoadout();
         renderEquipment();
       });
       card.append(title, desc, note, select);
@@ -476,7 +533,7 @@ async function boot(): Promise<void> {
     const value = (event as CustomEvent<{ value?: number }>).detail?.value;
     if (typeof value === 'number' && Number.isFinite(value)) {
       input.setThrottle(Math.max(0, Math.min(1, value)));
-      input.onManualInput?.();
+      noteManualThrottleInput();
     }
   });
   const dynRes = new DynamicResolution();
@@ -484,11 +541,13 @@ async function boot(): Promise<void> {
   const audio = new WarningAudio();
   const engineAudio = new EngineAudio();
   const environmentAudio = new EnvironmentAudio();
+  const combatAudio = new CombatAudio();
   const look = new FreeLook();
   const cockpit = mountCockpitShell();
   cockpit.setAircraft(aircraft.key);
   aircraftView = new AircraftView(stage, renderer);
   aircraftView.setAircraft(aircraft);
+  syncRuntimeLoadout();
   aircraftView.setVisible(false);
   let visualGear = 0;
   let visualCanopy = 0;
@@ -564,7 +623,7 @@ async function boot(): Promise<void> {
   hud.compact = touchMode;
   if (touchMode) {
     input.touch = touch.axes;
-    touch.onThrottle = (v) => input.setThrottle(v);
+    touch.onThrottle = (v) => { input.setThrottle(v); noteManualThrottleInput(); };
     touch.onRecenter = () => { tutorial.note('recenter'); look.recenter(); };
     touch.onPause = () => pauseFlight();
     tutorialEl.style.pointerEvents = 'auto';
@@ -621,7 +680,8 @@ async function boot(): Promise<void> {
   let crashedAtMs = 0;
   let transitioning = false;
   const stats = { maxKt: 0, maxG: 0, minAlt: Infinity, preCrashKt: 0 };
-  const autopilot = { enabled: false, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14 };
+  const autopilot = { enabled: false, mode: 'hold' as 'hold' | 'follow', targetId: null as string | null, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14, stickOverride: false, lastStickInputAt: 0, throttleManual: false, lastThrottleInputAt: 0 };
+  let followTarget: { id: string; kind: string; alive: boolean; position: Vec3; velocity: Vec3 } | null = null;
   document.body.dataset.autopilot = 'false';
   window.addEventListener('cfs:autopilot-config', (event) => {
     const cfg = (event as CustomEvent<{ targetAltitude?: number; targetHeading?: number; throttle?: number; altitudeGain?: number; headingGain?: number }>).detail;
@@ -633,18 +693,59 @@ async function boot(): Promise<void> {
   });
   const publishAutopilotState = (): void => {
     document.body.dataset.autopilot = String(autopilot.enabled);
-    window.dispatchEvent(new CustomEvent('cfs:autopilot-state', { detail: { enabled: autopilot.enabled } }));
+    window.dispatchEvent(new CustomEvent('cfs:autopilot-state', { detail: { enabled: autopilot.enabled, mode: autopilot.mode, targetId: autopilot.targetId, manualOverride: autopilot.stickOverride, throttleMode: autopilot.throttleManual ? 'manual' : 'auto' } }));
+  };
+  window.addEventListener('cfs:follow-target-state', (event) => {
+    const detail = (event as CustomEvent<{ id?: string; kind?: string; alive?: boolean; position?: Vec3; velocity?: Vec3 } | null>).detail;
+    followTarget = detail && typeof detail.id === 'string' && Array.isArray(detail.position) && Array.isArray(detail.velocity)
+      ? { id: detail.id, kind: detail.kind ?? '', alive: Boolean(detail.alive), position: [...detail.position] as Vec3, velocity: [...detail.velocity] as Vec3 }
+      : null;
+    if (autopilot.enabled && autopilot.mode === 'follow' &&
+        (!followTarget?.alive || followTarget.kind !== 'air' || followTarget.id !== autopilot.targetId)) {
+      autopilot.enabled = false;
+      autopilot.mode = 'hold';
+      autopilot.targetId = null;
+      publishAutopilotState();
+    }
+  });
+  const noteManualStickInput = (): void => {
+    if (!autopilot.enabled) return;
+    autopilot.stickOverride = true;
+    autopilot.lastStickInputAt = performance.now();
+  };
+  const noteManualThrottleInput = (): void => {
+    if (!autopilot.enabled || autopilot.mode !== 'follow') return;
+    autopilot.throttleManual = true;
+    autopilot.lastThrottleInputAt = performance.now();
+    publishAutopilotState();
   };
   const disengageAutopilot = (): void => {
     if (!autopilot.enabled) return;
     autopilot.enabled = false;
+    autopilot.mode = 'hold';
+    autopilot.targetId = null;
+    autopilot.stickOverride = false;
+    autopilot.throttleManual = false;
     publishAutopilotState();
   };
-  input.onManualInput = disengageAutopilot;
-  touch.onManualInput = disengageAutopilot;
+  input.onManualInput = noteManualStickInput;
+  input.onThrottleInput = noteManualThrottleInput;
+  touch.onManualInput = noteManualStickInput;
   window.addEventListener('cfs:autopilot-toggle', () => {
     if (!lastSnap || mode !== 'flying') return;
-    autopilot.enabled = !autopilot.enabled;
+    if (autopilot.enabled) {
+      autopilot.enabled = false;
+      autopilot.mode = 'hold';
+      autopilot.targetId = null;
+      autopilot.stickOverride = false;
+      autopilot.throttleManual = false;
+    } else {
+      autopilot.enabled = true;
+      autopilot.mode = followTarget?.alive && followTarget.kind === 'air' ? 'follow' : 'hold';
+      autopilot.targetId = autopilot.mode === 'follow' ? followTarget!.id : null;
+      autopilot.stickOverride = false;
+      autopilot.throttleManual = false;
+    }
     publishAutopilotState();
   });
 
@@ -736,6 +837,8 @@ async function boot(): Promise<void> {
     });
     physics.setCanopy(false);
     autopilot.enabled = false;
+    autopilot.mode = 'hold';
+    autopilot.targetId = null;
     publishAutopilotState();
     input.reset(0); // runway start: engines idle until the pilot advances the throttle
     lastSent = { ...input.state, throttle: -1 };
@@ -755,6 +858,7 @@ async function boot(): Promise<void> {
     physics.resume();
     environmentAudio.resetFlight();
     environmentAudio.setEnabled(true);
+    combatAudio.setEnabled(true);
     engineAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
@@ -765,6 +869,7 @@ async function boot(): Promise<void> {
     if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed') return;
     engineAudio.unlock();
     environmentAudio.unlock();
+    combatAudio.unlock();
     if (mode === 'menu') tutorialOn = false; // restarts keep the current mode; the menu button picks it
     void withFade(beginFlight);
   };
@@ -773,6 +878,7 @@ async function boot(): Promise<void> {
     if (mode !== 'menu') return;
     engineAudio.unlock();
     environmentAudio.unlock();
+    combatAudio.unlock();
     tutorialChapter = chapter;
     tutorialOn = true;
     void withFade(beginFlight);
@@ -785,6 +891,7 @@ async function boot(): Promise<void> {
       audio.silence();
       engineAudio.setEnabled(false);
       environmentAudio.setEnabled(false);
+      combatAudio.setEnabled(false);
       if (document.pointerLockElement) document.exitPointerLock();
       tutorialEl.hidden = true;
       tutorialOn = false;
@@ -801,6 +908,7 @@ async function boot(): Promise<void> {
     audio.silence();
     engineAudio.setEnabled(false);
     environmentAudio.setEnabled(false);
+    combatAudio.setEnabled(false);
     if (document.pointerLockElement) document.exitPointerLock();
     touch.reset();
     frozenSnap = lastSnap;
@@ -812,6 +920,7 @@ async function boot(): Promise<void> {
     if (mode !== 'paused') return;
     physics.resume();
     engineAudio.setEnabled(true);
+    combatAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
   };
@@ -1100,16 +1209,47 @@ async function boot(): Promise<void> {
       window.dispatchEvent(new CustomEvent('cfs:throttle-state', { detail: { value: c.throttle } }));
       if (autopilot.enabled && lastSnap && mode === 'flying') {
         const attitude = attitudeFromQuat(lastSnap.orientation);
+        if (autopilot.mode === 'follow' && followTarget?.alive && followTarget.id === autopilot.targetId) {
+          // Hold a fixed trailing station; this is formation following, not interception.
+          const waypoint = getFollowWaypoint(followTarget.position, followTarget.velocity, attitude.heading, 200, 0);
+          autopilot.targetAltitude = waypoint[1];
+          autopilot.targetHeading = Math.atan2(waypoint[0] - lastSnap.position[0], -(waypoint[2] - lastSnap.position[2]));
+        }
+        const stickActive = Math.abs(c.pitch) > 0.025 || Math.abs(c.roll) > 0.025 || Math.abs(c.yaw) > 0.025;
+        if (autopilot.stickOverride && stickActive) autopilot.lastStickInputAt = now;
+        if (autopilot.stickOverride && now - autopilot.lastStickInputAt >= 5000) {
+          autopilot.stickOverride = false;
+          publishAutopilotState();
+        }
+        if (autopilot.throttleManual && now - autopilot.lastThrottleInputAt >= 5000) {
+          autopilot.throttleManual = false;
+          publishAutopilotState();
+        }
         const headingError = Math.atan2(
           Math.sin(autopilot.targetHeading - attitude.heading),
           Math.cos(autopilot.targetHeading - attitude.heading),
         );
-        // Fictional simulator-level cruise hold: level wings, retain heading and altitude.
-        c.pitch = Math.max(-0.32, Math.min(0.32,
-          (autopilot.targetAltitude - lastSnap.altitude) * autopilot.altitudeGain - attitude.pitch * autopilot.pitchDamping - lastSnap.angularVelocity[2] * 0.24));
-        c.roll = Math.max(-0.45, Math.min(0.45, -attitude.roll * autopilot.rollGain - lastSnap.angularVelocity[0] * 0.22));
-        c.yaw = Math.max(-0.3, Math.min(0.3, headingError * autopilot.headingGain - lastSnap.angularVelocity[1] * autopilot.yawDamping));
-        c.throttle = autopilot.throttle;
+        if (!autopilot.stickOverride) {
+          c.pitch = Math.max(-0.32, Math.min(0.32,
+            (autopilot.targetAltitude - lastSnap.altitude) * autopilot.altitudeGain - attitude.pitch * autopilot.pitchDamping - lastSnap.angularVelocity[2] * 0.24));
+          if (autopilot.mode === 'follow') {
+            const desiredBank = Math.max(-0.48, Math.min(0.48, headingError * 1.25));
+            c.roll = Math.max(-0.85, Math.min(0.85,
+              (desiredBank - attitude.roll) * 2.1 - lastSnap.angularVelocity[0] * 0.22));
+            c.yaw = Math.max(-0.3, Math.min(0.3, -lastSnap.beta * 2.5 - lastSnap.angularVelocity[1] * 0.08));
+          } else {
+            c.roll = Math.max(-0.45, Math.min(0.45, -attitude.roll * autopilot.rollGain - lastSnap.angularVelocity[0] * 0.22));
+            c.yaw = Math.max(-0.3, Math.min(0.3, headingError * autopilot.headingGain - lastSnap.angularVelocity[1] * autopilot.yawDamping));
+          }
+        }
+        if (autopilot.mode === 'follow') {
+          if (!autopilot.throttleManual && followTarget) {
+            const targetSpeed = Math.hypot(...followTarget.velocity);
+            c.throttle = Math.max(0.15, Math.min(1, 0.55 + (targetSpeed - lastSnap.airspeed) * 0.012));
+          }
+        } else {
+          c.throttle = autopilot.throttle;
+        }
       }
       aircraftView?.setControls({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, gear: visualGear, flaps: 0, canopy: visualCanopy });
       if (touchMode && Math.abs(c.throttle - shownThrottle) > 1e-3) {
@@ -1138,6 +1278,8 @@ async function boot(): Promise<void> {
           stats.minAlt = Math.min(stats.minAlt, snap.altitude);
         } else if (mode === 'flying') {
           autopilot.enabled = false;
+          autopilot.mode = 'hold';
+          autopilot.targetId = null;
           publishAutopilotState();
           setMode('crashed');
           crashedAtMs = now;

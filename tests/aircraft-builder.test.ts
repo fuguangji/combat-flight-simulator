@@ -68,6 +68,33 @@ describe('modular aircraft component hierarchy', () => {
     expect(migrated.parts.every((part) => migrated.components.some((component) => component.id === part.componentId))).toBe(true);
   });
 
+  it('validates V3 exhaust configuration and preserves the V2 no-exhaust contract', () => {
+    const v3: AircraftVisualConfig = {
+      version: 3,
+      exhaust: {
+        nozzles: [[-3, 0, 0]], flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f',
+        length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, smokeOpacity: 0.7, smokeSize: 28, smokeLifetimeSeconds: 12, smokeSpread: 2.2, smokeDriftDistance: 18, haloColor: '#ffcf8b', coreLengthRatio: 0.7, coreWidthRatio: 0.4, opacity: 0.82, pulseRate: 5.2, pulseAmplitude: 0.12, powerThreshold: 0.12,
+      },
+      components: [{ id: 'root', name: '根' }],
+      parts: [],
+    };
+    const roundTripped = normalizeAircraftVisualConfig(JSON.parse(JSON.stringify(v3)) as AircraftVisualConfig);
+    expect(roundTripped.version).toBe(3);
+    expect(roundTripped.exhaust?.smokeOpacity).toBe(0.7);
+    expect(roundTripped.exhaust?.smokeSize).toBe(28);
+    expect(roundTripped.exhaust?.smokeLifetimeSeconds).toBe(12);
+    expect(roundTripped.exhaust?.smokeSpread).toBe(2.2);
+    expect(roundTripped.exhaust?.smokeDriftDistance).toBe(18);
+    expect(roundTripped.exhaust?.haloColor).toBe('#ffcf8b');
+    expect(roundTripped.exhaust?.coreLengthRatio).toBe(0.7);
+    expect(roundTripped.exhaust?.coreWidthRatio).toBe(0.4);
+    expect(roundTripped.exhaust?.opacity).toBe(0.82);
+    expect(roundTripped.exhaust?.pulseRate).toBe(5.2);
+    expect(roundTripped.exhaust?.pulseAmplitude).toBe(0.12);
+    expect(() => normalizeAircraftVisualConfig({ ...v3, exhaust: undefined } as unknown as AircraftVisualConfig)).toThrow(/V3/);
+    expect(() => normalizeAircraftVisualConfig({ ...v3, version: 2 } as AircraftVisualConfig)).toThrow(/V2/);
+  });
+
   it('rejects orphaned legacy parts rather than silently moving them to root', () => {
     const legacy: LegacyAircraftVisualConfig = {
       version: 1, parts: [{ id: 'loose', shape: 'box', parent: 'not-found' }],
@@ -105,19 +132,19 @@ describe('modular aircraft component hierarchy', () => {
     }
   });
 
-  it('resolves every registered aircraft into separated editor V2 geometry', () => {
+  it('resolves every registered aircraft into separated editor V2/V3 geometry', () => {
     const fleet = aircraftRegistry.list();
     expect(fleet.length).toBeGreaterThan(1);
     for (const definition of fleet) {
       const config = loadAircraftVisualConfig(definition.key);
       expect(config, definition.key).not.toBeNull();
-      expect(config?.version, definition.key).toBe(2);
+      expect([2, 3]).toContain(config?.version);
       expect(config?.aircraftKey, definition.key).toBe(definition.key);
       expect(config?.components.length, definition.key).toBeGreaterThan(1);
       expect(config?.parts.length, definition.key).toBeGreaterThan(10);
 
       const loaded = loadAircraftVisual(definition.key, definition.id);
-      expect(loaded.config.version, definition.key).toBe(2);
+      expect([2, 3]).toContain(loaded.config.version);
       const positions = new Set<string>();
       loaded.model.updateMatrixWorld(true);
       loaded.model.traverse((node) => {
@@ -140,7 +167,7 @@ describe('modular aircraft component hierarchy', () => {
   it('loads the editor asset by aircraft key through the shared game repository', () => {
     const config = loadAircraftVisualConfig('viper-t21');
     expect(config).not.toBeNull();
-    expect(config?.version).toBe(2);
+    expect(config?.version).toBe(3);
     expect(config?.components[0].id).toBe('aircraft-root');
     expect(config?.aircraftKey).toBe('viper-t21');
     expect(config?.components.some((component) => component.id === 'cockpit-interior')).toBe(true);
@@ -153,9 +180,9 @@ describe('modular aircraft component hierarchy', () => {
     expect(config?.components.find((component) => component.id === 'component-canopy')?.position).toEqual([0.95, 0.3, 0]);
     expect(config?.components.find((component) => component.id === 'gear-lever')?.animation?.channel).toBe('gear');
     const loaded = loadAircraftVisual('viper-t21', 0);
-    expect(loaded.config.version).toBe(2);
+    expect(loaded.config.version).toBe(3);
     expect(loaded.model.userData.aircraftKey).toBe('viper-t21');
-    expect(loaded.model.userData.visualSchemaVersion).toBe(2);
+    expect(loaded.model.userData.visualSchemaVersion).toBe(3);
   });
 
   it('rejects malformed geometry values before Three.js construction', () => {

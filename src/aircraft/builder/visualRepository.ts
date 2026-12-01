@@ -98,7 +98,12 @@ export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | nu
     return config;
   }
   if (!definition) return null;
-  const config = preserveAircraftModel(key, addFallbackAnimations(normalizeAircraftVisualConfig(createProceduralAircraftConfig(definition.id))));
+  // Legacy aircraft records stored exhaust under effects.exhaust. Migrate that data
+  // into the visual payload at the compatibility boundary; the runtime renderer reads
+  // only V3 visual.exhaust from this point onward.
+  const config = preserveAircraftModel(key, addFallbackAnimations(normalizeAircraftVisualConfig(createProceduralAircraftConfig(definition.id, definition.exhaust.nozzles))));
+  config.version = 3;
+  config.exhaust = structuredClone(definition.exhaust);
   config.name = definition.displayName;
   config.aircraftKey = key;
   return config;
@@ -111,7 +116,7 @@ export function loadAircraftVisual(key: string, id: number): AircraftVisualLoadR
   const embedded = definition?.visual;
   const raw: AircraftVisualInput = embedded ?? (path
     ? visualModules[path] as AircraftVisualInput
-    : createProceduralAircraftConfig(id));
+    : createProceduralAircraftConfig(id, definition?.exhaust.nozzles));
   const config = preserveAircraftModel(key, embedded
     ? normalizeAircraftVisualConfig(raw)
     : path

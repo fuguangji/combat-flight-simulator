@@ -1,0 +1,46 @@
+{
+  "schema": "cfs.weapon-appearance.v1",
+  "id": "nova17",
+  "displayName": "Nova17 超新星17號",
+  "visualOnly": true,
+  "description": "原創虛構遊戲外觀資產；不包含或代表現實裝備的結構、導引、推進、攻擊或性能資料。",
+  "modelPreset": "nova17",
+  "palette": {
+    "body": "#74868b",
+    "accent": "#ffc56b",
+    "trim": "#263235"
+  },
+  "style": {
+    "surface": "霧面金屬與琥珀色發光飾條",
+    "silhouette": "短身流線造型、雙層裝飾翼片與環形尾段細節"
+  },
+  "exhaust": {
+    "enabled": true,
+    "kind": "stylized-cone-glow",
+    "nozzles": [
+      [
+        -2.5,
+        0,
+        0
+      ]
+    ],
+    "outerColor": "#ff8a3d",
+    "coreColor": "#fff1c2",
+    "haloColor": "#ffc56b",
+    "length": 1.15,
+    "width": 0.34,
+    "coreLengthRatio": 0.72,
+    "coreWidthRatio": 0.42,
+    "opacity": 0.82,
+    "pulse": {
+      "enabled": true,
+      "rate": 5.2,
+      "amplitude": 0.12
+    },
+    "smoke": {
+      "enabled": false,
+      "color": "#9a8b80",
+      "opacity": 0
+    }
+  }
+}

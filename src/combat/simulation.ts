@@ -1,6 +1,6 @@
 import { quatRotate, type Quat, type Vec3 } from '../core/math';
 import { getMissileDefinition } from './missileCatalog';
-import { guideMissile, type MissileGuidanceConfig } from './missileGuidance';
+import { guideMissileFor, type MissileGuidanceConfig } from './missileGuidance';
 
 export type CombatTargetKind = 'air' | 'ground';
 
@@ -214,7 +214,7 @@ export class CombatSimulation {
       }
 
       const speed = length(missile.velocity);
-      const desired = guideMissile({
+      const desired = guideMissileFor(missile.equipmentId, {
         position: missile.position,
         velocity: missile.velocity,
         targetPosition: target.position,

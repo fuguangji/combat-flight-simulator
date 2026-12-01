@@ -78,7 +78,6 @@ export class TouchControls {
       const rect = this.throttleTrack.getBoundingClientRect();
       this.throttleValue = sliderValue(event.clientY, rect.top, rect.height);
       this.setThrottle(this.throttleValue);
-      this.onManualInput?.();
       this.onThrottle?.(this.throttleValue);
     };
     this.throttleTrack.addEventListener('pointerdown', (event) => {
@@ -101,11 +100,11 @@ export class TouchControls {
     this.throttleTrack.addEventListener('keydown', (event) => {
       if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
+      event.stopPropagation();
       this.throttleValue = event.key === 'Home' ? 0 : event.key === 'End' ? 1
         : Math.max(0, Math.min(1, this.throttleValue + (event.key === 'ArrowUp' ? 0.05 : -0.05)));
       this.setThrottle(this.throttleValue);
       this.onThrottle?.(this.throttleValue);
-      this.onManualInput?.();
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((b) => {
       const dir = b.dataset.dir as keyof DpadState;

@@ -11,6 +11,7 @@ export interface AircraftComponentAnimation {
   min?: number;
   max?: number;
 }
+export interface MissileVisualAnimation { channel: 'spin' | 'pulse' | 'vibration'; axis: 'x' | 'y' | 'z'; min?: number; max?: number; }
 export interface AircraftVisualComponent {
   id: string;
   name: string;
@@ -19,6 +20,8 @@ export interface AircraftVisualComponent {
   rotation?: Vec3Tuple;
   scale?: Vec3Tuple;
   animation?: AircraftComponentAnimation;
+  /** Cosmetic preview only; never consumed by simulation systems. */
+  visualAnimation?: MissileVisualAnimation;
 }
 export interface AircraftVisualPart {
   id: string;
@@ -52,8 +55,33 @@ export interface AircraftVisualPart {
   meshVertices?: number[];
   meshIndices?: number[];
 }
+export interface AircraftVisualExhaust {
+  /** Engine exit positions in model coordinates (+X forward, +Y up, +Z right), metres. */
+  nozzles: Vec3Tuple[];
+  flameColor: string;
+  coreColor: string;
+  smokeColor: string;
+  length: number;
+  width: number;
+  afterburnerMultiplier: number;
+  smokeDensity: number;
+  smokeLifetimeSeconds?: number;
+  smokeOpacity?: number;
+  smokeSize?: number;
+  smokeSpread?: number;
+  smokeDriftDistance?: number;
+  haloColor?: string;
+  coreLengthRatio?: number;
+  coreWidthRatio?: number;
+  opacity?: number;
+  pulseRate?: number;
+  pulseAmplitude?: number;
+  powerThreshold: number;
+}
 export interface AircraftVisualConfig {
-  version: 2;
+  version: 2 | 3;
+  /** Present only in V3; V2 explicitly means no configured exhaust. */
+  exhaust?: AircraftVisualExhaust;
   name?: string;
   /** Optional binding to the aircraft registry key; when present it must match the visual asset filename. */
   aircraftKey?: string;
@@ -65,7 +93,38 @@ export interface LegacyAircraftVisualConfig { version: 1; name?: string; aircraf
 export type AircraftVisualInput = AircraftVisualConfig | LegacyAircraftVisualConfig;
 
 export function validateAircraftVisualConfig(config: AircraftVisualConfig): void {
-  if (config.version !== 2 || !Array.isArray(config.components) || !Array.isArray(config.parts)) throw new Error('模型格式錯誤：需要 version 2、components 與 parts');
+  if (![2, 3].includes(config.version) || !Array.isArray(config.components) || !Array.isArray(config.parts)) throw new Error('模型格式錯誤：需要 version 2/3、components 與 parts');
+  if (config.version === 3 && !config.exhaust) throw new Error('V3 模型必須包含 exhaust 尾焰設定');
+  if (config.version === 2 && config.exhaust) throw new Error('V2 模型不可包含 exhaust；有尾焰設定時請使用 V3');
+  if (config.exhaust) {
+    const exhaust = config.exhaust;
+    if (!Array.isArray(exhaust.nozzles) || exhaust.nozzles.length < 1 || exhaust.nozzles.length > 8 ||
+        !exhaust.nozzles.every((point) => Array.isArray(point) && point.length === 3 && point.every((value) => Number.isFinite(value)))) {
+      throw new Error('尾焰噴口必須包含 1 到 8 組有限 [X, Y, Z] 座標');
+    }
+    for (const key of ['flameColor', 'coreColor', 'smokeColor'] as const) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(exhaust[key])) throw new Error(`尾焰 ${key} 必須是 #RRGGBB`);
+    }
+    if (exhaust.haloColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(exhaust.haloColor)) throw new Error('尾焰 haloColor 必須是 #RRGGBB');
+    for (const key of ['length', 'width', 'afterburnerMultiplier', 'smokeDensity', 'powerThreshold'] as const) {
+      if (!Number.isFinite(exhaust[key])) throw new Error(`尾焰 ${key} 必須是有限數值`);
+    }
+    if (exhaust.length < 0.2 || exhaust.length > 5) throw new Error('尾焰長度必須介於 0.2 到 5 公尺');
+    if (exhaust.width < 0.05 || exhaust.width > 1.2) throw new Error('尾焰寬度必須介於 0.05 到 1.2 公尺');
+    if (exhaust.afterburnerMultiplier < 1 || exhaust.afterburnerMultiplier > 4) throw new Error('尾焰視覺倍率必須介於 1 到 4');
+    if (exhaust.smokeDensity < 0 || exhaust.smokeDensity > 1) throw new Error('煙霧密度必須介於 0 到 1');
+    if (exhaust.smokeLifetimeSeconds !== undefined && (!Number.isFinite(exhaust.smokeLifetimeSeconds) || exhaust.smokeLifetimeSeconds < 3 || exhaust.smokeLifetimeSeconds > 30)) throw new Error('煙霧生命週期必須介於 3 到 30 秒');
+    if (exhaust.smokeOpacity !== undefined && (!Number.isFinite(exhaust.smokeOpacity) || exhaust.smokeOpacity < 0 || exhaust.smokeOpacity > 0.8)) throw new Error('煙霧透明度必須介於 0 到 0.8');
+    if (exhaust.smokeSize !== undefined && (!Number.isFinite(exhaust.smokeSize) || exhaust.smokeSize < 2 || exhaust.smokeSize > 48)) throw new Error('煙霧尺寸必須介於 2 到 48');
+    if (exhaust.smokeSpread !== undefined && (!Number.isFinite(exhaust.smokeSpread) || exhaust.smokeSpread < 0.1 || exhaust.smokeSpread > 8)) throw new Error('煙霧擴散必須介於 0.1 到 8');
+    if (exhaust.smokeDriftDistance !== undefined && (!Number.isFinite(exhaust.smokeDriftDistance) || exhaust.smokeDriftDistance < 2 || exhaust.smokeDriftDistance > 60)) throw new Error('煙霧延伸距離必須介於 2 到 60');
+    if (exhaust.coreLengthRatio !== undefined && (!Number.isFinite(exhaust.coreLengthRatio) || exhaust.coreLengthRatio < 0.1 || exhaust.coreLengthRatio > 1)) throw new Error('焰心長度比例必須介於 0.1 到 1');
+    if (exhaust.coreWidthRatio !== undefined && (!Number.isFinite(exhaust.coreWidthRatio) || exhaust.coreWidthRatio < 0.1 || exhaust.coreWidthRatio > 1)) throw new Error('焰心寬度比例必須介於 0.1 到 1');
+    if (exhaust.opacity !== undefined && (!Number.isFinite(exhaust.opacity) || exhaust.opacity < 0 || exhaust.opacity > 1)) throw new Error('尾焰透明度必須介於 0 到 1');
+    if (exhaust.pulseRate !== undefined && (!Number.isFinite(exhaust.pulseRate) || exhaust.pulseRate < 0 || exhaust.pulseRate > 30)) throw new Error('尾焰脈動頻率必須介於 0 到 30');
+    if (exhaust.pulseAmplitude !== undefined && (!Number.isFinite(exhaust.pulseAmplitude) || exhaust.pulseAmplitude < 0 || exhaust.pulseAmplitude > 0.5)) throw new Error('尾焰脈動幅度必須介於 0 到 0.5');
+    if (exhaust.powerThreshold < 0 || exhaust.powerThreshold > 0.9) throw new Error('尾焰顯示門檻必須介於 0 到 0.9');
+  }
   if (config.aircraftKey !== undefined && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(config.aircraftKey)) throw new Error('模型 aircraftKey 必須是 kebab-case 機型識別碼');
   const ids = new Set<string>();
   const components = new Map<string, AircraftVisualComponent>();
@@ -87,6 +146,10 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
       if (value !== undefined && !validVec3(value)) throw new Error(`組件「${component.name}」的 ${label} 必須是三個有限數值`);
     }
     const animation = component.animation;
+    if (component.visualAnimation) {
+      if (!['spin', 'pulse', 'vibration'].includes(component.visualAnimation.channel) || !['x', 'y', 'z'].includes(component.visualAnimation.axis)) throw new Error(`組件「${component.name}」的外觀動畫設定無效`);
+      if ((component.visualAnimation.min !== undefined && !Number.isFinite(component.visualAnimation.min)) || (component.visualAnimation.max !== undefined && !Number.isFinite(component.visualAnimation.max))) throw new Error(`組件「${component.name}」的外觀動畫參數無效`);
+    }
     if (!animation) continue;
     if (!['pitch', 'roll', 'yaw', 'gear', 'flaps', 'canopy'].includes(animation.channel)) throw new Error(`組件「${component.name}」的動畫通道無效`);
     if (!['x', 'y', 'z'].includes(animation.axis)) throw new Error(`組件「${component.name}」的動畫軸無效`);
@@ -126,7 +189,7 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
 }
 
 export function normalizeAircraftVisualConfig(input: AircraftVisualInput): AircraftVisualConfig {
-  if (input.version === 2) { validateAircraftVisualConfig(input); return input; }
+  if (input.version === 2 || input.version === 3) { validateAircraftVisualConfig(input); return input; }
   if (input.version !== 1 || !Array.isArray(input.parts)) throw new Error('不支援的模型 JSON 格式');
   const ids = new Set<string>(); const byId = new Map<string, LegacyAircraftVisualPart>();
   for (const part of input.parts) { if (!part.id || ids.has(part.id)) throw new Error(`零件 ID 無效或重複：${part.id}`); ids.add(part.id); byId.set(part.id, part); }
@@ -281,7 +344,7 @@ export function createModularAircraft(input: AircraftVisualInput): THREE.Group {
 }
 
 /** Editable fallback layout used by aircraft without a dedicated visuals JSON file. */
-export function createProceduralAircraftConfig(id: number): LegacyAircraftVisualConfig {
+export function createProceduralAircraftConfig(id: number, exhaustNozzles?: Vec3Tuple[]): LegacyAircraftVisualConfig {
   const palette = ['#738d83', '#8d9b92', '#586d78', '#536b78', '#899c88', '#59666b', '#7d8c95', '#596c75'];
   const body = palette[id % palette.length];
   const wing = palette[(id + 2) % palette.length];
@@ -313,11 +376,18 @@ export function createProceduralAircraftConfig(id: number): LegacyAircraftVisual
       position: [0, 0.15, twinTail ? side * 0.48 : 0], color: body,
       vertices: [[-2.5, 0.18], [-1.2, 1.5], [-0.75, 1.42], [-0.85, 0.12]],
     });
-    if (twinEngine || side === 1) {
-      parts.push({ id: `engine-nozzle-${side}`, shape: 'cylinder', radiusTop: 0.19, radiusBottom: 0.24, height: 0.8, radialSegments: 16, position: [-2.75, -0.02, twinEngine ? side * 0.48 : 0], rotation: [0, 0, Math.PI / 2], color: '#273c3a', metalness: 0.9, roughness: 0.24 });
-      parts.push({ id: `engine-inner-${side}`, shape: 'cylinder', radius: 0.13, height: 0.035, radialSegments: 16, position: [-3.17, -0.02, twinEngine ? side * 0.48 : 0], rotation: [0, 0, Math.PI / 2], color: '#6a9d8c' });
-    }
   }
+  const engineExits = exhaustNozzles?.length
+    ? exhaustNozzles
+    : twinEngine
+      ? [[-3.17, -0.02, -0.48], [-3.17, -0.02, 0.48]] as Vec3Tuple[]
+      : [[-3.17, -0.02, 0]] as Vec3Tuple[];
+  engineExits.forEach(([x, y, z], index) => {
+    parts.push(
+      { id: `engine-nozzle-${index + 1}`, shape: 'cylinder', radiusTop: 0.19, radiusBottom: 0.24, height: 0.8, radialSegments: 16, position: [x + 0.42, y, z], rotation: [0, 0, Math.PI / 2], color: '#273c3a', metalness: 0.9, roughness: 0.24 },
+      { id: `engine-inner-${index + 1}`, shape: 'cylinder', radius: 0.13, height: 0.035, radialSegments: 16, position: [x, y, z], rotation: [0, 0, Math.PI / 2], color: '#6a9d8c' },
+    );
+  });
   // Shared physical cockpit layout for generated V2-compatible fallback airframes.
   // All geometry stays in aircraft body coordinates (+X forward, +Y up, +Z right).
   parts.push(

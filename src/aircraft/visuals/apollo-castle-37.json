@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "name": "Apollo-Castle37 太陽神堡壘37",
   "aircraftKey": "apollo-castle-37",
   "components": [
@@ -220,7 +220,7 @@
       "position": [
         -2.75,
         -0.02,
-        0
+        -0.72
       ],
       "rotation": [
         0,
@@ -240,7 +240,7 @@
       "position": [
         -3.17,
         -0.02,
-        0
+        -0.72
       ],
       "rotation": [
         0,
@@ -643,6 +643,66 @@
         1,
         1,
         1
+      ]
+    },
+    {
+      "id": "component-engine-nozzle-2",
+      "name": "engine-nozzle-2",
+      "parent": "aircraft-root",
+      "position": [
+        -2.75,
+        -0.02,
+        -0.24
+      ]
+    },
+    {
+      "id": "component-engine-inner-2",
+      "name": "engine-inner-2",
+      "parent": "aircraft-root",
+      "position": [
+        -3.17,
+        -0.02,
+        -0.24
+      ]
+    },
+    {
+      "id": "component-engine-nozzle-3",
+      "name": "engine-nozzle-3",
+      "parent": "aircraft-root",
+      "position": [
+        -2.75,
+        -0.02,
+        0.24
+      ]
+    },
+    {
+      "id": "component-engine-inner-3",
+      "name": "engine-inner-3",
+      "parent": "aircraft-root",
+      "position": [
+        -3.17,
+        -0.02,
+        0.24
+      ]
+    },
+    {
+      "id": "component-engine-nozzle-4",
+      "name": "engine-nozzle-4",
+      "parent": "aircraft-root",
+      "position": [
+        -2.75,
+        -0.02,
+        0.72
+      ]
+    },
+    {
+      "id": "component-engine-inner-4",
+      "name": "engine-inner-4",
+      "parent": "aircraft-root",
+      "position": [
+        -3.17,
+        -0.02,
+        0.72
       ]
     }
   ],
@@ -4601,6 +4661,191 @@
       ],
       "opacity": 0.32,
       "visible": true
+    },
+    {
+      "id": "engine-nozzle-2",
+      "shape": "cylinder",
+      "radiusTop": 0.19,
+      "radiusBottom": 0.24,
+      "height": 0.8,
+      "radialSegments": 16,
+      "color": "#273c3a",
+      "metalness": 0.9,
+      "roughness": 0.24,
+      "componentId": "component-engine-nozzle-2",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "engine-inner-2",
+      "shape": "cylinder",
+      "radius": 0.13,
+      "height": 0.035,
+      "radialSegments": 16,
+      "color": "#6a9d8c",
+      "componentId": "component-engine-inner-2",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "engine-nozzle-3",
+      "shape": "cylinder",
+      "radiusTop": 0.19,
+      "radiusBottom": 0.24,
+      "height": 0.8,
+      "radialSegments": 16,
+      "color": "#273c3a",
+      "metalness": 0.9,
+      "roughness": 0.24,
+      "componentId": "component-engine-nozzle-3",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "engine-inner-3",
+      "shape": "cylinder",
+      "radius": 0.13,
+      "height": 0.035,
+      "radialSegments": 16,
+      "color": "#6a9d8c",
+      "componentId": "component-engine-inner-3",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "engine-nozzle-4",
+      "shape": "cylinder",
+      "radiusTop": 0.19,
+      "radiusBottom": 0.24,
+      "height": 0.8,
+      "radialSegments": 16,
+      "color": "#273c3a",
+      "metalness": 0.9,
+      "roughness": 0.24,
+      "componentId": "component-engine-nozzle-4",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "engine-inner-4",
+      "shape": "cylinder",
+      "radius": 0.13,
+      "height": 0.035,
+      "radialSegments": 16,
+      "color": "#6a9d8c",
+      "componentId": "component-engine-inner-4",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
     }
-  ]
+  ],
+  "exhaust": {
+    "nozzles": [
+      [
+        -3.17,
+        -0.02,
+        -0.72
+      ],
+      [
+        -3.17,
+        -0.02,
+        -0.24
+      ],
+      [
+        -3.17,
+        -0.02,
+        0.24
+      ],
+      [
+        -3.17,
+        -0.02,
+        0.72
+      ]
+    ],
+    "flameColor": "#FF9D4F",
+    "coreColor": "#FFF3DC",
+    "smokeColor": "#8B7E72",
+    "length": 1.35,
+    "width": 0.25,
+    "afterburnerMultiplier": 1.35,
+    "smokeDensity": 0.09,
+    "powerThreshold": 0.26
+  }
 }

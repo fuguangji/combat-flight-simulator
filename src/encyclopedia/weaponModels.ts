@@ -1,4 +1,22 @@
 import * as THREE from 'three';
+import nova17Appearance from './weapon-visuals/nova17.json';
+import { createModularAircraft, normalizeAircraftVisualConfig, type AircraftVisualConfig, type AircraftVisualInput } from '../aircraft/builder/modularAircraft';
+
+type SavedMissileVisualAsset = { kind: 'missile-visual'; version: 1; id: string; visual: AircraftVisualInput };
+const savedMissileVisualModules = import.meta.glob('./weapon-visuals/models/*.json', { eager: true, import: 'default' }) as Record<string, SavedMissileVisualAsset>;
+export function parseSavedMissileVisualAsset(id: string, raw: unknown): AircraftVisualConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('導彈外觀資產根節點必須是物件');
+  const asset = raw as Partial<SavedMissileVisualAsset>;
+  if (asset.kind !== 'missile-visual' || asset.version !== 1 || asset.id !== id || !asset.visual) {
+    throw new Error(`導彈外觀資產格式錯誤：預期 ID「${id}」的 missile-visual v1`);
+  }
+  return normalizeAircraftVisualConfig(asset.visual);
+}
+const loadSavedMissileVisual = (id: string): AircraftVisualConfig | null => {
+  const path = Object.keys(savedMissileVisualModules).find((candidate) => candidate.endsWith(`/${id}.json`));
+  if (!path) return null;
+  return parseSavedMissileVisualAsset(id, savedMissileVisualModules[path]);
+};
 import { KitBuilder, glowMat, hexToNumber, instantiate, mixColor, stdMat, type Anchor, type ModelKit, type V3 } from './modelKit';
 
 /**
@@ -191,12 +209,15 @@ function addBody(b: KitBuilder, cfg: WeaponCfg, accent: number, glow: THREE.Mate
 }
 
 function buildKit(id: string, colorHex: string): ModelKit {
-  const cfg = CFG[id] ?? CFG.nova17;
-  const accent = hexToNumber(colorHex, 0x73e8ca);
+  const baseCfg = CFG[id] ?? CFG.nova17;
+  const cfg: WeaponCfg = id === 'nova17'
+    ? { ...baseCfg, body: hexToNumber(nova17Appearance.palette.body, baseCfg.body) }
+    : baseCfg;
+  const accent = hexToNumber(colorHex || nova17Appearance.palette.accent, 0x73e8ca);
   const b = new KitBuilder();
   const glow = glowMat(accent, 1.9);
   const shell = stdMat(mixColor(cfg.body, accent, cfg.paint), 0.6, 0.34);
-  const dark = stdMat(0x263235, 0.85, 0.3);
+  const dark = stdMat(id === 'nova17' ? hexToNumber(nova17Appearance.palette.trim, 0x263235) : 0x263235, 0.85, 0.3);
 
   if (cfg.twin) {
     const gap = cfg.r * 2.6;
@@ -206,6 +227,32 @@ function buildKit(id: string, colorHex: string): ModelKit {
     b.add(b.box(0.5, 0.2, gap + cfg.r * 2), shell, { pos: [-0.9, 0, 0] });
   } else {
     addBody(b, cfg, accent, glow, shell, dark, [0, 0, 0], 1);
+  }
+  if (id === 'nova17' && nova17Appearance.exhaust.enabled) {
+    const exhaust = nova17Appearance.exhaust;
+    for (const nozzle of exhaust.nozzles) {
+      const centerX = nozzle[0] - exhaust.length / 2;
+      const outer = new THREE.ConeGeometry(exhaust.width / 2, exhaust.length, 16, 1);
+      const outerMaterial = new THREE.MeshBasicMaterial({
+        color: exhaust.outerColor, transparent: true, opacity: exhaust.opacity,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      b.add(outer, outerMaterial, { pos: [centerX, nozzle[1], nozzle[2]], rot: [0, 0, Math.PI / 2], tag: 'exhaust-flame' });
+      const coreLength = exhaust.length * exhaust.coreLengthRatio;
+      const coreWidth = exhaust.width * exhaust.coreWidthRatio;
+      const core = new THREE.ConeGeometry(coreWidth / 2, coreLength, 12, 1);
+      const coreMaterial = new THREE.MeshBasicMaterial({
+        color: exhaust.coreColor, transparent: true, opacity: 0.96,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      b.add(core, coreMaterial, { pos: [centerX - (exhaust.length - coreLength) * 0.18, nozzle[1], nozzle[2]], rot: [0, 0, Math.PI / 2], tag: 'exhaust-core' });
+      const halo = new THREE.SphereGeometry(1, 12, 8);
+      const haloMaterial = new THREE.MeshBasicMaterial({
+        color: exhaust.haloColor, transparent: true, opacity: 0.3,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      b.add(halo, haloMaterial, { pos: [nozzle[0] - 0.08, nozzle[1], nozzle[2]], scale: [0.13, exhaust.width * 0.52, exhaust.width * 0.52], tag: 'exhaust-halo' });
+    }
   }
   if (cfg.stripe) b.add(b.box(cfg.len * 0.45, 0.025, 0.05), glow, { pos: [0, cfg.r * 1.0, 0] });
   if (cfg.blades) {
@@ -232,10 +279,53 @@ function buildKit(id: string, colorHex: string): ModelKit {
   return b.build();
 }
 
+const addSavedMissileExhaust = (root: THREE.Group, exhaust: AircraftVisualConfig['exhaust']): void => {
+  if (!exhaust) return;
+  const group = new THREE.Group();
+  group.name = 'saved-missile-visual-exhaust';
+  const shared = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false } as const;
+  for (const nozzle of exhaust.nozzles) {
+    const outer = new THREE.Mesh(
+      new THREE.ConeGeometry(exhaust.width / 2, exhaust.length, 16, 1),
+      new THREE.MeshBasicMaterial({ ...shared, color: exhaust.flameColor, opacity: exhaust.opacity ?? 0.82 }),
+    );
+    outer.position.set(nozzle[0] - exhaust.length / 2, nozzle[1], nozzle[2]);
+    outer.rotation.z = Math.PI / 2;
+    outer.name = 'saved-missile-exhaust-flame';
+    group.add(outer);
+    const coreLength = exhaust.length * (exhaust.coreLengthRatio ?? 0.72);
+    const core = new THREE.Mesh(
+      new THREE.ConeGeometry(exhaust.width * (exhaust.coreWidthRatio ?? 0.42) / 2, coreLength, 12, 1),
+      new THREE.MeshBasicMaterial({ ...shared, color: exhaust.coreColor, opacity: Math.min(1, (exhaust.opacity ?? 0.82) + 0.14) }),
+    );
+    core.position.set(nozzle[0] - coreLength / 2, nozzle[1], nozzle[2]);
+    core.rotation.z = Math.PI / 2;
+    core.name = 'saved-missile-exhaust-core';
+    group.add(core);
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 12, 8),
+      new THREE.MeshBasicMaterial({ ...shared, color: exhaust.haloColor ?? exhaust.flameColor, opacity: 0.3 * (exhaust.opacity ?? 0.82) }),
+    );
+    halo.position.set(nozzle[0] - 0.08, nozzle[1], nozzle[2]);
+    halo.scale.set(0.13, exhaust.width * 0.52, exhaust.width * 0.52);
+    halo.name = 'saved-missile-exhaust-halo';
+    group.add(halo);
+  }
+  root.add(group);
+};
+
 const cache = new Map<string, ModelKit>();
 
 /** Deterministic; geometry and materials are shared between instances (never dispose them). */
 export function buildWeaponModel(id: string, colorHex: string): THREE.Group {
+  const savedVisual = loadSavedMissileVisual(id);
+  if (savedVisual) {
+    const model = createModularAircraft(savedVisual);
+    if (savedVisual.version === 3 && savedVisual.exhaust) addSavedMissileExhaust(model, savedVisual.exhaust);
+    model.userData.weaponVisualSource = 'saved-editor-asset';
+    model.userData.weaponVisualId = id;
+    return model;
+  }
   const key = `${id}|${colorHex}`;
   let kit = cache.get(key);
   if (!kit) {
@@ -243,6 +333,85 @@ export function buildWeaponModel(id: string, colorHex: string): THREE.Group {
     cache.set(key, kit);
   }
   return instantiate(kit);
+}
+
+/**
+ * Serializes the encyclopedia's fictional display model into the same editable visual format
+ * used by the appearance editor. Only mesh geometry and materials are exported.
+ */
+export function buildWeaponVisualConfig(id: string, colorHex: string, displayName = id): AircraftVisualConfig {
+  const savedVisual = loadSavedMissileVisual(id);
+  if (savedVisual) return { ...savedVisual, name: savedVisual.name || displayName };
+  const root = buildWeaponModel(id, colorHex);
+  root.updateMatrixWorld(true);
+  const inverseRoot = root.matrixWorld.clone().invert();
+  const parts: import('../aircraft/builder/modularAircraft').AircraftVisualPart[] = [];
+  let index = 0;
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    if (['exhaust-flame', 'exhaust-core', 'exhaust-halo'].includes(String(object.userData.part ?? ''))) return;
+    const geometry = object.geometry.clone();
+    const relative = inverseRoot.clone().multiply(object.matrixWorld);
+    geometry.applyMatrix4(relative);
+    const position = geometry.getAttribute('position');
+    if (!position || position.count < 3) { geometry.dispose(); return; }
+    const meshIndices: number[] = [];
+    if (geometry.index) {
+      for (let vertex = 0; vertex < geometry.index.count; vertex++) meshIndices.push(geometry.index.getX(vertex));
+    } else {
+      for (let vertex = 0; vertex < position.count; vertex++) meshIndices.push(vertex);
+    }
+    const material = (Array.isArray(object.material) ? object.material[0] : object.material) as THREE.MeshStandardMaterial;
+    const materialColor = material.color?.getHexString?.() ?? '8795a8';
+    parts.push({
+      id: `${id}-mesh-${++index}`,
+      componentId: 'missile-root',
+      name: object.userData.part ? String(object.userData.part) : object.name || `外觀細節 ${index}`,
+      shape: 'mesh',
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      meshVertices: Array.from(position.array as ArrayLike<number>),
+      meshIndices,
+      color: `#${materialColor}`,
+      metalness: material.metalness ?? 0.5,
+      roughness: material.roughness ?? 0.4,
+      opacity: material.opacity ?? 1,
+    });
+    geometry.dispose();
+  });
+  if (!parts.length) throw new Error(`「${id}」沒有可匯出的網格`);
+  const hasVisualExhaust = id === 'nova17' && nova17Appearance.exhaust.enabled;
+  return {
+    version: hasVisualExhaust ? 3 : 2,
+    ...(hasVisualExhaust ? {
+      exhaust: {
+        nozzles: nova17Appearance.exhaust.nozzles as [number, number, number][],
+        flameColor: nova17Appearance.exhaust.outerColor,
+        coreColor: nova17Appearance.exhaust.coreColor,
+        smokeColor: nova17Appearance.exhaust.smoke.color,
+        length: nova17Appearance.exhaust.length,
+        width: nova17Appearance.exhaust.width,
+        afterburnerMultiplier: 1.4,
+        smokeDensity: nova17Appearance.exhaust.smoke.enabled ? nova17Appearance.exhaust.smoke.opacity : 0,
+        smokeOpacity: nova17Appearance.exhaust.smoke.opacity,
+        smokeSize: 24,
+        smokeLifetimeSeconds: 9,
+        smokeSpread: 1.8,
+        smokeDriftDistance: 15,
+        haloColor: nova17Appearance.exhaust.haloColor,
+        coreLengthRatio: nova17Appearance.exhaust.coreLengthRatio,
+        coreWidthRatio: nova17Appearance.exhaust.coreWidthRatio,
+        opacity: nova17Appearance.exhaust.opacity,
+        pulseRate: nova17Appearance.exhaust.pulse.enabled ? nova17Appearance.exhaust.pulse.rate : 0,
+        pulseAmplitude: nova17Appearance.exhaust.pulse.enabled ? nova17Appearance.exhaust.pulse.amplitude : 0,
+        powerThreshold: 0.2,
+      },
+    } : {}),
+    name: displayName,
+    components: [{ id: 'missile-root', name: displayName }],
+    parts,
+  };
 }
 
 export function weaponAnchors(id: string, colorHex: string): Anchor[] {

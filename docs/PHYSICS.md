@@ -77,3 +77,22 @@ T     = throttle · Tmax · (ρ/ρ0)^0.8    （機頭方向）
 
 新增機型：複製一份 JSON、改 `id`（唯一）與 `key`（kebab-case）、調整數值，不需要改程式碼——`registry.ts` 以 `import.meta.glob` 自動收錄，主頁選單會列出。`cargo test` 的 `tests/aircraft_data.rs` 會自動載入 `data/` 下已登記的檔案（測試裡的 `FILES` 清單要補一行，漏補會有測試提醒）檢查：能飛（放手 30 s 不墜毀、四個操縱方向正確）、G 限制、性能排序；`tests/aircraft.test.ts` 檢查驗證與註冊表。
 注意：氣動係數是無因次量，換機型時主要改幾何、質量、慣量、推力；慣量可用 `Ixx ≈ 0.013 m b²`、`Iyy ≈ 0.032 m L²`、`Izz ≈ 0.028 m L²` 估。
+
+
+## 虛構裝備掛載資料（遊戲外觀層）
+
+每架航空器的 `src/aircraft/data/<key>.json` 可選擇包含 `loadout`：
+- `wing`、`pod` 分別定義機翼與莢艙是否可用、`slotLimit` 格數上限、`capacity` 遊戲容量上限。
+- `capacity` 是無單位的遊戲平衡點數，不是公斤、載重或真實掛載能力。每種虛構航空器可自行設定，新增機型時應一併填寫。
+- `gameplay` 的 `accelerationPenaltyPerUnit`、`handlingPenaltyPerUnit`、`maxPenalty` 是無因次街機平衡係數；目前僅用於裝備頁的負載摘要，不傳入 WASM，也不改變質量、慣量、阻力係數、升力或推力方程式。
+- 裝備頁可選機翼／莢艙與數量，選擇會保存在本機。機庫預覽會依模型包圍盒建立通用展示位置，並載入原創裝備外觀。這些位置是展示用 socket，不代表真實航空器掛架位置。
+- 目前完整外部掛載只在機庫 3D 預覽中渲染；飛行主場景尚未整合完整外部機身網格，因此不宣稱飛行中已可見。
+- 裝備掛載只涉及模型顯示與遊戲配置，不連接導引、追蹤、發射、攻擊或真實武器性能計算。
+
+### 飛行場景掛載實體與世界座標
+
+`src/aircraft/loadoutEntities.ts` 將裝備與裝飾發射器建立為附著於航空器模型節點的獨立 Three.js 物件。每個物件具有 entity ID、類型、局部位置及簡化球形碰撞代理。以最新 `AircraftSnapshot.position` 與 `orientation` 將局部位置轉換為遊戲世界座標，因此物件會隨飛機平移、轉向與翻滾。
+
+`AircraftView` 提供 `getWorldEquipmentEntities()`、`intersectsEquipmentWorldSphere()`、`raycastEquipmentWorld()` 三個查詢介面。這些介面用於一般世界空間物件查詢與碰撞代理測試；目前不把它們接入武器命中、傷害、射擊、瞄準或導引流程。裝飾發射器是抽象外觀模型，不是可操作機炮。
+
+裝備的幾何與掛載 socket 均為原創遊戲展示資料，並非真實航空器的站位、尺寸或工程載荷參數。
