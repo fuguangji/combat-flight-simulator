@@ -48,7 +48,7 @@
 }
 ```
 
-- `version: 2` 表示沒有尾焰設定；`version: 3` 表示具有 `exhaust` 欄位。\n- `version: 3` 的 `exhaust` 必須包含 `nozzles`、`flameColor`、`coreColor`、`smokeColor`、`length`、`width`、`afterburnerMultiplier`、`smokeDensity`、`powerThreshold`。\n- `nozzles` 是模型座標中的噴口位置，格式為 `[[x, y, z], ...]`，單位為公尺；其餘欄位皆為視覺渲染參數，不參與飛行物理。\n- 版本 1 舊資料仍會遷移為 V2；不會自動生成尾焰。
+- `version: 2` 表示沒有尾焰設定；`version: 3` 表示具有 `exhaust` 欄位。\n- `version: 3` 的 `exhaust` 必須包含 `nozzles`、`flameColor`、`coreColor`、`smokeColor`、`length`、`width`、`afterburnerMultiplier`、`smokeDensity`、`powerThreshold`。\n- `nozzles` 是模型座標中的噴口位置，格式為 `[[x, y, z], ...]`，單位為公尺；其餘欄位皆為視覺渲染參數，不參與飛行物理。\n- 版本 1 舊資料仍會遷移為 V2；不會自動生成尾焰。 舊機型資料中的 `effects.exhaust` 僅保留作為相容遷移來源；V3 視覺檔一旦存在，遊戲渲染以 `visual.exhaust` 為準。
 - `components` 是階層節點；必須只有一個根節點，建議 ID 固定為 `aircraft-root`。
 - `parts` 是實際幾何；每個 part 必須指定存在的 `componentId`。
 - `aircraftKey` 必須與對應 `src/aircraft/data/*.json` 的 `key` 一致；它只用來識別這份外觀屬於哪架飛機。
