@@ -31,7 +31,7 @@ export class MissileVisualController {
       if (!spec || !node) continue;
       this.bindings.push({
         node, axis: spec.axis, channel: spec.channel,
-        min: spec.min ?? 0,
+        min: spec.min ?? (spec.channel === 'spin' ? -4 : 0),
         max: spec.max ?? (spec.channel === 'spin' ? 4 : spec.channel === 'pulse' ? 0.08 : 0.025),
         baseRotation: node.rotation[spec.axis],
         baseScale: node.scale[spec.axis],
