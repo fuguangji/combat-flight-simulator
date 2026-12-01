@@ -1,7 +1,7 @@
 import type { Vec3 } from '../core/math';
 
 /**
- * A non-engagement formation point: remain behind and slightly above a moving aircraft.
+ * A non-engagement formation point: remain directly behind a moving aircraft.
  * This deliberately avoids collision closure or weapon/intercept guidance.
  */
 export function getFollowWaypoint(
