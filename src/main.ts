@@ -19,6 +19,7 @@ import { attractCamera } from './ui/attract';
 import { WarningAudio } from './ui/audio';
 import { EngineAudio } from './ui/engineAudio';
 import { EnvironmentAudio } from './ui/environmentAudio';
+import { CombatAudio } from './ui/combatAudio';
 import { TUTORIAL_CHAPTERS, Tutorial, chapterSteps, type TutorialFlag, type TutorialView } from './ui/tutorial';
 import { FreeLook } from './ui/look';
 import { TouchControls, isTouchDevice } from './ui/touch';
@@ -486,6 +487,7 @@ async function boot(): Promise<void> {
   const audio = new WarningAudio();
   const engineAudio = new EngineAudio();
   const environmentAudio = new EnvironmentAudio();
+  const combatAudio = new CombatAudio();
   const look = new FreeLook();
   const cockpit = mountCockpitShell();
   cockpit.setAircraft(aircraft.key);
@@ -801,6 +803,7 @@ async function boot(): Promise<void> {
     physics.resume();
     environmentAudio.resetFlight();
     environmentAudio.setEnabled(true);
+    combatAudio.setEnabled(true);
     engineAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
@@ -811,6 +814,7 @@ async function boot(): Promise<void> {
     if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed') return;
     engineAudio.unlock();
     environmentAudio.unlock();
+    combatAudio.unlock();
     if (mode === 'menu') tutorialOn = false; // restarts keep the current mode; the menu button picks it
     void withFade(beginFlight);
   };
@@ -819,6 +823,7 @@ async function boot(): Promise<void> {
     if (mode !== 'menu') return;
     engineAudio.unlock();
     environmentAudio.unlock();
+    combatAudio.unlock();
     tutorialChapter = chapter;
     tutorialOn = true;
     void withFade(beginFlight);
@@ -831,6 +836,7 @@ async function boot(): Promise<void> {
       audio.silence();
       engineAudio.setEnabled(false);
       environmentAudio.setEnabled(false);
+      combatAudio.setEnabled(false);
       if (document.pointerLockElement) document.exitPointerLock();
       tutorialEl.hidden = true;
       tutorialOn = false;
@@ -847,6 +853,7 @@ async function boot(): Promise<void> {
     audio.silence();
     engineAudio.setEnabled(false);
     environmentAudio.setEnabled(false);
+    combatAudio.setEnabled(false);
     if (document.pointerLockElement) document.exitPointerLock();
     touch.reset();
     frozenSnap = lastSnap;
@@ -858,6 +865,7 @@ async function boot(): Promise<void> {
     if (mode !== 'paused') return;
     physics.resume();
     engineAudio.setEnabled(true);
+    combatAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
   };

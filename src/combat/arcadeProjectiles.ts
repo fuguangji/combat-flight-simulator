@@ -227,6 +227,7 @@ export class ArcadeProjectileSystem {
         const contact = this.simulation.getContact(hit.targetId);
         const weapon = hit.weapon === 'missile' ? '導彈' : '機砲';
         this.setMessage(contact?.alive ? `${hit.targetId} · ${weapon}命中` : `${hit.targetId} · 目標摧毀`, 1000);
+        window.dispatchEvent(new CustomEvent('cfs:projectile-hit', { detail: { weapon: hit.weapon, targetId: hit.targetId, destroyed: !contact?.alive } }));
       }
       for (const contact of this.simulation.contacts) {
         if (!contact.alive && !this.notifiedDestroyed.has(contact.id)) this.notifyDestroyed(contact);
@@ -239,6 +240,10 @@ export class ArcadeProjectileSystem {
         this.fireCannon(snapshot);
       }
       if (!cannonActive) this.cannonAccumulator = 0;
+      if (this.simulation.missiles.length !== this.lastMissileCount) {
+        this.lastMissileCount = this.simulation.missiles.length;
+        window.dispatchEvent(new CustomEvent('cfs:missiles-active', { detail: { count: this.lastMissileCount } }));
+      }
     }
 
     this.latestSnapshot = snapshot;
@@ -246,6 +251,7 @@ export class ArcadeProjectileSystem {
     this.updatePanel(false);
   }
 
+  private lastMissileCount = 0;
   private latestSnapshot: AircraftSnapshot | null = null;
   private latestCamera: CameraState | null = null;
 
@@ -527,10 +533,12 @@ export class ArcadeProjectileSystem {
     if (!spec || this.ammo[this.equipment] <= 0 || this.cooldowns[this.equipment] > 0) {
       this.setMessage(this.ammo[this.equipment] <= 0 ? '裝備彈藥耗盡' : '裝備冷卻中', 1300);
       this.missileFlash = 0.12;
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
     if (!this.focused || !this.selectedTargetId) {
       this.setMessage('請先選取雷達接觸點並鎖定', 1800);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
     const contact = this.selectedContact();
@@ -538,11 +546,13 @@ export class ArcadeProjectileSystem {
       this.focused = false;
       this.dispatchFocus();
       this.setMessage('鎖定中斷 · 目標超出雷達範圍', 1800);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
     const kind = this.equipmentKind(spec.category);
     if (kind !== contact.kind) {
       this.setMessage(kind === 'air' ? '此裝備僅適用空中接觸點' : '此裝備僅適用地面接觸點', 1800);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
     if (!this.simulation.fireMissile({
@@ -551,6 +561,7 @@ export class ArcadeProjectileSystem {
       orientation: this.latestSnapshot.orientation,
     }, contact.id, spec.color, { id: this.equipment, effect: spec.effect, life: spec.life })) {
       this.setMessage('目標已失效，請重新選取', 1600);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
     this.ammo[this.equipment] -= 1;
@@ -576,8 +587,10 @@ export class ArcadeProjectileSystem {
       this.cannonHeld = false;
       this.cannonBurstUntil = 0;
       this.setMessage('機砲彈藥耗盡', 1800);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
+    window.dispatchEvent(new Event('cfs:cannon-fire'));
     this.cannonFlash = 0.09;
     this.lastUiSignature = '';
     this.updatePanel(true);
@@ -587,6 +600,7 @@ export class ArcadeProjectileSystem {
     if (!contact || this.notifiedDestroyed.has(contact.id)) return;
     this.notifiedDestroyed.add(contact.id);
     this.setMessage(`${contact.id} 摧毀 · 任務目標 ${this.simulation.destroyedCount}`, 2200);
+    window.dispatchEvent(new CustomEvent('cfs:target-destroyed', { detail: { id: contact.id, kind: contact.kind } }));
     if (contact.kind === 'ground') window.dispatchEvent(new CustomEvent('cfs:terrain-damaged', { detail: { id: contact.id } }));
   }
 
