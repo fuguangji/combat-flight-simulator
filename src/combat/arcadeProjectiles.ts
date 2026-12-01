@@ -1,6 +1,6 @@
 import { quatRotate, type Vec3 } from '../core/math';
 import { attitudeFromQuat } from '../cockpit/camera';
-import { aircraftRegistry } from '../aircraft/registry';
+import { aircraftRegistry, type AircraftDefinition } from '../aircraft/registry';
 import type { CameraState } from '../rendering/Renderer';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { CombatSimulation, distanceBetween, type CombatContact, type CombatTargetKind } from './simulation';
@@ -34,6 +34,8 @@ export class ArcadeProjectileSystem {
   private readonly simulation = new CombatSimulation();
   private readonly projectileScene: CombatProjectileScene;
   private readonly airEntities = new Map<string, CombatAircraftEntity>();
+  private readonly airframeById = new Map<string, AircraftDefinition>();
+  private readonly latestAirSnapshots = new Map<string, AircraftSnapshot>();
   private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
   private equipment: EquipmentId = 'nova17';
@@ -272,6 +274,7 @@ export class ArcadeProjectileSystem {
         index === 1 ? 'formation' : 'cruise',
       );
       this.airEntities.set(contact.id, entity);
+      this.airframeById.set(contact.id, aircraft);
       await entity.start(this.wasmUrl, aircraft);
     });
 
@@ -300,6 +303,8 @@ export class ArcadeProjectileSystem {
     entity.pause();
     entity.dispose();
     this.airEntities.delete(id);
+    this.airframeById.delete(id);
+    this.latestAirSnapshots.delete(id);
     this.simulation.destroyAirContact(id);
     this.pendingAiRespawns.set(id, now + 4500 + Math.random() * 4500);
     this.setMessage(`${id} · ${reason} · 機場重新派遣中`, 2400);
@@ -319,6 +324,7 @@ export class ArcadeProjectileSystem {
     const behavior: AIFlightBehavior = Math.random() < 0.28 ? 'formation' : 'cruise';
     const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, aircraft.startSpeed * 0.72, 0.65 + Math.random() * 0.3, behavior);
     this.airEntities.set(id, entity);
+    this.airframeById.set(id, aircraft);
     try {
       await entity.start(this.wasmUrl, aircraft);
       this.notifiedDestroyed.delete(id);
@@ -326,6 +332,8 @@ export class ArcadeProjectileSystem {
     } catch (error) {
       console.error('AI runway respawn failed', error);
       this.airEntities.delete(id);
+      this.airframeById.delete(id);
+      this.latestAirSnapshots.delete(id);
       this.simulation.destroyAirContact(id);
       this.pendingAiRespawns.set(id, performance.now() + 5000);
     }
@@ -366,6 +374,7 @@ export class ArcadeProjectileSystem {
       if (entity.behavior !== 'formation' && leader) nearby.push({ position: leader.position });
       const state = entity.update(now, nearby, leader);
       if (!state) continue;
+      this.latestAirSnapshots.set(id, state);
       this.simulation.updateAirContact(id, state.position, state.velocity);
       const terrain = sampleTerrain(state.position[0], state.position[2]).height;
       const hitBuilding = buildings.some(([x, z, width, height]) =>
@@ -397,12 +406,23 @@ export class ArcadeProjectileSystem {
         }));
       }
     }
+
+    const trafficVisuals = [...this.latestAirSnapshots.entries()].flatMap(([id, snapshot]) => {
+      const aircraft = this.airframeById.get(id);
+      const contact = this.simulation.getContact(id);
+      if (!aircraft || !contact?.alive || snapshot.crashed) return [];
+      return [{ id, aircraftKey: aircraft.key, snapshot }];
+    });
+    window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
   }
 
   private disposeAirEntities(): void {
     this.airEntityGeneration++;
     for (const entity of this.airEntities.values()) entity.dispose();
     this.airEntities.clear();
+    this.airframeById.clear();
+    this.latestAirSnapshots.clear();
+    window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: [] } }));
     this.airEntitiesReady = false;
     this.airEntitiesStarting = null;
     this.aiActive = false;
