@@ -30,6 +30,13 @@ export interface AircraftExhaustParameters {
   smokeLifetimeSeconds?: number;
   smokeSpread?: number;
   smokeDriftDistance?: number;
+  /** Optional stylized flame details shared by aircraft and fictional equipment previews. */
+  haloColor?: string;
+  coreLengthRatio?: number;
+  coreWidthRatio?: number;
+  opacity?: number;
+  pulseRate?: number;
+  pulseAmplitude?: number;
   powerThreshold: number;
 }
 
