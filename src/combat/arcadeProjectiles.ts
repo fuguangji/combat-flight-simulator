@@ -370,7 +370,13 @@ export class ArcadeProjectileSystem {
         continue;
       }
       const nearby = traffic.filter((item) => item.position !== contact.position);
-      const leader = this.latestSnapshot ? { position: this.latestSnapshot.position, velocity: this.latestSnapshot.velocity } : undefined;
+      const playerTerrain = this.latestSnapshot
+        ? sampleTerrain(this.latestSnapshot.position[0], this.latestSnapshot.position[2]).height
+        : Infinity;
+      const playerAirborne = Boolean(this.latestSnapshot && this.latestSnapshot.altitude - playerTerrain > 120 && this.latestSnapshot.airspeed > 30);
+      const leader = playerAirborne && this.latestSnapshot
+        ? { position: this.latestSnapshot.position, velocity: this.latestSnapshot.velocity }
+        : undefined;
       if (entity.behavior !== 'formation' && leader) nearby.push({ position: leader.position });
       const state = entity.update(now, nearby, leader);
       if (!state) continue;
