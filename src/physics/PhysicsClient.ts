@@ -17,11 +17,11 @@ export interface ControlInput {
 }
 
 export type WorkerIn =
-  | { type: 'init'; wasmUrl: string; params: number[]; initialState?: PhysicsInitialState }
+  | { type: 'init'; wasmUrl: string; params: number[]; initialState?: PhysicsInitialState; groundLevel?: number }
   | { type: 'aircraft'; params: number[] }
   | { type: 'controls'; c: [number, number, number, number] }
   | { type: 'canopy'; open: boolean }
-  | { type: 'reset' }
+  | { type: 'reset'; initialState?: PhysicsInitialState; groundLevel?: number }
   | { type: 'pause' }
   | { type: 'resume' };
 
@@ -47,7 +47,7 @@ export class PhysicsClient {
   start(
     wasmUrl: string,
     params: ArrayLike<number>,
-    options: { timeoutMs?: number; initialState?: PhysicsInitialState } = {},
+    options: { timeoutMs?: number; initialState?: PhysicsInitialState; groundLevel?: number } = {},
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Physics worker timed out during startup')), options.timeoutMs ?? 10_000);
@@ -68,7 +68,7 @@ export class PhysicsClient {
           this.onMessage(m); // initial snapshot is posted just before 'ready'
         }
       };
-      this.post({ type: 'init', wasmUrl, params: Array.from(params), initialState: options.initialState });
+      this.post({ type: 'init', wasmUrl, params: Array.from(params), initialState: options.initialState, groundLevel: options.groundLevel });
     });
   }
 
@@ -106,8 +106,9 @@ export class PhysicsClient {
     this.post({ type: 'canopy', open });
   }
 
-  reset(): void {
-    this.post({ type: 'reset' });
+  reset(options: { initialState?: PhysicsInitialState; groundLevel?: number } = {}): void {
+    this.buffer.clear();
+    this.post({ type: 'reset', initialState: options.initialState, groundLevel: options.groundLevel });
   }
 
   pause(): void {
