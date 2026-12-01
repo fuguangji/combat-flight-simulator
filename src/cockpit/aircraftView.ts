@@ -22,7 +22,7 @@ export class AircraftView {
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100_000);
+  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 250_000);
   private readonly trafficRoot = new THREE.Group();
   private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }>();
   private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> = [];
@@ -228,9 +228,12 @@ export class AircraftView {
         visual = {
           root,
           controller: new AircraftModelController(loaded.model, loaded.config.components),
-          exhaust: loaded.config.version === 3 && loaded.config.exhaust
-            ? new AircraftExhaustEffect(loaded.model, loaded.config.exhaust)
-            : null,
+          // AircraftDefinition always carries the validated legacy exhaust fallback,
+          // so every AI airframe gets an engine plume even without a V3 visual file.
+          exhaust: new AircraftExhaustEffect(
+            loaded.model,
+            loaded.config.version === 3 && loaded.config.exhaust ? loaded.config.exhaust : definition.exhaust,
+          ),
           crash: new AircraftCrashEffect(this.trafficRoot, root),
           crashAge: null,
         };
@@ -245,7 +248,8 @@ export class AircraftView {
       const relativeRotation = worldToBody.clone().multiply(new THREE.Quaternion(...state.orientation).normalize());
       visual.root.position.copy(relativePosition);
       visual.root.quaternion.copy(bodyToThree).multiply(relativeRotation);
-      visual.root.visible = relativePosition.lengthSq() < 50_000 * 50_000;
+      // Keep every live AI airframe in the world; camera frustum clipping handles visibility.
+      // Do not despawn or hide aircraft merely because they are beyond the radar's range.
       if (state.crashed) {
         if (visual.crashAge === null) {
           visual.crashAge = 0;

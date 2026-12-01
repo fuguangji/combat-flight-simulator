@@ -5,6 +5,7 @@ import type { CameraState } from '../rendering/Renderer';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { CombatSimulation, distanceBetween, type CombatContact, type CombatTargetKind } from './simulation';
 import { CombatAircraftEntity, type AIFlightBehavior } from './aircraftEntity';
+import { collectAiTrafficVisuals, createAiCrashVisual, type AiCrashVisual } from './aiAircraftVisuals';
 import { CombatProjectileScene } from './projectileScene';
 import { SITE_MARKERS, RUNWAYS, airportBuildings } from '../world/sites';
 import { sampleTerrain } from '../terrain/procedural';
@@ -36,6 +37,7 @@ export class ArcadeProjectileSystem {
   private readonly airEntities = new Map<string, CombatAircraftEntity>();
   private readonly airframeById = new Map<string, AircraftDefinition>();
   private readonly latestAirSnapshots = new Map<string, AircraftSnapshot>();
+  private readonly crashedAirVisuals = new Map<string, AiCrashVisual>();
   private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
   private equipment: EquipmentId = 'nova17';
@@ -309,15 +311,60 @@ export class ArcadeProjectileSystem {
 
   private crashAiAircraft(id: string, now: number, reason: string): void {
     const entity = this.airEntities.get(id);
-    if (!entity || this.pendingAiRespawns.has(id)) return;
+    const aircraft = this.airframeById.get(id);
+    const contact = this.simulation.getContact(id);
+    if (!entity || !aircraft || !contact || this.pendingAiRespawns.has(id)) return;
+    const snapshot = this.latestAirSnapshots.get(id) ?? this.snapshotFromContact(contact);
+
+    // Keep a frozen visual snapshot for the breakup animation before disposing physics.
+    this.crashedAirVisuals.set(id, createAiCrashVisual(id, aircraft.key, snapshot, now + 5200));
     entity.pause();
     entity.dispose();
     this.airEntities.delete(id);
     this.airframeById.delete(id);
     this.latestAirSnapshots.delete(id);
     this.simulation.destroyAirContact(id);
-    this.pendingAiRespawns.set(id, now + 4500 + Math.random() * 4500);
+    // Leave enough time for the 5-second breakup and final smoke fade before respawning.
+    this.pendingAiRespawns.set(id, now + 6500 + Math.random() * 3000);
     this.setMessage(`${id} · ${reason} · 機場重新派遣中`, 2400);
+  }
+
+  private snapshotFromContact(contact: CombatContact): AircraftSnapshot {
+    const speed = Math.hypot(contact.velocity[0], contact.velocity[1], contact.velocity[2]);
+    const heading = Math.atan2(contact.velocity[0], -contact.velocity[2]);
+    return {
+      time: this.latestSnapshot?.time ?? 0,
+      position: [...contact.position],
+      orientation: [0, Math.sin(heading * 0.5), 0, Math.cos(heading * 0.5)],
+      velocity: [...contact.velocity],
+      angularVelocity: [0, 0, 0],
+      crashed: true,
+      airspeed: speed,
+      altitude: contact.position[1],
+      mach: 0,
+      alpha: 0,
+      beta: 0,
+      loadFactor: 1,
+      throttle: 0,
+      dynamicPressure: 0,
+      stallWarning: false,
+      crashKind: 0,
+      crashTime: 0,
+      impactTime: 99,
+      warnMask: 0,
+      warnLevel: 0,
+      warnPrimary: -1,
+      fuel: 0,
+      power: 0,
+      afterburner: false,
+      gLimiting: false,
+      thrust: 0,
+      gAvailable: 0,
+      elevator: 0,
+      landed: false,
+      landingKind: 0,
+      landingSink: 0,
+    };
   }
 
   private async respawnAiAircraft(id: string): Promise<void> {
@@ -349,10 +396,26 @@ export class ArcadeProjectileSystem {
     }
   }
 
+  private publishTrafficVisuals(now: number): void {
+    const liveVisuals = [...this.latestAirSnapshots.entries()].flatMap(([id, snapshot]) => {
+      const aircraft = this.airframeById.get(id);
+      const contact = this.simulation.getContact(id);
+      if (!aircraft || !contact?.alive || snapshot.crashed) return [];
+      return [{ id, aircraftKey: aircraft.key, snapshot }];
+    });
+    const trafficVisuals = collectAiTrafficVisuals(liveVisuals, [...this.crashedAirVisuals.values()], now);
+    for (const [id, wreck] of this.crashedAirVisuals) {
+      if (wreck.expiresAt <= now) this.crashedAirVisuals.delete(id);
+    }
+    window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
+  }
+
   private updateAirEntities(mode: string, now: number): void {
     if (mode !== 'flying') {
       for (const entity of this.airEntities.values()) entity.pause();
       this.aiActive = false;
+      // Continue publishing frozen airframes and wrecks while the player is crashed/paused.
+      this.publishTrafficVisuals(now);
       return;
     }
     if (!this.aiActive) {
@@ -423,13 +486,7 @@ export class ArcadeProjectileSystem {
       }
     }
 
-    const trafficVisuals = [...this.latestAirSnapshots.entries()].flatMap(([id, snapshot]) => {
-      const aircraft = this.airframeById.get(id);
-      const contact = this.simulation.getContact(id);
-      if (!aircraft || !contact?.alive || snapshot.crashed) return [];
-      return [{ id, aircraftKey: aircraft.key, snapshot }];
-    });
-    window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
+    this.publishTrafficVisuals(now);
   }
 
   private disposeAirEntities(): void {
@@ -438,6 +495,7 @@ export class ArcadeProjectileSystem {
     this.airEntities.clear();
     this.airframeById.clear();
     this.latestAirSnapshots.clear();
+    this.crashedAirVisuals.clear();
     window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: [] } }));
     this.airEntitiesReady = false;
     this.airEntitiesStarting = null;
@@ -601,6 +659,7 @@ export class ArcadeProjectileSystem {
     this.notifiedDestroyed.add(contact.id);
     this.setMessage(`${contact.id} 摧毀 · 任務目標 ${this.simulation.destroyedCount}`, 2200);
     window.dispatchEvent(new CustomEvent('cfs:target-destroyed', { detail: { id: contact.id, kind: contact.kind } }));
+    if (contact.kind === 'air') this.crashAiAircraft(contact.id, performance.now(), '擊落');
     if (contact.kind === 'ground') window.dispatchEvent(new CustomEvent('cfs:terrain-damaged', { detail: { id: contact.id } }));
   }
 
