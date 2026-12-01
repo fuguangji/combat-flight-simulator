@@ -102,10 +102,9 @@ function proportionalNavigation(
 }
 
 /**
- * 主要入口
  * 回傳「期望的加速度向量」(m/s²)
  */
-export function guideMissile(
+export function guideMissileAcceleration(
   input: MissileGuidanceInput,
   config: MissileGuidanceConfig
 ): Vec3 {
@@ -136,7 +135,28 @@ export function guideMissileDirection(
   input: MissileGuidanceInput,
   config: MissileGuidanceConfig
 ): Vec3 {
-  const accel = guideMissile(input, config);
+  const accel = guideMissileAcceleration(input, config);
   const newVel = add(input.velocity, scale(accel, input.deltaTime));
   return normalize(newVel);
+}
+
+/**
+ * 主要入口（模擬器使用）：回傳導彈下一步「期望的飛行方向」單位向量。
+ * simulation.ts 以此方向與目前方向的夾角計算轉向，因此必須是單位向量，
+ * 不能直接回傳加速度（m/s²），否則 dot/acos 會失真、導彈飛錯方向。
+ */
+export function guideMissile(
+  input: MissileGuidanceInput,
+  config: MissileGuidanceConfig
+): Vec3 {
+  if (config.program === 'pure-pursuit') return purePursuit(input);
+  if (config.program === 'lead-pursuit') return leadPursuit(input, config.maxLeadTime ?? 2.5);
+
+  // PN：目標正在遠離（無接近速度）時改用 lead pursuit
+  const relPos = subtract(input.targetPosition, input.position);
+  const range = length(relPos);
+  if (range <= EPSILON) return normalize(input.velocity);
+  const closingSpeed = -dot(subtract(input.targetVelocity, input.velocity), scale(relPos, 1 / range));
+  if (closingSpeed <= 0) return leadPursuit(input, 2.5);
+  return guideMissileDirection(input, config);
 }
