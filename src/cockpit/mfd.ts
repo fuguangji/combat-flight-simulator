@@ -136,6 +136,7 @@ export class CockpitMfd {
   setWorldRenderer(renderer: Renderer): void { this.worldRenderer = renderer; }
   setAircraft(definition: AircraftDefinition): void { this.podOffset = [...definition.podCamera.offset]; this.podBaseFov = definition.podCamera.fovY; this.podFov = this.podBaseFov; this.frame(); }
   isPodMode(): boolean { return this.leftMode === 'POD'; }
+  isPodScreen(raycaster: THREE.Raycaster): boolean { const hit = raycaster.intersectObject(this.leftScreen, false)[0]; return this.leftMode === 'POD' && Boolean(hit?.uv && hit.uv.y > 0.14); }
   adjustPodZoom(scale: number): void { if (this.leftMode === 'POD' && Number.isFinite(scale) && scale > 0) { this.podFov = Math.max(25 * Math.PI / 180, Math.min(100 * Math.PI / 180, this.podFov / scale)); this.frame(); } }
   private onPodAnnotations = (event: CustomEvent<Array<{ id: string; x: number; y: number; label?: string; type?: string }>>): void => { this.annotations = Array.isArray(event.detail) ? event.detail.filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y)) : []; this.frame(); };
 
