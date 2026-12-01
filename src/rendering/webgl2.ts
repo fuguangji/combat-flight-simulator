@@ -161,6 +161,11 @@ export class WebGL2Renderer implements Renderer {
   private readonly indexCount: number;
   private readonly instanceCount: number;
   private contextLost = false;
+  private podFramebuffer: WebGLFramebuffer | null = null;
+  private podTexture: WebGLTexture | null = null;
+  private podDepth: WebGLRenderbuffer | null = null;
+  private podWidth = 0;
+  private podHeight = 0;
 
   private constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -236,14 +241,47 @@ export class WebGL2Renderer implements Renderer {
     this.canvas.height = Math.max(1, Math.floor(height));
   }
 
-  render(camera: CameraState): void {
+  render(camera: CameraState): void { this.renderTarget(camera, this.canvas.width, this.canvas.height); }
+
+  renderToImageData(camera: CameraState, width: number, height: number): ImageData {
+    const gl = this.gl;
+    const w = Math.max(1, Math.floor(width)), h = Math.max(1, Math.floor(height));
+    if (this.contextLost) return new ImageData(w, h);
+    if (!this.podFramebuffer || this.podWidth !== w || this.podHeight !== h) {
+      if (this.podTexture) gl.deleteTexture(this.podTexture);
+      if (this.podDepth) gl.deleteRenderbuffer(this.podDepth);
+      if (this.podFramebuffer) gl.deleteFramebuffer(this.podFramebuffer);
+      this.podFramebuffer = gl.createFramebuffer(); this.podTexture = gl.createTexture(); this.podDepth = gl.createRenderbuffer();
+      if (!this.podFramebuffer || !this.podTexture || !this.podDepth) throw new Error('無法建立莢艙攝影機離屏目標');
+      this.podWidth = w; this.podHeight = h;
+      gl.bindTexture(gl.TEXTURE_2D, this.podTexture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this.podDepth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.podFramebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.podTexture, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.podDepth);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('莢艙攝影機離屏目標不完整');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.podFramebuffer);
+    this.renderTarget(camera, w, h);
+    const raw = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
+    const pixels = new Uint8ClampedArray(raw.length);
+    for (let y = 0; y < h; y++) pixels.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    return new ImageData(pixels, w, h);
+  }
+
+  private renderTarget(camera: CameraState, targetWidth: number, targetHeight: number): void {
     if (this.contextLost) return;
     const gl = this.gl;
-    packGlobals(camera, this.canvas.width / this.canvas.height, false, this.globals);
+    packGlobals(camera, targetWidth / targetHeight, false, this.globals);
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.globals);
 
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.viewport(0, 0, targetWidth, targetHeight);
     gl.clearColor(0.72, 0.8, 0.88, 1);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -274,6 +312,9 @@ export class WebGL2Renderer implements Renderer {
 
   dispose(): void {
     const gl = this.gl;
+    if (this.podTexture) gl.deleteTexture(this.podTexture);
+    if (this.podDepth) gl.deleteRenderbuffer(this.podDepth);
+    if (this.podFramebuffer) gl.deleteFramebuffer(this.podFramebuffer);
     this.buffers.forEach((b) => gl.deleteBuffer(b));
     gl.deleteVertexArray(this.objectVao);
     gl.deleteVertexArray(this.emptyVao);
