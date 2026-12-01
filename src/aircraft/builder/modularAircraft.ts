@@ -76,6 +76,11 @@ export interface AircraftVisualExhaust {
   opacity?: number;
   pulseRate?: number;
   pulseAmplitude?: number;
+  flameRadius?: number;
+  flameTurbulence?: number;
+  lightIntensity?: number;
+  lightRange?: number;
+  lightDecay?: number;
   powerThreshold: number;
 }
 export interface AircraftVisualConfig {
@@ -123,6 +128,11 @@ export function validateAircraftVisualConfig(config: AircraftVisualConfig): void
     if (exhaust.opacity !== undefined && (!Number.isFinite(exhaust.opacity) || exhaust.opacity < 0 || exhaust.opacity > 1)) throw new Error('尾焰透明度必須介於 0 到 1');
     if (exhaust.pulseRate !== undefined && (!Number.isFinite(exhaust.pulseRate) || exhaust.pulseRate < 0 || exhaust.pulseRate > 30)) throw new Error('尾焰脈動頻率必須介於 0 到 30');
     if (exhaust.pulseAmplitude !== undefined && (!Number.isFinite(exhaust.pulseAmplitude) || exhaust.pulseAmplitude < 0 || exhaust.pulseAmplitude > 0.5)) throw new Error('尾焰脈動幅度必須介於 0 到 0.5');
+    if (exhaust.flameRadius !== undefined && (!Number.isFinite(exhaust.flameRadius) || exhaust.flameRadius < 0.03 || exhaust.flameRadius > 1.5)) throw new Error('火焰半徑必須介於 0.03 到 1.5 公尺');
+    if (exhaust.flameTurbulence !== undefined && (!Number.isFinite(exhaust.flameTurbulence) || exhaust.flameTurbulence < 0 || exhaust.flameTurbulence > 1)) throw new Error('火焰擾動必須介於 0 到 1');
+    if (exhaust.lightIntensity !== undefined && (!Number.isFinite(exhaust.lightIntensity) || exhaust.lightIntensity < 0 || exhaust.lightIntensity > 20)) throw new Error('火焰光源強度必須介於 0 到 20');
+    if (exhaust.lightRange !== undefined && (!Number.isFinite(exhaust.lightRange) || exhaust.lightRange < 1 || exhaust.lightRange > 100)) throw new Error('火焰照明距離必須介於 1 到 100 公尺');
+    if (exhaust.lightDecay !== undefined && (!Number.isFinite(exhaust.lightDecay) || exhaust.lightDecay < 1 || exhaust.lightDecay > 3)) throw new Error('火焰光源衰減必須介於 1 到 3');
     if (exhaust.powerThreshold < 0 || exhaust.powerThreshold > 0.9) throw new Error('尾焰顯示門檻必須介於 0 到 0.9');
   }
   if (config.aircraftKey !== undefined && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(config.aircraftKey)) throw new Error('模型 aircraftKey 必須是 kebab-case 機型識別碼');
