@@ -224,7 +224,7 @@ V3 的 `exhaust` 可使用下列煙霧欄位；它們只控制視覺粒子，不
 | `smokeColor` | 煙霧顏色（十六進位色碼） | 依美術風格 |
 | `smokeDensity` | 粒子密度／視覺濃度 | 0–1 |
 | `smokeOpacity` | 整體透明度 | 0–0.8 |
-| `smokeSize` | 粒子世界尺寸 | 0.2–1.5 |
+| `smokeSize` | 粒子基準螢幕尺寸（px），會依深度縮放 | 8–36 |
 | `smokeLifetimeSeconds` | 粒子可見時間 | 3–15 秒 |
 | `smokeSpread` | 煙霧橫向擴散尺度 | 0.1–4 |
 | `smokeDriftDistance` | 粒子沿機體後方延伸的視覺距離 | 2–30 |
