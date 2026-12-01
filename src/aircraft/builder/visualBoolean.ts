@@ -7,7 +7,9 @@ export type VisualBooleanOperation = 'union' | 'subtract' | 'intersect';
 
 function disposeBrush(brush: Brush): void {
   brush.geometry.dispose();
-  const materials = Array.isArray(brush.material) ? brush.material : [brush.material];
+  const materials: THREE.Material[] = Array.isArray(brush.material)
+    ? brush.material as THREE.Material[]
+    : [brush.material as THREE.Material];
   materials.forEach((material) => material.dispose());
 }
 
