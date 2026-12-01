@@ -73,12 +73,18 @@ describe('modular aircraft component hierarchy', () => {
       version: 3,
       exhaust: {
         nozzles: [[-3, 0, 0]], flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f',
-        length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, powerThreshold: 0.12,
+        length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, smokeOpacity: 0.7, smokeSize: 28, smokeLifetimeSeconds: 12, smokeSpread: 2.2, smokeDriftDistance: 18, powerThreshold: 0.12,
       },
       components: [{ id: 'root', name: '根' }],
       parts: [],
     };
-    expect(normalizeAircraftVisualConfig(v3).version).toBe(3);
+    const roundTripped = normalizeAircraftVisualConfig(JSON.parse(JSON.stringify(v3)) as AircraftVisualConfig);
+    expect(roundTripped.version).toBe(3);
+    expect(roundTripped.exhaust?.smokeOpacity).toBe(0.7);
+    expect(roundTripped.exhaust?.smokeSize).toBe(28);
+    expect(roundTripped.exhaust?.smokeLifetimeSeconds).toBe(12);
+    expect(roundTripped.exhaust?.smokeSpread).toBe(2.2);
+    expect(roundTripped.exhaust?.smokeDriftDistance).toBe(18);
     expect(() => normalizeAircraftVisualConfig({ ...v3, exhaust: undefined } as unknown as AircraftVisualConfig)).toThrow(/V3/);
     expect(() => normalizeAircraftVisualConfig({ ...v3, version: 2 } as AircraftVisualConfig)).toThrow(/V2/);
   });
