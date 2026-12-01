@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { evaluateVisualBoolean } from '../src/aircraft/builder/visualBoolean';
 import type { AircraftVisualPart } from '../src/aircraft/builder/modularAircraft';
 
-const box = (id: string, position: [number, number, number]): AircraftVisualPart => ({
-  id, componentId: 'root', name: id, shape: 'box', width: 2, height: 2, depth: 2,
+const box = (id: string, position: [number, number, number], width = 2): AircraftVisualPart => ({
+  id, componentId: 'root', name: id, shape: 'box', width, height: 2, depth: 2,
   position, color: '#8795a8',
 });
 
@@ -23,7 +23,7 @@ describe('appearance editor Boolean geometry', () => {
     try {
       expect(first.getAttribute('position').count).toBeGreaterThan(3);
       expect(first.index?.count).toBeGreaterThan(3);
-      const chained = evaluateVisualBoolean(asMesh('first-cut', first), box('c', [-0.55, 0, 0]), 'subtract');
+      const chained = evaluateVisualBoolean(asMesh('first-cut', first), box('c', [-0.75, 0, 0], 0.22), 'subtract');
       try {
         expect(chained.getAttribute('position').count).toBeGreaterThan(3);
         expect(chained.index?.count).toBeGreaterThan(3);
