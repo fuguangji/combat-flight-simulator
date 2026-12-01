@@ -8,6 +8,8 @@ import { loadAircraftVisualConfig } from '../aircraft/builder/visualRepository';
 const aircraftDataModules = import.meta.glob('../aircraft/data/*.json', { eager: true, import: 'default' }) as Record<string, AircraftJson>;
 const aircraftDataByKey = new Map(Object.values(aircraftDataModules).map((aircraft) => [aircraft.key, aircraft]));
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
+import { AircraftExhaustEffect } from '../rendering/aircraftExhaust';
+import type { AircraftSnapshot } from '../physics/stateLayout';
 import { MissileVisualController } from './missileVisualAnimation';
 import {
   createModularAircraft,
@@ -17,6 +19,7 @@ import {
   type AircraftVisualComponent,
   type AircraftVisualPart,
   type AircraftPartShape,
+  type AircraftVisualExhaust,
 } from '../aircraft/builder/modularAircraft';
 import { validateEditorImportPayload } from './exportValidation';
 import './style.css';
@@ -47,6 +50,7 @@ const defaultConfig = (): AircraftVisualConfig => ({
 let config: AircraftVisualConfig = defaultConfig();
 let activeAircraft: AircraftJson | null = null;
 let previewController: AircraftModelController | MissileVisualController | null = null;
+let previewExhaust: AircraftExhaustEffect | null = null;
 let selectedId: string | null = null;
 let selectedComponentId = ROOT_COMPONENT_ID;
 let history: AircraftVisualConfig[] = [];
@@ -94,6 +98,8 @@ let lastPointer = { x: 0, y: 0 };
 let dragDistance = 0;
 
 const disposeModel = (): void => {
+  previewExhaust?.dispose();
+  previewExhaust = null;
   modelRoot.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (mesh.geometry) mesh.geometry.dispose();
@@ -158,6 +164,12 @@ const renderModel = (): void => {
     });
     modelRoot.add(model);
     previewController = IS_MISSILE_EDITOR ? new MissileVisualController(model, config.components) : new AircraftModelController(model, config.components);
+    if (!IS_MISSILE_EDITOR && config.version === 3 && config.exhaust) {
+      previewExhaust = new AircraftExhaustEffect(model, config.exhaust);
+      previewExhaust.update({
+        crashed: false, landed: false, power: readNumber('exhaust-preview-power', 0.85), afterburner: false,
+      } as AircraftSnapshot, 0);
+    }
     
   } catch (error) {
     notify(error instanceof Error ? error.message : '模型建立失敗');
@@ -167,7 +179,69 @@ const renderModel = (): void => {
   setValue('model-key-input', config.aircraftKey ?? '');
   ($('model-key-input') as HTMLInputElement).disabled = Boolean(activeAircraft);
   $('selection-status').textContent = selectedPart() ? `細節：${selectedPart()!.name ?? selectedPart()!.id}` : `組件：${config.components.find((item) => item.id === selectedComponentId)?.name ?? '未選取'}`;
+  fillExhaustInspector();
 };
+
+const defaultVisualExhaust = (): AircraftVisualExhaust => {
+  const source = activeAircraft?.effects?.exhaust;
+  return source ? clone(source) : {
+    nozzles: [[-3, 0, 0]], flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f',
+    length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, powerThreshold: 0.12,
+  };
+};
+const fillExhaustInspector = (): void => {
+  if (IS_MISSILE_EDITOR) return;
+  const enabled = config.version === 3 && Boolean(config.exhaust);
+  ($('exhaust-enabled') as HTMLInputElement).checked = enabled;
+  $('exhaust-settings').toggleAttribute('hidden', !enabled);
+  if (!enabled || !config.exhaust) return;
+  setValue('exhaust-nozzles', JSON.stringify(config.exhaust.nozzles, null, 2));
+  setValue('exhaust-flame-color', config.exhaust.flameColor);
+  setValue('exhaust-core-color', config.exhaust.coreColor);
+  setValue('exhaust-smoke-color', config.exhaust.smokeColor);
+  setValue('exhaust-length', config.exhaust.length);
+  setValue('exhaust-width', config.exhaust.width);
+  setValue('exhaust-afterburner', config.exhaust.afterburnerMultiplier);
+  setValue('exhaust-smoke-density', config.exhaust.smokeDensity);
+  setValue('exhaust-threshold', config.exhaust.powerThreshold);
+};
+const commitExhaustEdit = (): void => {
+  if (IS_MISSILE_EDITOR || config.version !== 3 || !config.exhaust) return;
+  try {
+    const nozzles = JSON.parse(($('exhaust-nozzles') as HTMLTextAreaElement).value) as unknown;
+    if (!Array.isArray(nozzles) || !nozzles.every((point) => Array.isArray(point) && point.length === 3 && point.every((value) => typeof value === 'number' && Number.isFinite(value)))) throw new Error('噴口座標必須是 [[x, y, z], ...] 數值陣列');
+    config.exhaust = {
+      nozzles: nozzles as [number, number, number][],
+      flameColor: ($('exhaust-flame-color') as HTMLInputElement).value,
+      coreColor: ($('exhaust-core-color') as HTMLInputElement).value,
+      smokeColor: ($('exhaust-smoke-color') as HTMLInputElement).value,
+      length: readNumber('exhaust-length', 2.4),
+      width: readNumber('exhaust-width', 0.32),
+      afterburnerMultiplier: readNumber('exhaust-afterburner', 1.8),
+      smokeDensity: readNumber('exhaust-smoke-density', 0.45),
+      powerThreshold: readNumber('exhaust-threshold', 0.12),
+    };
+    renderModel(); persist();
+  } catch (error) { notify(error instanceof Error ? error.message : '尾焰設定格式錯誤'); }
+};
+$('exhaust-enabled').addEventListener('change', () => {
+  if (IS_MISSILE_EDITOR) return;
+  if (($('exhaust-enabled') as HTMLInputElement).checked) {
+    config.exhaust = defaultVisualExhaust();
+    config.version = 3;
+  } else {
+    delete config.exhaust;
+    config.version = 2;
+  }
+  saveHistory(); persist(); renderModel();
+});
+$('exhaust-settings').addEventListener('change', () => { commitExhaustEdit(); saveHistory(); });
+$('exhaust-settings').addEventListener('input', (event) => {
+  if ((event.target as HTMLElement).id !== 'exhaust-nozzles') commitExhaustEdit();
+});
+$('exhaust-preview-power').addEventListener('input', () => {
+  previewExhaust?.update({ crashed: false, landed: false, power: readNumber('exhaust-preview-power', 0.85), afterburner: false } as AircraftSnapshot, 1 / 60);
+});
 
 const shapeSymbol: Record<AircraftPartShape, string> = { box: '▧', roundedBox: '▣', cylinder: '▤', hollowCylinder: '◉', cone: '△', sphere: '●', capsule: '◍', torus: '◎', polygon: '⬡', lathe: '◉', mesh: '◆' };
 const renderPartsList = (): void => {
@@ -983,7 +1057,9 @@ let previousFrame = performance.now();
 const animate = (): void => {
   requestAnimationFrame(animate);
   const now = performance.now();
-  previewController?.update(Math.min((now - previousFrame) / 1000, 0.1));
+  const delta = Math.min((now - previousFrame) / 1000, 0.1);
+  previewController?.update(delta);
+  previewExhaust?.update({ crashed: false, landed: false, power: readNumber('exhaust-preview-power', 0.85), afterburner: false } as AircraftSnapshot, delta);
   previousFrame = now;
   renderer.render(scene, camera);
 };
