@@ -40,42 +40,6 @@ interface FlameLayer {
   opacity: number;
 }
 
-const createFlameMaterial = (color: THREE.Color, opacity = 0): THREE.MeshBasicMaterial => {
-  const material = new THREE.MeshBasicMaterial({
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    color,
-    opacity,
-  });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uExhaustTime = { value: 0 };
-    shader.uniforms.uExhaustTurbulence = { value: 0.18 };
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <common>',
-      '#include <common>
-uniform float uExhaustTime;
-uniform float uExhaustTurbulence;',
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      float flameAxis = position.y + 0.5;
-      float flameWaveA = sin(flameAxis * 21.0 - uExhaustTime * 8.7 + position.x * 8.0);
-      float flameWaveB = cos(flameAxis * 13.0 + uExhaustTime * 6.1 + position.z * 10.0);
-      float flameDistortion = (flameWaveA * 0.62 + flameWaveB * 0.38) * uExhaustTurbulence;
-      transformed.xz *= 1.0 + flameDistortion * 0.2;
-      transformed.x += sin(flameAxis * 16.0 - uExhaustTime * 7.0) * uExhaustTurbulence * 0.025;
-      transformed.z += cos(flameAxis * 18.0 - uExhaustTime * 6.4) * uExhaustTurbulence * 0.025;`,
-    );
-    material.userData.exhaustShader = shader;
-  };
-  material.customProgramCacheKey = () => 'cfs-exhaust-flame-v1';
-  return material;
-};
-
 /**
  * Lightweight, data-driven aircraft-engine exhaust.
  * Four instanced flame shells share one cone geometry; smoke uses one fixed-size
@@ -86,11 +50,11 @@ uniform float uExhaustTurbulence;',
 export class AircraftExhaustEffect {
   private readonly group = new THREE.Group();
   private readonly coneGeometry = new THREE.ConeGeometry(1, 1, 16, 1, false);
+  private readonly coneBasePositions: Float32Array;
   private readonly outerMaterial: THREE.MeshBasicMaterial;
   private readonly middleMaterial: THREE.MeshBasicMaterial;
   private readonly coreMaterial: THREE.MeshBasicMaterial;
   private readonly haloMaterial: THREE.MeshBasicMaterial;
-  private readonly flameMaterials: THREE.MeshBasicMaterial[];
   private readonly light: THREE.PointLight;
   private readonly smokeGeometry = new THREE.BufferGeometry();
   private readonly smokeMaterial: THREE.ShaderMaterial;
@@ -107,17 +71,24 @@ export class AircraftExhaustEffect {
 
   constructor(parent: THREE.Object3D, private readonly parameters: AircraftExhaustParameters) {
     this.group.name = 'aircraft-exhaust-effects';
+    this.coneBasePositions = new Float32Array(this.coneGeometry.getAttribute('position').array as Float32Array);
 
     const flame = new THREE.Color(parameters.flameColor);
     const core = new THREE.Color(parameters.coreColor);
     const middle = flame.clone().lerp(core, 0.42);
     const halo = parameters.haloColor ? new THREE.Color(parameters.haloColor) : flame.clone().lerp(new THREE.Color(0xffffff), 0.2);
 
-    this.haloMaterial = createFlameMaterial(halo);
-    this.outerMaterial = createFlameMaterial(flame);
-    this.middleMaterial = createFlameMaterial(middle);
-    this.coreMaterial = createFlameMaterial(core);
-    this.flameMaterials = [this.haloMaterial, this.outerMaterial, this.middleMaterial, this.coreMaterial];
+    const shared = {
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    } as const;
+    this.haloMaterial = new THREE.MeshBasicMaterial({ ...shared, color: halo, opacity: 0 });
+    this.outerMaterial = new THREE.MeshBasicMaterial({ ...shared, color: flame, opacity: 0 });
+    this.middleMaterial = new THREE.MeshBasicMaterial({ ...shared, color: middle, opacity: 0 });
+    this.coreMaterial = new THREE.MeshBasicMaterial({ ...shared, color: core, opacity: 0 });
 
     // One shared, shadowless point light per exhaust keeps the scene-light count
     // bounded even when many AI aircraft are visible at once.
@@ -228,13 +199,24 @@ export class AircraftExhaustEffect {
     const configuredRadius = this.parameters.flameRadius ?? this.parameters.width / 2;
     const baseWidth = configuredRadius * 2 * (0.7 + power * 0.3) * (afterburner ? 1.08 : 1) * pulse;
 
-    for (const material of this.flameMaterials) {
-      const shader = material.userData.exhaustShader as { uniforms: Record<string, { value: number }> } | undefined;
-      if (shader) {
-        shader.uniforms.uExhaustTime.value = this.elapsed;
-        shader.uniforms.uExhaustTurbulence.value = clamp(this.parameters.flameTurbulence ?? 0.18, 0, 1);
-      }
+    // Deform the small shared cone mesh in-place so the flame edge remains animated
+    // on both WebGL and WebGPU renderers without custom renderer-specific shader hooks.
+    const flamePositions = this.coneGeometry.getAttribute('position') as THREE.BufferAttribute;
+    const flamePositionArray = flamePositions.array as Float32Array;
+    const turbulence = clamp(this.parameters.flameTurbulence ?? 0.18, 0, 1);
+    for (let i = 0; i < this.coneBasePositions.length; i += 3) {
+      const x = this.coneBasePositions[i];
+      const y = this.coneBasePositions[i + 1];
+      const z = this.coneBasePositions[i + 2];
+      const flameAxis = y + 0.5;
+      const waveA = Math.sin(flameAxis * 21 - this.elapsed * 8.7 + x * 8);
+      const waveB = Math.cos(flameAxis * 13 + this.elapsed * 6.1 + z * 10);
+      const distortion = (waveA * 0.62 + waveB * 0.38) * turbulence;
+      flamePositionArray[i] = x * (1 + distortion * 0.2) + Math.sin(flameAxis * 16 - this.elapsed * 7) * turbulence * 0.025;
+      flamePositionArray[i + 1] = y;
+      flamePositionArray[i + 2] = z * (1 + distortion * 0.2) + Math.cos(flameAxis * 18 - this.elapsed * 6.4) * turbulence * 0.025;
     }
+    flamePositions.needsUpdate = true;
 
     const lightFlicker = 0.9 + Math.sin(this.elapsed * 29.0) * 0.055 + Math.sin(this.elapsed * 13.7 + 0.8) * 0.045;
     this.light.intensity = (this.parameters.lightIntensity ?? 3.5) * intensity * lightFlicker * (afterburner ? 1.25 : 1);
