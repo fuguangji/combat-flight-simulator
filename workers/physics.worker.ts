@@ -16,6 +16,7 @@ interface PhysicsExports {
     vx: number, vy: number, vz: number,
     qx: number, qy: number, qz: number, qw: number,
   ): number;
+  sim_set_ground_roll(groundLevel: number): number;
   sim_reset(): void;
   sim_set_controls(throttle: number, pitch: number, roll: number, yaw: number): void;
   sim_set_canopy(open: number): void;
@@ -87,7 +88,7 @@ function tick(): void {
   });
 }
 
-async function init(wasmUrl: string, params: ArrayLike<number>, initialState?: PhysicsInitialState): Promise<void> {
+async function init(wasmUrl: string, params: ArrayLike<number>, initialState?: PhysicsInitialState, groundLevel?: number): Promise<void> {
   // The public WASM filename is stable across deployments. Version the URL and bypass
   // the browser cache so a cached binary cannot outlive the TypeScript/WASM API contract.
   const versionedWasmUrl = new URL(wasmUrl);
@@ -108,6 +109,9 @@ async function init(wasmUrl: string, params: ArrayLike<number>, initialState?: P
   ) !== 1) {
     throw new Error('Physics engine rejected the initial aircraft state');
   }
+  if (groundLevel !== undefined && exports.sim_set_ground_roll(groundLevel) !== 1) {
+    throw new Error('Physics engine rejected the runway ground-roll state');
+  }
   wasm = exports;
   lastTick = performance.now();
   postSnapshot();
@@ -120,7 +124,7 @@ ctx.onmessage = (e) => {
   const m = e.data;
   switch (m.type) {
     case 'init':
-      init(m.wasmUrl, m.params, m.initialState).catch((err: unknown) =>
+      init(m.wasmUrl, m.params, m.initialState, m.groundLevel).catch((err: unknown) =>
         ctx.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) }),
       );
       break;
@@ -142,7 +146,21 @@ ctx.onmessage = (e) => {
       wasm?.sim_set_canopy(m.open ? 1 : 0);
       break;
     case 'reset':
-      wasm?.sim_reset();
+      if (wasm) {
+        wasm.sim_reset();
+        if (m.initialState && wasm.sim_set_initial_state(
+          ...m.initialState.position,
+          ...m.initialState.velocity,
+          ...m.initialState.orientation,
+        ) !== 1) {
+          ctx.postMessage({ type: 'error', message: 'Physics engine rejected the reset aircraft state' });
+          break;
+        }
+        if (m.groundLevel !== undefined && wasm.sim_set_ground_roll(m.groundLevel) !== 1) {
+          ctx.postMessage({ type: 'error', message: 'Physics engine rejected the reset runway state' });
+          break;
+        }
+      }
       stepper.reset();
       postSnapshot();
       break;
