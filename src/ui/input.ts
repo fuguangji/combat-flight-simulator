@@ -2,6 +2,7 @@ import { clamp } from '../core/math';
 import type { ControlInput } from '../physics/PhysicsClient';
 
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
+const STICK_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD']);
 
 /**
  * Keyboard → smoothed control axes. Axes ramp toward the pressed direction and return to centre
@@ -26,8 +27,8 @@ export class KeyboardControls {
   constructor(startThrottle: number) {
     this.state = { throttle: startThrottle, pitch: 0, roll: 0, yaw: 0 };
     window.addEventListener('keydown', (e) => {
-      if (GAME_KEYS.has(e.code)) { e.preventDefault(); this.onManualInput?.(); }
-      if (e.code === 'KeyW' || e.code === 'KeyS') this.onManualInput?.();
+      if (GAME_KEYS.has(e.code)) e.preventDefault();
+      if (STICK_KEYS.has(e.code)) this.onManualInput?.();
       if (!e.repeat) {
         if (e.code === 'KeyR') this.onReset?.();
         else if (e.code === 'KeyN') this.onSkip?.();
