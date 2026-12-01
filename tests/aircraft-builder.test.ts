@@ -73,7 +73,7 @@ describe('modular aircraft component hierarchy', () => {
       version: 3,
       exhaust: {
         nozzles: [[-3, 0, 0]], flameColor: '#ff7b32', coreColor: '#fff1c2', smokeColor: '#77736f',
-        length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, smokeOpacity: 0.7, smokeSize: 28, smokeLifetimeSeconds: 12, smokeSpread: 2.2, smokeDriftDistance: 18, powerThreshold: 0.12,
+        length: 2.4, width: 0.32, afterburnerMultiplier: 1.8, smokeDensity: 0.45, smokeOpacity: 0.7, smokeSize: 28, smokeLifetimeSeconds: 12, smokeSpread: 2.2, smokeDriftDistance: 18, haloColor: '#ffcf8b', coreLengthRatio: 0.7, coreWidthRatio: 0.4, opacity: 0.82, pulseRate: 5.2, pulseAmplitude: 0.12, powerThreshold: 0.12,
       },
       components: [{ id: 'root', name: '根' }],
       parts: [],
@@ -85,6 +85,12 @@ describe('modular aircraft component hierarchy', () => {
     expect(roundTripped.exhaust?.smokeLifetimeSeconds).toBe(12);
     expect(roundTripped.exhaust?.smokeSpread).toBe(2.2);
     expect(roundTripped.exhaust?.smokeDriftDistance).toBe(18);
+    expect(roundTripped.exhaust?.haloColor).toBe('#ffcf8b');
+    expect(roundTripped.exhaust?.coreLengthRatio).toBe(0.7);
+    expect(roundTripped.exhaust?.coreWidthRatio).toBe(0.4);
+    expect(roundTripped.exhaust?.opacity).toBe(0.82);
+    expect(roundTripped.exhaust?.pulseRate).toBe(5.2);
+    expect(roundTripped.exhaust?.pulseAmplitude).toBe(0.12);
     expect(() => normalizeAircraftVisualConfig({ ...v3, exhaust: undefined } as unknown as AircraftVisualConfig)).toThrow(/V3/);
     expect(() => normalizeAircraftVisualConfig({ ...v3, version: 2 } as AircraftVisualConfig)).toThrow(/V2/);
   });
