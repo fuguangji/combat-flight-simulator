@@ -316,13 +316,13 @@ export class ArcadeProjectileSystem {
     const heading = Math.random() < 0.5 ? 0 : Math.PI;
     const startZ = runway.cz + (heading === 0 ? runway.halfLen - 170 : -runway.halfLen + 170);
     const ground = sampleTerrain(runway.cx, startZ).height;
-    const position: Vec3 = [runway.cx, ground + 24, startZ];
+    const position: Vec3 = [runway.cx, ground, startZ];
     const contact = this.simulation.getContact(id);
     if (!contact) return;
     this.simulation.respawnAirContact(id, aircraft.displayName.toUpperCase(), position);
     const altitude = Math.max(ground + 1500, 1500);
     const behavior: AIFlightBehavior = Math.random() < 0.28 ? 'formation' : 'cruise';
-    const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, aircraft.startSpeed * 0.72, 0.65 + Math.random() * 0.3, behavior);
+    const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, 0, 0.65 + Math.random() * 0.3, behavior, ground);
     this.airEntities.set(id, entity);
     this.airframeById.set(id, aircraft);
     try {
