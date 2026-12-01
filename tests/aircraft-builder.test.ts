@@ -145,10 +145,12 @@ describe('modular aircraft component hierarchy', () => {
     expect(config?.aircraftKey).toBe('viper-t21');
     expect(config?.components.some((component) => component.id === 'cockpit-interior')).toBe(true);
     expect(config?.components.find((component) => component.id === 'control-stick')?.animation?.channel).toBe('pitch');
-    expect(config?.components.find((component) => component.id === 'component-canopy')?.animation?.channel).toBe('canopy');
-    const viperCanopy = config?.components.find((component) => component.id === 'component-canopy');
+    const viperCanopy = config?.components.find((component) => component.id === 'cockpit-canopy');
     expect(viperCanopy?.parent).toBe('cockpit-interior');
+    expect(viperCanopy?.position).toEqual([-0.35, 0.55, 0]);
+    expect(viperCanopy?.animation?.channel).toBe('canopy');
     expect(viperCanopy?.animation?.max).toBeCloseTo(0.8377580409572781);
+    expect(config?.components.find((component) => component.id === 'component-canopy')?.position).toEqual([0.95, 0.3, 0]);
     expect(config?.components.find((component) => component.id === 'gear-lever')?.animation?.channel).toBe('gear');
     const loaded = loadAircraftVisual('viper-t21', 0);
     expect(loaded.config.version).toBe(2);
