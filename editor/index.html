@@ -24,30 +24,33 @@
     <main class="workspace">
       <aside class="left-panel panel">
         <div class="panel-heading"><div><span class="eyebrow">模型結構</span><h1>模型組件</h1></div><span id="part-count" class="count">0 個零件</span></div>
-        <div class="component-tools"><button id="add-component" class="primary wide">＋ 新增組件</button><button id="add-cockpit" class="wide">＋ 建立座艙內飾</button><div class="section-label">新增某部件細節</div></div>
-        <div class="quick-tools">
-          <button data-add-detail="box"><b>＋</b> 方塊</button>
-          <button data-add-detail="roundedBox"><b>＋</b> 圓角方體</button>
-          <button data-add-detail="cylinder"><b>＋</b> 圓柱</button>
-          <button data-add-detail="cone"><b>＋</b> 圓錐</button>
-          <button data-add-detail="sphere"><b>＋</b> 球體</button>
-          <button data-add-detail="capsule"><b>＋</b> 膠囊體</button>
-          <button data-add-detail="torus"><b>＋</b> 圓環</button>
-          <button data-add-detail="polygon"><b>＋</b> 擠出輪廓</button>
-          <button data-add-detail="hollowCylinder"><b>＋</b> 空心圓筒</button>
-          <button data-add-detail="lathe"><b>＋</b> 旋轉曲面</button>
-          <button id="add-cannon" title="新增機炮組件"><b>＋</b> 機炮組件</button>
-        </div>
-        <details class="missile-library" open>
-          <summary><span>導彈外觀庫</span><small>10 個原創模型</small></summary>
-          <p>點選項目即可加入目前模型，作為獨立組件繼續編輯。</p>
-          <div id="missile-library-list" class="missile-library-list" aria-label="導彈外觀預設清單"></div>
+        <details class="tool-group">
+          <summary><span>新增物件</span><small>組件、幾何、座艙</small></summary>
+          <div class="tool-group-content">
+            <div class="component-tools"><button id="add-component" class="primary wide">＋ 新增組件</button><button id="add-cockpit" class="wide">＋ 建立座艙內飾</button><div class="section-label">新增幾何細節</div></div>
+            <div class="quick-tools">
+              <button data-add-detail="box"><b>＋</b> 方塊</button>
+              <button data-add-detail="roundedBox"><b>＋</b> 圓角方體</button>
+              <button data-add-detail="cylinder"><b>＋</b> 圓柱</button>
+              <button data-add-detail="cone"><b>＋</b> 圓錐</button>
+              <button data-add-detail="sphere"><b>＋</b> 球體</button>
+              <button data-add-detail="capsule"><b>＋</b> 膠囊體</button>
+              <button data-add-detail="torus"><b>＋</b> 圓環</button>
+              <button data-add-detail="polygon"><b>＋</b> 擠出輪廓</button>
+              <button data-add-detail="hollowCylinder"><b>＋</b> 空心圓筒</button>
+              <button data-add-detail="lathe"><b>＋</b> 旋轉曲面</button>
+              <button id="add-cannon" title="新增機炮組件"><b>＋</b> 機炮組件</button>
+            </div>
+          </div>
         </details>
-        <div class="boolean-tools">
-          <span class="section-label">布林建模（先選第一個物件，再選第二個）</span>
-          <div class="boolean-actions"><button data-boolean="union">聯集</button><button data-boolean="subtract">差集</button><button data-boolean="intersect">交集</button><button id="boolean-cancel" class="subtle">取消</button></div>
-          <small id="boolean-status">選取同一組件中的兩個物件進行布林運算。</small>
-        </div>
+        <details class="tool-group">
+          <summary><span>布林建模</span><small>聯集／差集／交集</small></summary>
+          <div class="boolean-tools">
+            <span class="section-label">先選第一個物件，再選第二個</span>
+            <div class="boolean-actions"><button data-boolean="union">聯集</button><button data-boolean="subtract">差集</button><button data-boolean="intersect">交集</button><button id="boolean-cancel" class="subtle">取消</button></div>
+            <small id="boolean-status">選取同一組件中的兩個物件進行布林運算。</small>
+          </div>
+        </details>
         <div class="tool-row">
           <button id="duplicate-component">複製組件</button>
           <button id="duplicate">複製細節</button>
@@ -63,7 +66,7 @@
 
       <section class="viewport-panel">
         <div class="viewport-toolbar">
-          <div><span id="data-mode-label" class="eyebrow">遊戲機型資料</span><span id="aircraft-data-tools"><select id="aircraft-select" aria-label="選擇遊戲機型"></select><button id="load-aircraft" type="button">載入機型資料</button></span><span class="eyebrow">3D 編輯視窗</span><input id="model-name-input" class="model-name-input" type="text" value="Untitled Aircraft" aria-label="模型名稱" /><input id="model-key-input" class="model-key-input" type="text" placeholder="機型 Key（如 viper-t21）" aria-label="遊戲機型識別鍵" /></div>
+          <div><span id="data-mode-label" class="eyebrow">遊戲機型資料</span><span id="aircraft-data-tools"><select id="aircraft-select" aria-label="選擇遊戲機型"></select><button id="load-aircraft" type="button">載入機型資料</button></span><span id="missile-data-tools" hidden><select id="missile-select" aria-label="選擇導彈外觀"></select><button id="load-missile" type="button">載入導彈模型</button></span><span class="eyebrow">3D 編輯視窗</span><input id="model-name-input" class="model-name-input" type="text" value="Untitled Aircraft" aria-label="模型名稱" /><input id="model-key-input" class="model-key-input" type="text" placeholder="機型 Key（如 viper-t21）" aria-label="遊戲機型識別鍵" /></div>
           <div class="view-actions">
             <button id="view-reset" title="重設視角">重設視角</button>
             <button id="toggle-grid" class="active">格線</button>
@@ -139,6 +142,11 @@
               <label>尾焰寬度（m）<input id="exhaust-width" type="number" min="0.05" max="1.2" step="0.01" /></label>
               <label>加力外觀倍率<input id="exhaust-afterburner" type="number" min="1" max="4" step="0.05" /></label>
               <label>煙霧密度<input id="exhaust-smoke-density" type="number" min="0" max="1" step="0.01" /></label>
+              <label>煙霧透明度<input id="exhaust-smoke-opacity" type="number" min="0" max="0.8" step="0.01" /></label>
+              <label>煙霧尺寸（px）<input id="exhaust-smoke-size" type="number" min="2" max="48" step="1" /></label>
+              <label>煙霧生命週期（秒）<input id="exhaust-smoke-lifetime" type="number" min="3" max="30" step="0.5" /></label>
+              <label>煙霧擴散<input id="exhaust-smoke-spread" type="number" min="0.1" max="8" step="0.1" /></label>
+              <label>煙霧延伸距離<input id="exhaust-smoke-drift" type="number" min="2" max="60" step="1" /></label>
               <label>顯示門檻<input id="exhaust-threshold" type="number" min="0" max="0.9" step="0.01" /></label>
             </div>
           </div>
