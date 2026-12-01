@@ -73,7 +73,7 @@ function addFallbackAnimations(config: AircraftVisualConfig): AircraftVisualConf
 export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | null {
   const definition = aircraftRegistry.find(key);
   if (definition?.visual) {
-    const config = normalizeAircraftVisualConfig(definition.visual);
+    const config = applyStandardCanopy(normalizeAircraftVisualConfig(definition.visual));
     if (config.aircraftKey && config.aircraftKey !== key) throw new Error(`模型識別鍵不符：資料屬於「${key}」，JSON 卻標示「${config.aircraftKey}」`);
     config.aircraftKey = key;
     config.name = config.name ?? definition.displayName;
@@ -81,7 +81,7 @@ export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | nu
   }
   const path = Object.keys(visualModules).find((candidate) => candidate.endsWith(`/${key}.json`));
   if (path) {
-    const config = normalizeAircraftVisualConfig(visualModules[path] as AircraftVisualInput);
+    const config = applyStandardCanopy(normalizeAircraftVisualConfig(visualModules[path] as AircraftVisualInput));
     if (config.aircraftKey && config.aircraftKey !== key) {
       throw new Error(`模型識別鍵不符：檔案屬於「${key}」，JSON 卻標示「${config.aircraftKey}」`);
     }
@@ -89,7 +89,7 @@ export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | nu
     return config;
   }
   if (!definition) return null;
-  const config = addFallbackAnimations(normalizeAircraftVisualConfig(createProceduralAircraftConfig(definition.id)));
+  const config = applyStandardCanopy(addFallbackAnimations(normalizeAircraftVisualConfig(createProceduralAircraftConfig(definition.id))));
   config.name = definition.displayName;
   config.aircraftKey = key;
   return config;
@@ -103,11 +103,11 @@ export function loadAircraftVisual(key: string, id: number): AircraftVisualLoadR
   const raw: AircraftVisualInput = embedded ?? (path
     ? visualModules[path] as AircraftVisualInput
     : createProceduralAircraftConfig(id));
-  const config = embedded
+  const config = applyStandardCanopy(embedded
     ? normalizeAircraftVisualConfig(raw)
     : path
       ? normalizeAircraftVisualConfig(raw)
-      : loadAircraftVisualConfig(key) ?? addFallbackAnimations(normalizeAircraftVisualConfig(raw));
+      : loadAircraftVisualConfig(key) ?? addFallbackAnimations(normalizeAircraftVisualConfig(raw)));
   config.name = config.name ?? `Aircraft-${id}`;
   config.aircraftKey = config.aircraftKey ?? key;
   if (config.aircraftKey !== key) {
