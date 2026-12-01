@@ -26,19 +26,23 @@ function applyStandardCanopy(config: AircraftVisualConfig): AircraftVisualConfig
   const source = canonical.components.find((component) => component.id === 'component-canopy');
   if (!source) throw new Error('Apollo-Castle37 標準模型缺少 component-canopy');
 
-  const existing = config.components.find((component) =>
-    component.id === 'component-canopy' || /cockpit-canopy|座艙罩/i.test(component.id + ' ' + component.name),
-  );
+  // Prefer the aircraft's original animated canopy anchor over a static legacy shell.
+  const existing = config.components.find((component) => component.id === 'cockpit-canopy')
+    ?? config.components.find((component) => component.id === 'component-canopy')
+    ?? config.components.find((component) => /cockpit-canopy|座艙罩/i.test(component.id + ' ' + component.name));
   const root = config.components.find((component) => !component.parent);
   if (!root) throw new Error('座艙模型缺少根組件');
 
   const canopy = structuredClone(source);
-  canopy.parent = root.id;
+  canopy.parent = existing?.parent ?? root.id;
   canopy.position = existing?.position ? [...existing.position] as [number, number, number] : [...source.position ?? [0, 0, 0]];
   canopy.rotation = existing?.rotation ? [...existing.rotation] as [number, number, number] : [...source.rotation ?? [0, 0, 0]];
   // Keep Apollo-Castle37's canonical proportions and animation range.
   canopy.scale = [...source.scale ?? [1, 1, 1]];
-  canopy.animation = { channel: 'canopy', axis: 'z', min: 0, max: 1.2217304763960306 };
+  // Keep the original aircraft-specific canopy motion when available.
+  canopy.animation = existing?.animation
+    ? structuredClone(existing.animation)
+    : structuredClone(source.animation ?? { channel: 'canopy', axis: 'z', min: 0, max: 1.2217304763960306 });
 
   const removedIds = new Set(config.components
     .filter((component) => /canopy|座艙罩/i.test(component.id + ' ' + component.name))
