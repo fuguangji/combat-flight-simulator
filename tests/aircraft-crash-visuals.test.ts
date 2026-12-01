@@ -17,7 +17,7 @@ describe('aircraft crash visuals', () => {
     effect.trigger();
 
     expect(wing.visible).toBe(false);
-    expect(scene.getObjectByName('wing-fragment')).toBeDefined();
+    expect(scene.getObjectByName('wing-fragment:crash-fragment')).toBeDefined();
     expect(scene.getObjectByName('aircraft-crash-sparks')).toBeDefined();
 
     effect.update(0.25);
