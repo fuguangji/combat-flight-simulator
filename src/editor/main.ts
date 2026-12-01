@@ -191,7 +191,10 @@ const defaultVisualExhaust = (): AircraftVisualExhaust => {
 };
 const fillExhaustInspector = (): void => {
   $('exhaust-inspector').hidden = IS_MISSILE_EDITOR;
-  if (IS_MISSILE_EDITOR) return;
+  if (IS_MISSILE_EDITOR) {
+    $('exhaust-animation-sliders').hidden = true;
+    return;
+  }
   const enabled = config.version === 3 && Boolean(config.exhaust);
   ($('exhaust-enabled') as HTMLInputElement).checked = enabled;
   $('exhaust-settings').toggleAttribute('hidden', !enabled);
