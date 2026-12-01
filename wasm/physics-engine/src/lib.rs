@@ -233,6 +233,12 @@ pub extern "C" fn sim_set_initial_state(
     ) as u32
 }
 
+/// Enable runway ground support after placing the aircraft on a runway.
+#[no_mangle]
+pub extern "C" fn sim_set_ground_roll(ground_level: f64) -> u32 {
+    sim().set_ground_roll(ground_level) as u32
+}
+
 #[no_mangle]
 pub extern "C" fn sim_set_controls(throttle: f64, pitch: f64, roll: f64, yaw: f64) {
     sim().set_controls(Controls { throttle, pitch, roll, yaw });

@@ -106,6 +106,9 @@ pub struct Sim {
     /// Constant wind (world frame, m/s) and turbulence intensity (0 = none, 1 = light-moderate).
     pub wind: Vec3,
     pub turbulence: f64,
+    /// Holds the airframe on a runway until aerodynamic lift can support its weight.
+    ground_roll: bool,
+    ground_level: f64,
 }
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
@@ -215,6 +218,8 @@ impl Sim {
             world: World::empty(),
             wind: Vec3::ZERO,
             turbulence: 0.0,
+            ground_roll: false,
+            ground_level: 0.0,
         };
         s.reset();
         s
@@ -240,6 +245,23 @@ impl Sim {
         self.state.landed = false;
         self.state.landing_kind = sites::LAND_NONE;
         self.state.landing_sink = 0.0;
+        self.refresh_derived();
+        true
+    }
+
+    /// Enable a simplified runway ground-support constraint at the supplied terrain elevation.
+    pub fn set_ground_roll(&mut self, ground_level: f64) -> bool {
+        if !ground_level.is_finite() || !sites::on_runway(self.state.position.x, self.state.position.z, 0.0) {
+            return false;
+        }
+        self.ground_level = ground_level;
+        self.ground_roll = true;
+        let lowest = self.params.hull.iter().map(|point| {
+            self.state.orientation.rotate(Vec3::new(point[0], point[1], point[2])).y
+        }).fold(0.0_f64, f64::min);
+        self.state.position.y = ground_level + self.params.hull_radius + 0.08 - lowest;
+        self.state.velocity.y = 0.0;
+        self.state.landed = false;
         self.refresh_derived();
         true
     }
@@ -272,6 +294,8 @@ impl Sim {
         };
         self.controls = Controls { throttle: p.start_throttle, ..Controls::default() };
         self.canopy_open = false;
+        self.ground_roll = false;
+        self.ground_level = 0.0;
         self.refresh_derived();
     }
 
@@ -557,6 +581,47 @@ impl Sim {
 
         let fuel = (st.fuel - prop.fuel_flow * h).max(0.0);
         let mut next = BodyState { position, velocity, orientation, angular_velocity, fuel, ..st };
+
+        if self.ground_roll {
+            if !sites::on_runway(next.position.x, next.position.z, 0.0) {
+                self.ground_roll = false;
+                if next.position.y < self.ground_level + 35.0 {
+                    next.crashed = true;
+                    next.crash_kind = CRASH_GROUND;
+                    next.velocity = Vec3::ZERO;
+                    next.angular_velocity = Vec3::ZERO;
+                }
+            } else {
+                let lowest = p.hull.iter().map(|point| {
+                    next.orientation.rotate(Vec3::new(point[0], point[1], point[2])).y
+                }).fold(0.0_f64, f64::min);
+                let runway_y = self.ground_level + p.hull_radius + 0.08 - lowest;
+                let kin = Kin { pos: next.position, vel: next.velocity, q: next.orientation, w: next.angular_velocity };
+                let vertical_acceleration = self.deriv(&kin, &next, mass).vel.y;
+                let air = next.velocity - self.wind_at(next.position, next.time);
+                let body_air = next.orientation.conjugate().rotate(air);
+                let speed = body_air.length();
+                let alpha = (-body_air.y).atan2(body_air.x);
+                let atmo = isa(next.position.y);
+                let mach = speed / atmo.speed_of_sound;
+                let cl = lift_coefficient_m(&p, alpha, mach).max(0.0);
+                let lift = 0.5 * atmo.density * speed * speed * p.wing_area * cl;
+                let cl_max = lift_coefficient(&p, p.alpha_stall).max(0.6);
+                let stall_speed = (2.0 * mass * G0 / (atmo.density * p.wing_area * cl_max)).sqrt();
+                let lifted = speed > stall_speed * 1.06 && lift > mass * G0 * 0.92 && vertical_acceleration > 0.15;
+                if lifted {
+                    self.ground_roll = false;
+                } else {
+                    next.position.y = runway_y;
+                    next.velocity.y = 0.0;
+                    next.angular_velocity.x *= 0.72;
+                    next.angular_velocity.z *= 0.82;
+                    let friction = (1.0 - 0.012 * h).max(0.0);
+                    next.velocity.x *= friction;
+                    next.velocity.z *= friction;
+                }
+            }
+        }
 
         if let Some((t, kind)) = self.find_contact(&st, &next) {
             let sink = -next.velocity.y;

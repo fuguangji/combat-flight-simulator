@@ -17,12 +17,15 @@ import type { Backend } from './rendering/Renderer';
 import { activeWarnings } from './physics/warnings';
 import { attractCamera } from './ui/attract';
 import { WarningAudio } from './ui/audio';
+import { EngineAudio } from './ui/engineAudio';
 import { TUTORIAL_CHAPTERS, Tutorial, chapterSteps, type TutorialFlag, type TutorialView } from './ui/tutorial';
 import { FreeLook } from './ui/look';
 import { TouchControls, isTouchDevice } from './ui/touch';
 import { KeyboardControls } from './ui/input';
 import { EncyclopediaViewer } from './encyclopedia/modelViewer';
 import * as THREE from 'three';
+import { RUNWAYS } from './world/sites';
+import { sampleTerrain } from './terrain/procedural';
 
 type Mode = 'loading' | 'menu' | 'flying' | 'paused' | 'crashed';
 
@@ -478,6 +481,7 @@ async function boot(): Promise<void> {
   const dynRes = new DynamicResolution();
   const rig = new CameraRig();
   const audio = new WarningAudio();
+  const engineAudio = new EngineAudio();
   const look = new FreeLook();
   const cockpit = mountCockpitShell();
   cockpit.setAircraft(aircraft.key);
@@ -705,15 +709,29 @@ async function boot(): Promise<void> {
   };
 
   const beginFlight = (): void => {
-    visualGear = 0;
+    const runway = RUNWAYS.find((item) => item.faction === 'friendly') ?? RUNWAYS[0];
+    const runwayHeading = 0; // northbound start, aligned with the runway centreline
+    const runwayZ = runway.cz + runway.halfLen - 120;
+    const groundLevel = sampleTerrain(runway.cx, runwayZ).height;
+    const orientation = new THREE.Quaternion()
+      .setFromAxisAngle(new THREE.Vector3(0, 1, 0), runwayHeading + Math.PI / 2)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), aircraft.startAlpha));
+    visualGear = 1;
     visualCanopy = 0;
     document.body.dataset.canopyOpen = 'false';
     aircraftView?.setControls({ pitch: 0, roll: 0, yaw: 0, gear: visualGear, flaps: 0, canopy: visualCanopy });
-    physics.reset();
+    physics.reset({
+      initialState: {
+        position: [runway.cx, groundLevel, runwayZ],
+        velocity: [0, 0, 0],
+        orientation: [orientation.x, orientation.y, orientation.z, orientation.w],
+      },
+      groundLevel,
+    });
     physics.setCanopy(false);
     autopilot.enabled = false;
     publishAutopilotState();
-    input.reset(aircraft.startThrottle);
+    input.reset(0); // runway start: engines idle until the pilot advances the throttle
     lastSent = { ...input.state, throttle: -1 };
     rig.reset();
     look.reset();
@@ -729,6 +747,7 @@ async function boot(): Promise<void> {
     stats.minAlt = Infinity;
     stats.preCrashKt = 0;
     physics.resume();
+    engineAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
     window.dispatchEvent(new Event('cfs:flight-start'));
@@ -736,12 +755,14 @@ async function boot(): Promise<void> {
 
   const startFlight = (): void => {
     if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed') return;
+    engineAudio.unlock();
     if (mode === 'menu') tutorialOn = false; // restarts keep the current mode; the menu button picks it
     void withFade(beginFlight);
   };
 
   const startTutorial = (chapter = 0): void => {
     if (mode !== 'menu') return;
+    engineAudio.unlock();
     tutorialChapter = chapter;
     tutorialOn = true;
     void withFade(beginFlight);
@@ -752,6 +773,7 @@ async function boot(): Promise<void> {
     void withFade(() => {
       physics.pause();
       audio.silence();
+      engineAudio.setEnabled(false);
       if (document.pointerLockElement) document.exitPointerLock();
       tutorialEl.hidden = true;
       tutorialOn = false;
@@ -766,6 +788,7 @@ async function boot(): Promise<void> {
     if (mode !== 'flying') return;
     physics.pause();
     audio.silence();
+    engineAudio.setEnabled(false);
     if (document.pointerLockElement) document.exitPointerLock();
     touch.reset();
     frozenSnap = lastSnap;
@@ -776,6 +799,7 @@ async function boot(): Promise<void> {
   const resumeFlight = (): void => {
     if (mode !== 'paused') return;
     physics.resume();
+    engineAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');
   };
@@ -1111,6 +1135,7 @@ async function boot(): Promise<void> {
           if (look.active) tutorial.note('look');
         }
         audio.update(snap.crashed || snap.landed ? null : (activeWarnings(snap.warnMask)[0] ?? null), now);
+        engineAudio.update(snap, mode === 'flying' && !snap.crashed);
         look.update(frameMs / 1000);
         const attitude = attitudeFromQuat(snap.orientation);
         cockpit.setFlightReadout(snap.altitude, snap.airspeed * MS_TO_KT, attitude.heading);
