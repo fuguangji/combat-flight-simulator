@@ -144,5 +144,22 @@
         0
       ]
     ]
+  },
+  "loadout": {
+    "wing": {
+      "enabled": true,
+      "slotLimit": 2,
+      "capacity": 4
+    },
+    "pod": {
+      "enabled": false,
+      "slotLimit": 0,
+      "capacity": 0
+    },
+    "gameplay": {
+      "accelerationPenaltyPerUnit": 0.006,
+      "handlingPenaltyPerUnit": 0.004,
+      "maxPenalty": 0.12
+    }
   }
 }
