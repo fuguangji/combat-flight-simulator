@@ -5,6 +5,8 @@ import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
 import { CockpitMfd } from './mfd';
 import { AircraftExhaustEffect } from '../rendering/aircraftExhaust';
+import { AircraftEquipmentEntities, type RuntimeMount, type WorldEquipmentEntity } from '../aircraft/loadoutEntities';
+import type { Vec3 } from '../core/math';
 import type { Renderer } from '../rendering/Renderer';
 
 /**
@@ -27,6 +29,7 @@ export class AircraftView {
   private model: THREE.Group | null = null;
   private controller: AircraftModelController | null = null;
   private playerExhaust: AircraftExhaustEffect | null = null;
+  private equipmentEntities: AircraftEquipmentEntities | null = null;
   private cockpitControlGroups: THREE.Group[] = [];
   private readonly mfd = new CockpitMfd();
   private readonly cockpitRaycaster = new THREE.Raycaster();
@@ -103,8 +106,36 @@ export class AircraftView {
     this.attachCockpitControls();
     this.attachMfd();
     this.controller = new AircraftModelController(this.model, loaded.config.components);
+    this.equipmentEntities = new AircraftEquipmentEntities(this.model);
     this.camera.fov = definition.fovY * 180 / Math.PI;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Configure real scene entities attached to the selected aircraft model. */
+  setLoadout(equipment: { id: string; color: string }, mount: RuntimeMount, count: number): void {
+    if (!this.model || !this.equipmentEntities) return;
+    this.equipmentEntities.setLoadout(aircraftRegistry.find(this.model.name.split(':')[0]) ?? aircraftRegistry.default, equipment, mount, count);
+  }
+
+  /** Equipment positions in the simulation's world coordinate system. */
+  getWorldEquipmentEntities(): WorldEquipmentEntity[] {
+    return this.playerSnapshot && this.equipmentEntities
+      ? this.equipmentEntities.getWorldEntities(this.playerSnapshot)
+      : [];
+  }
+
+  /** Generic collision query against equipment proxy spheres in world coordinates. */
+  intersectsEquipmentWorldSphere(center: Vec3, radius: number): WorldEquipmentEntity[] {
+    return this.playerSnapshot && this.equipmentEntities
+      ? this.equipmentEntities.intersectsWorldSphere(center, radius, this.playerSnapshot)
+      : [];
+  }
+
+  /** Generic ray query against equipment proxy spheres in world coordinates. */
+  raycastEquipmentWorld(origin: Vec3, direction: Vec3, maxDistance = Infinity): WorldEquipmentEntity | null {
+    return this.playerSnapshot && this.equipmentEntities
+      ? this.equipmentEntities.raycastWorld(origin, direction, this.playerSnapshot, maxDistance)
+      : null;
   }
 
   /** Attach interactive control meshes to aircraft-specific cockpit components. */
@@ -328,6 +359,8 @@ export class AircraftView {
     if (!this.model) return;
     this.scene.remove(this.model);
     this.playerExhaust?.dispose();
+    this.equipmentEntities?.dispose();
+    this.equipmentEntities = null;
     this.playerExhaust = null;
     this.model.traverse((object) => {
       const mesh = object as THREE.Mesh;
