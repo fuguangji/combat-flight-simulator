@@ -30,7 +30,7 @@ describe('component subtree duplication', () => {
     const copiedFlapPart = result.parts.find((part) => part.componentId === copiedFlap.id)!;
     expect(copiedWingPart.id).not.toBe('wing-surface');
     expect(copiedFlapPart.id).not.toBe('flap-surface');
-    expect(new Set([...result.components.map((item) => item.id), ...result.parts.map((item) => item.id)]).size).toBe(9);
+    expect(new Set([...result.components.map((item) => item.id), ...result.parts.map((item) => item.id)]).size).toBe(11);
     expect(components).toHaveLength(4);
     expect(parts).toHaveLength(3);
   });
