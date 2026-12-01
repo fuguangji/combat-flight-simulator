@@ -22,6 +22,8 @@ export interface Renderer {
   /** Set the drawing-buffer size in physical pixels (CSS size is handled by the page). */
   resize(width: number, height: number): void;
   render(camera: CameraState): void;
+  /** Optional low-resolution offscreen pass sharing this renderer/context. */
+  renderToImageData?(camera: CameraState, width: number, height: number): ImageData;
   dispose(): void;
 }
 
