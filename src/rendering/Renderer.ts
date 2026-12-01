@@ -23,7 +23,7 @@ export interface Renderer {
   resize(width: number, height: number): void;
   render(camera: CameraState): void;
   /** Optional low-resolution offscreen pass sharing this renderer/context. */
-  renderToImageData?(camera: CameraState, width: number, height: number): ImageData;
+  renderToImageData?(camera: CameraState, width: number, height: number): ImageData | Promise<ImageData>;
   dispose(): void;
 }
 
