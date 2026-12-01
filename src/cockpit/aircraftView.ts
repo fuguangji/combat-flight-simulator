@@ -112,9 +112,9 @@ export class AircraftView {
   }
 
   /** Configure real scene entities attached to the selected aircraft model. */
-  setLoadout(equipment: { id: string; color: string }, mount: RuntimeMount, count: number): void {
+  setLoadout(definition: AircraftDefinition, equipment: { id: string; color: string }, mount: RuntimeMount, count: number): void {
     if (!this.model || !this.equipmentEntities) return;
-    this.equipmentEntities.setLoadout(aircraftRegistry.find(this.model.name.split(':')[0]) ?? aircraftRegistry.default, equipment, mount, count);
+    this.equipmentEntities.setLoadout(definition, equipment, mount, count);
   }
 
   /** Equipment positions in the simulation's world coordinate system. */
