@@ -147,6 +147,7 @@ export class AircraftCrashEffect {
       ));
     }
     this.flash.position.set(0, 0, 0);
+    this.flash.scale.setScalar(1);
     this.flash.visible = true;
     this.sparks.visible = true;
     this.smoke.visible = true;
@@ -196,12 +197,16 @@ export class AircraftCrashEffect {
     const flashMaterial = this.flash.material as THREE.MeshBasicMaterial;
     this.flash.scale.setScalar(1 + t * 8);
     flashMaterial.opacity = 0.82 * (1 - smoothstep(0.02, 0.42, t));
-    if (t > 5) this.reset();
+    if (t > 5) this.finish();
   }
 
   reset(): void {
     for (const original of this.originals) original.visible = true;
     this.originals.length = 0;
+    this.finish();
+  }
+
+  private finish(): void {
     this.sparkVelocities.length = 0;
     this.smokeVelocities.length = 0;
     for (const part of this.detached) {
