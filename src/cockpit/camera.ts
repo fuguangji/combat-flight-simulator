@@ -95,7 +95,7 @@ export class CameraRig {
   private zoom = 1;
 
   adjustZoom(wheelDelta: number): void {
-    this.zoom = clamp(this.zoom * Math.exp(-wheelDelta * 0.0012), 0.62, 1.65);
+    this.zoom = clamp(this.zoom * Math.exp(-wheelDelta * 0.002), 0.38, 2.4);
   }
 
   reset(): void {
