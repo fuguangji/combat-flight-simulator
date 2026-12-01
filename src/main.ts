@@ -1,5 +1,6 @@
 import './ui/style.css';
 import { aircraftRegistry, type AircraftDefinition } from './aircraft/registry';
+import { applyLoadoutPreview, getArcadeLoadoutPenalty, type LoadoutMount } from './aircraft/loadout';
 import weaponCatalog from './combat/weapons.json';
 import { detectCapabilities } from './core/capabilities';
 import { CameraRig, attitudeFromQuat } from './cockpit/camera';
@@ -136,6 +137,8 @@ async function boot(): Promise<void> {
   })();
   if (!weaponCatalog.some((weapon) => weapon.id === selectedEquipment)) selectedEquipment = 'nova17';
   document.body.dataset.equipment = selectedEquipment;
+  let selectedMount: LoadoutMount = (() => { try { return localStorage.getItem('cfs.loadout.mount') === 'pod' ? 'pod' : 'wing'; } catch { return 'wing'; } })();
+  let selectedMountCount = (() => { try { return Math.max(1, Number(localStorage.getItem('cfs.loadout.count')) || 2); } catch { return 2; } })();
   let hangarPreviewRenderer: THREE.WebGLRenderer | null = null;
   let hangarPreviewScene: THREE.Scene | null = null;
   let hangarPreviewCamera: THREE.PerspectiveCamera | null = null;
@@ -159,6 +162,8 @@ async function boot(): Promise<void> {
     }
     hangarPreviewRoot.clear();
     hangarPreviewRoot.add(encyclopedia.createAircraftModel(definition.id));
+    const weapon = weaponCatalog.find((item) => item.id === selectedEquipment) ?? weaponCatalog[0];
+    if (weapon) applyLoadoutPreview(hangarPreviewRoot, definition, weapon, selectedMount, selectedMountCount);
     hangarPreviewRoot.rotation.set(-0.12, -0.52, 0);
   };
 
@@ -426,6 +431,45 @@ async function boot(): Promise<void> {
   };
   const renderEquipment = (): void => {
     equipmentGrid.replaceChildren();
+    const loadoutControls = $<HTMLDivElement>('loadout-controls');
+    loadoutControls.replaceChildren();
+    const mountLabel = document.createElement('label');
+    mountLabel.textContent = '掛載位置 / MOUNT';
+    const mountSelect = document.createElement('select');
+    const rules = aircraft.loadout;
+    for (const [value, label] of [['wing', '機翼掛載'], ['pod', '莢艙掛載']] as const) {
+      const rule = rules[value];
+      const option = new Option(rule.enabled ? label + ' · ' + rule.slotLimit + ' 格 / 容量 ' + rule.capacity : label + ' · 不支援', value);
+      option.disabled = !rule.enabled;
+      mountSelect.add(option);
+    }
+    if (!rules[selectedMount].enabled) selectedMount = rules.wing.enabled ? 'wing' : 'pod';
+    mountSelect.value = selectedMount;
+    const countLabel = document.createElement('label');
+    countLabel.textContent = '數量 / COUNT';
+    const countSelect = document.createElement('select');
+    const activeRule = rules[selectedMount];
+    const maxCount = Math.max(1, Math.min(activeRule.slotLimit, activeRule.capacity));
+    selectedMountCount = Math.min(selectedMountCount, maxCount);
+    for (let count = 1; count <= maxCount; count++) countSelect.add(new Option(String(count), String(count)));
+    countSelect.value = String(selectedMountCount);
+    const penalty = getArcadeLoadoutPenalty(aircraft, selectedMountCount);
+    const summary = document.createElement('small');
+    summary.textContent = '目前機型：' + aircraft.displayName + ' · 上限 ' + activeRule.slotLimit + ' 格 / 遊戲容量 ' + activeRule.capacity + ' · 街機負載等級：加速 -' + Math.round(penalty.acceleration * 100) + '%、操控反應 -' + Math.round(penalty.handling * 100) + '%（展示數值）';
+    mountSelect.addEventListener('change', () => {
+      selectedMount = mountSelect.value as LoadoutMount;
+      selectedMountCount = 1;
+      try { localStorage.setItem('cfs.loadout.mount', selectedMount); localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
+      setHangarPreviewModel(hangarPreviewSelected);
+      renderEquipment();
+    });
+    countSelect.addEventListener('change', () => {
+      selectedMountCount = Number(countSelect.value);
+      try { localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
+      setHangarPreviewModel(hangarPreviewSelected);
+      renderEquipment();
+    });
+    loadoutControls.append(mountLabel, mountSelect, countLabel, countSelect, summary);
     for (const option of equipmentOptions) {
       const card = document.createElement('article');
       card.className = 'selection-card';
@@ -444,6 +488,7 @@ async function boot(): Promise<void> {
         document.body.dataset.equipment = selectedEquipment;
         try { localStorage.setItem('cfs.equipment', selectedEquipment); } catch { /* storage optional */ }
         window.dispatchEvent(new CustomEvent('cfs:equipment-select', { detail: { id: selectedEquipment } }));
+        setHangarPreviewModel(hangarPreviewSelected);
         renderEquipment();
       });
       card.append(title, desc, note, select);
