@@ -166,7 +166,7 @@ const renderModel = (): void => {
     });
     modelRoot.add(model);
     previewController = IS_MISSILE_EDITOR ? new MissileVisualController(model, config.components) : new AircraftModelController(model, config.components);
-    if (!IS_MISSILE_EDITOR && config.version === 3 && config.exhaust) {
+    if (config.version === 3 && config.exhaust) {
       previewExhaust = new AircraftExhaustEffect(model, config.exhaust);
       previewExhaust.update({
         crashed: false, landed: false, power: readNumber('exhaust-preview-power', 0.85), afterburner: false,
@@ -194,11 +194,7 @@ const defaultVisualExhaust = (): AircraftVisualExhaust => {
   };
 };
 const fillExhaustInspector = (): void => {
-  $('exhaust-inspector').hidden = IS_MISSILE_EDITOR;
-  if (IS_MISSILE_EDITOR) {
-    $('exhaust-animation-sliders').hidden = true;
-    return;
-  }
+  $('exhaust-inspector').hidden = false;
   const enabled = config.version === 3 && Boolean(config.exhaust);
   ($('exhaust-enabled') as HTMLInputElement).checked = enabled;
   $('exhaust-settings').toggleAttribute('hidden', !enabled);
@@ -217,10 +213,16 @@ const fillExhaustInspector = (): void => {
   setValue('exhaust-smoke-lifetime', config.exhaust.smokeLifetimeSeconds ?? 9);
   setValue('exhaust-smoke-spread', config.exhaust.smokeSpread ?? 1.8);
   setValue('exhaust-smoke-drift', config.exhaust.smokeDriftDistance ?? 15);
+  setValue('exhaust-halo-color', config.exhaust.haloColor ?? config.exhaust.flameColor);
+  setValue('exhaust-core-length-ratio', config.exhaust.coreLengthRatio ?? 0.57);
+  setValue('exhaust-core-width-ratio', config.exhaust.coreWidthRatio ?? 0.34);
+  setValue('exhaust-opacity', config.exhaust.opacity ?? 1);
+  setValue('exhaust-pulse-rate', config.exhaust.pulseRate ?? 12.5);
+  setValue('exhaust-pulse-amplitude', config.exhaust.pulseAmplitude ?? 0.04);
   setValue('exhaust-threshold', config.exhaust.powerThreshold);
 };
 const commitExhaustEdit = (): void => {
-  if (IS_MISSILE_EDITOR || config.version !== 3 || !config.exhaust) return;
+  if (config.version !== 3 || !config.exhaust) return;
   try {
     const nozzles = JSON.parse(($('exhaust-nozzles') as HTMLTextAreaElement).value) as unknown;
     if (!Array.isArray(nozzles) || !nozzles.every((point) => Array.isArray(point) && point.length === 3 && point.every((value) => typeof value === 'number' && Number.isFinite(value)))) throw new Error('噴口座標必須是 [[x, y, z], ...] 數值陣列');
@@ -238,13 +240,18 @@ const commitExhaustEdit = (): void => {
       smokeLifetimeSeconds: readNumber('exhaust-smoke-lifetime', 9),
       smokeSpread: readNumber('exhaust-smoke-spread', 1.8),
       smokeDriftDistance: readNumber('exhaust-smoke-drift', 15),
+      haloColor: ($('exhaust-halo-color') as HTMLInputElement).value,
+      coreLengthRatio: readNumber('exhaust-core-length-ratio', 0.57),
+      coreWidthRatio: readNumber('exhaust-core-width-ratio', 0.34),
+      opacity: readNumber('exhaust-opacity', 1),
+      pulseRate: readNumber('exhaust-pulse-rate', 12.5),
+      pulseAmplitude: readNumber('exhaust-pulse-amplitude', 0.04),
       powerThreshold: readNumber('exhaust-threshold', 0.12),
     };
     renderModel(); persist();
   } catch (error) { notify(error instanceof Error ? error.message : '尾焰設定格式錯誤'); }
 };
 $('exhaust-enabled').addEventListener('change', () => {
-  if (IS_MISSILE_EDITOR) return;
   if (($('exhaust-enabled') as HTMLInputElement).checked) {
     config.exhaust = defaultVisualExhaust();
     config.version = 3;
@@ -851,11 +858,11 @@ const openJsonPanel = (mode: 'import' | 'export'): void => {
     const serialized = JSON.stringify(exportData, null, 2);
     try {
       // Validate the exact serialized payload through the same parser/model builder used on import.
-      if (IS_MISSILE_EDITOR) { const data = JSON.parse(serialized) as { kind?: string; version?: number; visual?: AircraftVisualInput }; if (data.kind !== 'missile-visual' || data.version !== 1 || !data.visual) throw new Error('導彈外觀 JSON 格式錯誤'); normalizeAircraftVisualConfig(data.visual); } else validateEditorImportPayload(JSON.parse(serialized) as unknown);
+      if (IS_MISSILE_EDITOR) { const data = JSON.parse(serialized) as { kind?: string; version?: number; id?: string; visual?: AircraftVisualInput }; if (data.kind !== 'missile-visual' || data.version !== 1 || data.id !== activeMissileId || !data.visual) throw new Error('導彈外觀 JSON 格式錯誤或 ID 不符'); normalizeAircraftVisualConfig(data.visual); } else validateEditorImportPayload(JSON.parse(serialized) as unknown);
       jsonText.value = serialized;
       copyButton.disabled = false;
       setJsonStatus(
-        `驗證通過：純視覺 V2/V3 格式與 3D 模型建立均正常。請存成 src/aircraft/visuals/${activeAircraft?.key ?? config.aircraftKey ?? 'aircraft-key'}.json。`,
+        `驗證通過：純視覺 V2/V3 格式與 3D 模型建立均正常。請存成 ${IS_MISSILE_EDITOR ? missileAssetPath : aircraftAssetPath}。`,
         true,
       );
     } catch (error) {
