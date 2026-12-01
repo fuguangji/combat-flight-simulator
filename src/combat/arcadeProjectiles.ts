@@ -4,7 +4,7 @@ import { aircraftRegistry } from '../aircraft/registry';
 import type { CameraState } from '../rendering/Renderer';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { CombatSimulation, distanceBetween, type CombatContact, type CombatTargetKind } from './simulation';
-import { CombatAircraftEntity } from './aircraftEntity';
+import { CombatAircraftEntity, type AIFlightBehavior } from './aircraftEntity';
 import { CombatProjectileScene } from './projectileScene';
 import { SITE_MARKERS, RUNWAYS, airportBuildings } from '../world/sites';
 import { sampleTerrain } from '../terrain/procedural';
@@ -269,6 +269,7 @@ export class ArcadeProjectileSystem {
       const entity = new CombatAircraftEntity(
         contact.id, contact.position, heading, 0.035 + index * 0.006,
         altitude, aircraft.startSpeed, undefined, 0.65 + Math.random() * 0.3,
+        index === 1 ? 'formation' : 'cruise',
       );
       this.airEntities.set(contact.id, entity);
       await entity.start(this.wasmUrl, aircraft);
@@ -315,7 +316,8 @@ export class ArcadeProjectileSystem {
     if (!contact) return;
     this.simulation.respawnAirContact(id, aircraft.displayName.toUpperCase(), position);
     const altitude = Math.max(ground + 1500, 1500);
-    const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, aircraft.startSpeed * 0.72, 0.65 + Math.random() * 0.3);
+    const behavior: AIFlightBehavior = Math.random() < 0.28 ? 'formation' : 'cruise';
+    const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, aircraft.startSpeed * 0.72, 0.65 + Math.random() * 0.3, behavior);
     this.airEntities.set(id, entity);
     try {
       await entity.start(this.wasmUrl, aircraft);
@@ -360,7 +362,10 @@ export class ArcadeProjectileSystem {
         entity.pause();
         continue;
       }
-      const state = entity.update(now, traffic.filter((item) => item.position !== contact.position));
+      const nearby = traffic.filter((item) => item.position !== contact.position);
+      const leader = this.latestSnapshot ? { position: this.latestSnapshot.position, velocity: this.latestSnapshot.velocity } : undefined;
+      if (entity.behavior !== 'formation' && leader) nearby.push({ position: leader.position });
+      const state = entity.update(now, nearby, leader);
       if (!state) continue;
       this.simulation.updateAirContact(id, state.position, state.velocity);
       const terrain = sampleTerrain(state.position[0], state.position[2]).height;
