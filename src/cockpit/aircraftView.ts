@@ -214,7 +214,7 @@ export class AircraftView {
     this.trafficModels.delete(id);
   }
 
-  private syncMfdVisibility = (): void {
+  private syncMfdVisibility = (): void => {
     // MFDs are physical cockpit screens on desktop and mobile alike.
     this.mfd.group.visible = true;
   };
