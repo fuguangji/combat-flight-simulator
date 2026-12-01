@@ -478,6 +478,7 @@ async function boot(): Promise<void> {
     const value = (event as CustomEvent<{ value?: number }>).detail?.value;
     if (typeof value === 'number' && Number.isFinite(value)) {
       input.setThrottle(Math.max(0, Math.min(1, value)));
+      noteManualThrottleInput();
     }
   });
   const dynRes = new DynamicResolution();
@@ -565,7 +566,7 @@ async function boot(): Promise<void> {
   hud.compact = touchMode;
   if (touchMode) {
     input.touch = touch.axes;
-    touch.onThrottle = (v) => input.setThrottle(v);
+    touch.onThrottle = (v) => { input.setThrottle(v); noteManualThrottleInput(); };
     touch.onRecenter = () => { tutorial.note('recenter'); look.recenter(); };
     touch.onPause = () => pauseFlight();
     tutorialEl.style.pointerEvents = 'auto';
@@ -622,7 +623,7 @@ async function boot(): Promise<void> {
   let crashedAtMs = 0;
   let transitioning = false;
   const stats = { maxKt: 0, maxG: 0, minAlt: Infinity, preCrashKt: 0 };
-  const autopilot = { enabled: false, mode: 'hold' as 'hold' | 'follow', targetId: null as string | null, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14 };
+  const autopilot = { enabled: false, mode: 'hold' as 'hold' | 'follow', targetId: null as string | null, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14, stickOverride: false, lastStickInputAt: 0, throttleManual: false, lastThrottleInputAt: 0 };
   let followTarget: { id: string; kind: string; alive: boolean; position: Vec3; velocity: Vec3 } | null = null;
   document.body.dataset.autopilot = 'false';
   window.addEventListener('cfs:autopilot-config', (event) => {
@@ -635,7 +636,7 @@ async function boot(): Promise<void> {
   });
   const publishAutopilotState = (): void => {
     document.body.dataset.autopilot = String(autopilot.enabled);
-    window.dispatchEvent(new CustomEvent('cfs:autopilot-state', { detail: { enabled: autopilot.enabled, mode: autopilot.mode, targetId: autopilot.targetId } }));
+    window.dispatchEvent(new CustomEvent('cfs:autopilot-state', { detail: { enabled: autopilot.enabled, mode: autopilot.mode, targetId: autopilot.targetId, manualOverride: autopilot.stickOverride, throttleMode: autopilot.throttleManual ? 'manual' : 'auto' } }));
   };
   window.addEventListener('cfs:follow-target-state', (event) => {
     const detail = (event as CustomEvent<{ id?: string; kind?: string; alive?: boolean; position?: Vec3; velocity?: Vec3 } | null>).detail;
@@ -650,25 +651,43 @@ async function boot(): Promise<void> {
       publishAutopilotState();
     }
   });
+  const noteManualStickInput = (): void => {
+    if (!autopilot.enabled) return;
+    autopilot.stickOverride = true;
+    autopilot.lastStickInputAt = performance.now();
+  };
+  const noteManualThrottleInput = (): void => {
+    if (!autopilot.enabled || autopilot.mode !== 'follow') return;
+    autopilot.throttleManual = true;
+    autopilot.lastThrottleInputAt = performance.now();
+    publishAutopilotState();
+  };
   const disengageAutopilot = (): void => {
     if (!autopilot.enabled) return;
     autopilot.enabled = false;
     autopilot.mode = 'hold';
     autopilot.targetId = null;
+    autopilot.stickOverride = false;
+    autopilot.throttleManual = false;
     publishAutopilotState();
   };
-  input.onManualInput = disengageAutopilot;
-  touch.onManualInput = disengageAutopilot;
+  input.onManualInput = noteManualStickInput;
+  input.onThrottleInput = noteManualThrottleInput;
+  touch.onManualInput = noteManualStickInput;
   window.addEventListener('cfs:autopilot-toggle', () => {
     if (!lastSnap || mode !== 'flying') return;
     if (autopilot.enabled) {
       autopilot.enabled = false;
       autopilot.mode = 'hold';
       autopilot.targetId = null;
+      autopilot.stickOverride = false;
+      autopilot.throttleManual = false;
     } else {
       autopilot.enabled = true;
       autopilot.mode = followTarget?.alive && followTarget.kind === 'air' ? 'follow' : 'hold';
       autopilot.targetId = autopilot.mode === 'follow' ? followTarget!.id : null;
+      autopilot.stickOverride = false;
+      autopilot.throttleManual = false;
     }
     publishAutopilotState();
   });
@@ -1128,29 +1147,46 @@ async function boot(): Promise<void> {
       if (autopilot.enabled && lastSnap && mode === 'flying') {
         const attitude = attitudeFromQuat(lastSnap.orientation);
         if (autopilot.mode === 'follow' && followTarget?.alive && followTarget.id === autopilot.targetId) {
-          // Maintain a stable, non-engagement station behind and above the selected aircraft.
-          const waypoint = getFollowWaypoint(followTarget.position, followTarget.velocity, attitude.heading);
+          // Hold a fixed trailing station; this is formation following, not interception.
+          const waypoint = getFollowWaypoint(followTarget.position, followTarget.velocity, attitude.heading, 200, 0);
           autopilot.targetAltitude = waypoint[1];
           autopilot.targetHeading = Math.atan2(waypoint[0] - lastSnap.position[0], -(waypoint[2] - lastSnap.position[2]));
+        }
+        const stickActive = Math.abs(c.pitch) > 0.025 || Math.abs(c.roll) > 0.025 || Math.abs(c.yaw) > 0.025;
+        if (autopilot.stickOverride && stickActive) autopilot.lastStickInputAt = now;
+        if (autopilot.stickOverride && now - autopilot.lastStickInputAt >= 5000) {
+          autopilot.stickOverride = false;
+          publishAutopilotState();
+        }
+        if (autopilot.throttleManual && now - autopilot.lastThrottleInputAt >= 5000) {
+          autopilot.throttleManual = false;
+          publishAutopilotState();
         }
         const headingError = Math.atan2(
           Math.sin(autopilot.targetHeading - attitude.heading),
           Math.cos(autopilot.targetHeading - attitude.heading),
         );
-        c.pitch = Math.max(-0.32, Math.min(0.32,
-          (autopilot.targetAltitude - lastSnap.altitude) * autopilot.altitudeGain - attitude.pitch * autopilot.pitchDamping - lastSnap.angularVelocity[2] * 0.24));
+        if (!autopilot.stickOverride) {
+          c.pitch = Math.max(-0.32, Math.min(0.32,
+            (autopilot.targetAltitude - lastSnap.altitude) * autopilot.altitudeGain - attitude.pitch * autopilot.pitchDamping - lastSnap.angularVelocity[2] * 0.24));
+          if (autopilot.mode === 'follow') {
+            const desiredBank = Math.max(-0.48, Math.min(0.48, headingError * 1.25));
+            c.roll = Math.max(-0.85, Math.min(0.85,
+              (desiredBank - attitude.roll) * 2.1 - lastSnap.angularVelocity[0] * 0.22));
+            c.yaw = Math.max(-0.3, Math.min(0.3, -lastSnap.beta * 2.5 - lastSnap.angularVelocity[1] * 0.08));
+          } else {
+            c.roll = Math.max(-0.45, Math.min(0.45, -attitude.roll * autopilot.rollGain - lastSnap.angularVelocity[0] * 0.22));
+            c.yaw = Math.max(-0.3, Math.min(0.3, headingError * autopilot.headingGain - lastSnap.angularVelocity[1] * autopilot.yawDamping));
+          }
+        }
         if (autopilot.mode === 'follow') {
-          // Use a gentle bank to settle onto the trailing formation point, then damp sideslip.
-          const desiredBank = Math.max(-0.48, Math.min(0.48, headingError * 1.25));
-          c.roll = Math.max(-0.85, Math.min(0.85,
-            (desiredBank - attitude.roll) * 2.1 - lastSnap.angularVelocity[0] * 0.22));
-          c.yaw = Math.max(-0.3, Math.min(0.3, -lastSnap.beta * 2.5 - lastSnap.angularVelocity[1] * 0.08));
+          if (!autopilot.throttleManual && followTarget) {
+            const targetSpeed = Math.hypot(...followTarget.velocity);
+            c.throttle = Math.max(0.15, Math.min(1, 0.55 + (targetSpeed - lastSnap.airspeed) * 0.012));
+          }
         } else {
-          c.roll = Math.max(-0.45, Math.min(0.45, -attitude.roll * autopilot.rollGain - lastSnap.angularVelocity[0] * 0.22));
-          c.yaw = Math.max(-0.3, Math.min(0.3, headingError * autopilot.headingGain - lastSnap.angularVelocity[1] * autopilot.yawDamping));
           c.throttle = autopilot.throttle;
         }
-        // Follow mode leaves throttle under pilot control.
       }
       aircraftView?.setControls({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, gear: visualGear, flaps: 0, canopy: visualCanopy });
       if (touchMode && Math.abs(c.throttle - shownThrottle) > 1e-3) {
