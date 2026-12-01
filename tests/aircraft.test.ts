@@ -28,6 +28,19 @@ describe('aircraft JSON files', () => {
     }
   });
 
+  it('every aircraft defines bounded fictional wing/pod mount capacity', () => {
+    for (const aircraft of aircraftRegistry.list()) {
+      for (const mount of ['wing', 'pod'] as const) {
+        const rule = aircraft.loadout[mount];
+        expect(typeof rule.enabled, aircraft.key + ':' + mount).toBe('boolean');
+        expect(rule.slotLimit, aircraft.key + ':' + mount).toBeGreaterThanOrEqual(0);
+        expect(rule.slotLimit, aircraft.key + ':' + mount).toBeLessThanOrEqual(12);
+        expect(rule.capacity, aircraft.key + ':' + mount).toBeGreaterThanOrEqual(0);
+        if (!rule.enabled) expect([rule.slotLimit, rule.capacity]).toEqual([0, 0]);
+      }
+      expect(aircraft.loadout.gameplay.maxPenalty).toBeLessThanOrEqual(0.2);
+    }
+  });
   it('stores engine thrust in newtons and keeps display thrust in kilonewtons', () => {
     for (const f of files) {
       const json = raw(f);
