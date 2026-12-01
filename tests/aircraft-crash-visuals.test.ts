@@ -23,7 +23,7 @@ describe('aircraft crash visuals', () => {
     effect.update(0.25);
     effect.reset();
     expect(wing.visible).toBe(true);
-    expect(scene.getObjectByName('wing-fragment')).toBeUndefined();
+    expect(scene.getObjectByName('wing-fragment:crash-fragment')).toBeUndefined();
     effect.dispose();
   });
 });
