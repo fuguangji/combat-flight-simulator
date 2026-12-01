@@ -203,12 +203,12 @@ V3 範例：
 
 裝備外觀使用獨立 JSON，例如 `src/encyclopedia/weapon-visuals/nova17.json`。這份資料描述圖鑑／模型展示所需的視覺識別、配色、模型預設與尾焰；它不是機型資料，也不應放進 `physics`、玩法欄位或任何現實裝備參數表。
 
-- `schema)：固定為 `cfs.weapon-appearance.v1`。
-- `id)：對應圖鑑模型 ID；Nova17 的顯示名稱為「Nova17 超新星17號」。
-- `visualOnly)：必須為 `true`，表示此檔案只供外觀渲染。
-- `modelPreset)：選擇 `weaponModels.ts` 中的原創程序化造型。
-- `palette`、`style)：外殼配色與美術描述。
-- `exhaust)：同一份外觀資產中的尾焰設定，包括噴口視覺位置、外焰／焰心／光暈顏色、長寬、脈動與煙霧顯示選項。這些值只控制圖鑑動畫與匯出的視覺網格。
+- `schema`:固定為 `cfs.weapon-appearance.v1`。
+- `id`:對應圖鑑模型 ID；Nova17 的顯示名稱為「Nova17 超新星17號」。
+- `visualOnly`:必須為 `true`，表示此檔案只供外觀渲染。
+- `modelPreset`:選擇 `weaponModels.ts` 中的原創程序化造型。
+- `palette`、`style`:外殼配色與美術描述。
+- `exhaust`:同一份外觀資產中的尾焰設定，包括噴口視覺位置、外焰／焰心／光暈顏色、長寬、脈動與煙霧顯示選項。這些值只控制圖鑑動畫與匯出的視覺網格。
 
 Nova17 範例的尾焰由外焰、焰心與光暈三層組成；圖鑑預覽會以時間脈動動畫呈現。煙霧目前關閉。若將外觀匯出至編輯器相容格式，會使用 V3 視覺結構保存尾焰描述，並把可見尾焰網格一併匯出。
 
