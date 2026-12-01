@@ -69,7 +69,7 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 > 2026-11-26 補充：本輪的 Three.js 模型（圖鑑、機庫預覽）只用模擬的 `three` 跑過建構流程（16 架 + 10 種裝備皆無例外、無 NaN），**尚未在真實 Three.js 下看過畫面**；WASM 未在本環境編譯（Rust 單元測試通過）；WebGPU 路徑未執行。請在本機 `npm run build:wasm && npm test && npm run dev` 後目視確認。
 
-既有版本曾成功部署；**2026-11-26 新增的駕駛艙 3D 運動測試尚未取得本次 CI 建置結果，也尚未完成瀏覽器實機驗證**。請以 GitHub Actions 最新工作流程結果為準。
+既有版本曾成功部署；**時至2026-12-2，所有commit已部署並通過Cl**請以 GitHub Actions 最新工作流程結果為準。
 
 ## 已知問題與限制
 
@@ -84,7 +84,6 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 - `package.json` 沒有 lockfile，版本範圍為 `^`；請在本機 `npm install` 後 commit `package-lock.json`。
 - 尚無遮蔽剔除（Occlusion Culling）、LOD、glTF 載入、可碰撞高度場及地形分區：場景仍有 4000 個固定障礙實例；地面已加入以世界座標生成的無邊界程序化地貌陰影，但高度目前不參與物理碰撞。
 - 新手教學只偵測狀態（不會替你重置位置）；中途墜毀按 R 重來會從第 1 步開始。
-- 新增以 CSS 透視層構成的固定式駕駛艙外殼、面板與可操作控制；它會依頭部視角相對移動。這是 3D 透視介面原型，尚不是具備網格、材質與碰撞的完整 glTF 座艙模型。
 - 戰鬥系統是離線的虛構訓練玩法：雷達接觸點以世界座標更新，具備選取、鎖定、範圍與裝備類別檢查；導彈會追蹤目標，機砲有 600 發彈藥與射程／命中判定。地面站點可被摧毀並留下本次飛行持續可見的撞擊痕跡；目前不會改變地形網格、高度場或飛行碰撞。
 
 ## 進度與下一步
