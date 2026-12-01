@@ -29,5 +29,8 @@
     "three": "^0.180.0",
     "three-bvh-csg": "^0.0.18",
     "three-mesh-bvh": "^0.9.7"
+  },
+  "overrides": {
+    "rollup": "4.69.0"
   }
 }
