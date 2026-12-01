@@ -109,8 +109,8 @@
           <label id="missile-animation-tools" hidden>外觀動畫<select id="missile-animation-channel"><option value="">不設定動畫</option><option value="spin">持續旋轉</option><option value="pulse">比例脈動</option><option value="vibration">微幅振動</option></select></label>
           <div class="field-grid">
             <label id="aircraft-animation-axis-tools">旋轉軸<select id="component-animation-axis"><option value="x">X 軸</option><option value="y">Y 軸</option><option value="z">Z 軸</option></select></label>
-            <label>最小角度 °<input id="component-animation-min" type="number" step="1" /></label>
-            <label>最大角度 °<input id="component-animation-max" type="number" step="1" /></label>
+            <span id="aircraft-animation-range-tools"><label>最小角度 °<input id="component-animation-min" type="number" step="1" /></label>
+            <label>最大角度 °<input id="component-animation-max" type="number" step="1" /></label></span>
           </div>
           <div id="missile-animation-axis-tools" class="field-grid" hidden><label>動畫軸<select id="missile-animation-axis"><option value="x">X 軸</option><option value="y">Y 軸</option><option value="z">Z 軸</option></select></label><label>最小值<input id="missile-animation-min" type="number" step="0.1" /></label><label>最大值<input id="missile-animation-max" type="number" step="0.1" /></label></div>
           <p>請將組件原點放在轉軸位置；角度是相對於組件基準姿態的偏移量。</p>
