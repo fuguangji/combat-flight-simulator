@@ -353,7 +353,6 @@ export class ArcadeProjectileSystem {
     const traffic = this.simulation.contacts
       .filter((contact) => contact.kind === 'air' && contact.alive)
       .map((contact) => ({ position: contact.position }));
-    if (this.latestSnapshot) traffic.push({ position: this.latestSnapshot.position });
     const buildings = airportBuildings();
 
     for (const [id, entity] of [...this.airEntities]) {
