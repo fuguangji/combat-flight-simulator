@@ -28,6 +28,19 @@ export interface AircraftExhaustParameters {
 }
 
 /** Shape of one aircraft JSON file. Physics thrust values are N; specs.thrustKN is display-only kN. */
+export interface AircraftMountRule {
+  enabled: boolean;
+  slotLimit: number;
+  /** Fictional game capacity units; never kilograms or a physical payload rating. */
+  capacity: number;
+}
+
+export interface AircraftLoadoutConfig {
+  wing: AircraftMountRule;
+  pod: AircraftMountRule;
+  gameplay: { accelerationPenaltyPerUnit: number; handlingPenaltyPerUnit: number; maxPenalty: number };
+}
+
 export interface AircraftJson {
   id: number;
   key: string;
@@ -41,6 +54,7 @@ export interface AircraftJson {
   visual?: AircraftVisualInput;
   role?: string;
   features?: string;
+  loadout?: AircraftLoadoutConfig;
   specs?: { emptyMassKg: number; mtowKg: number; payloadKg: number; fuelKg: number; cruiseBurnKgMin: number; boostBurnKgMin: number; maxMach: number; gPositive: number; gNegative: number; thrustKN: number; ceilingM: number; rangeKm: number };
 }
 
@@ -65,6 +79,7 @@ export class AircraftDefinition {
   readonly role: string;
   readonly features: string;
   readonly visual?: AircraftVisualInput;
+  readonly loadout: AircraftLoadoutConfig;
   readonly specs: NonNullable<AircraftJson['specs']>;
   /** Pilot eye position in the body frame (x forward, y up, z right), metres from the CG. */
   readonly eyeOffset: Vec3;
@@ -94,6 +109,11 @@ export class AircraftDefinition {
     this.role = json.role ?? '多用途航空器';
     this.features = json.features ?? '';
     this.visual = json.visual;
+    this.loadout = json.loadout ?? {
+      wing: { enabled: true, slotLimit: 2, capacity: 4 },
+      pod: { enabled: false, slotLimit: 0, capacity: 0 },
+      gameplay: { accelerationPenaltyPerUnit: 0.006, handlingPenaltyPerUnit: 0.004, maxPenalty: 0.12 },
+    };
     const visualExhaust = json.visual?.version === 3 ? json.visual.exhaust : undefined;
     const exhaust = visualExhaust ?? json.effects.exhaust;
     this.exhaust = {
@@ -126,6 +146,16 @@ export class AircraftDefinition {
     if (typeof o.key !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(o.key)) problems.push('key must be kebab-case text');
     if (typeof o.displayName !== 'string' || o.displayName.length === 0) problems.push('displayName is required');
     if (typeof o.description !== 'string') problems.push('description must be text');
+    const loadout = o.loadout;
+    if (loadout) {
+      for (const mount of ['wing', 'pod'] as const) {
+        const rule = loadout[mount];
+        if (!rule || typeof rule.enabled !== 'boolean' || !Number.isInteger(rule.slotLimit) || rule.slotLimit < 0 || rule.slotLimit > 12 || !isNum(rule.capacity) || rule.capacity < 0 || rule.capacity > 30) problems.push('loadout.' + mount + ' must define enabled, slotLimit 0..12 and capacity 0..30');
+        if (rule && !rule.enabled && (rule.slotLimit !== 0 || rule.capacity !== 0)) problems.push('loadout.' + mount + ' disabled mounts must have zero limits');
+      }
+      const g = loadout.gameplay;
+      if (!g || !isNum(g.accelerationPenaltyPerUnit) || g.accelerationPenaltyPerUnit < 0 || g.accelerationPenaltyPerUnit > 0.03 || !isNum(g.handlingPenaltyPerUnit) || g.handlingPenaltyPerUnit < 0 || g.handlingPenaltyPerUnit > 0.03 || !isNum(g.maxPenalty) || g.maxPenalty < 0 || g.maxPenalty > 0.2) problems.push('loadout.gameplay values are outside safe arcade tuning bounds');
+    }
     const c = o.cockpit;
     if (!c || !Array.isArray(c.eyeOffset) || c.eyeOffset.length !== 3 || !c.eyeOffset.every(isNum)) {
       problems.push('cockpit.eyeOffset must be [x, y, z]');
