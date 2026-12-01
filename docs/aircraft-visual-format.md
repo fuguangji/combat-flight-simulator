@@ -1,4 +1,4 @@
-# 飛機模型建模者手冊（V2）
+# 飛機模型建模者手冊（V3）
 
 > 本文件是飛機模型編輯器與遊戲端共用的建模規範。編輯器端副本位於 `editor/docs/aircraft-visual-format.md`；遊戲端副本位於 `docs/aircraft-visual-format.md`。兩份內容應同步維護。
 
@@ -17,9 +17,9 @@
 
 所有長度、位置和縮放都以公尺為單位；旋轉使用弧度。不要把「前方」誤設為 +Z，也不要把機翼左右方向放到 X 軸。
 
-## 2. V2 檔案結構
+## 2. V2 / V3 檔案結構
 
-每架飛機的飛行與座艙資料仍以 `src/aircraft/data/<aircraft-key>.json` 為準；外觀模型則獨立儲存為 `src/aircraft/visuals/<aircraft-key>.json`。編輯器只負責外觀建模，匯出時一律輸出純視覺 V2 JSON，不會包入或改動 `physics`、`cockpit`、`specs`。請將匯出結果存入 `src/aircraft/visuals/`，不要用它取代 `data` 中的完整機型資料。
+每架飛機的飛行與座艙資料仍以 `src/aircraft/data/<aircraft-key>.json` 為準；外觀模型則獨立儲存為 `src/aircraft/visuals/<aircraft-key>.json`。編輯器只負責外觀建模，匯出時無尾焰輸出純視覺 V2/V3 JSON、有尾焰輸出純視覺 V3 JSON，不會包入或改動 `physics`、`cockpit`、`specs`。請將匯出結果存入 `src/aircraft/visuals/`，不要用它取代 `data` 中的完整機型資料。
 
 遊戲載入外觀時，若機型資料內有 `visual` 會優先使用；否則讀取 `src/aircraft/visuals/<aircraft-key>.json`，最後才使用程序化預設模型。新建或修改外觀時，請以獨立的 `visuals` 檔案作為編輯器匯出目標。
 
@@ -48,7 +48,7 @@
 }
 ```
 
-- `version` 必須是 `2`。
+- `version: 2` 表示沒有尾焰設定；`version: 3` 表示具有 `exhaust` 欄位。\n- `version: 3` 的 `exhaust` 必須包含 `nozzles`、`flameColor`、`coreColor`、`smokeColor`、`length`、`width`、`afterburnerMultiplier`、`smokeDensity`、`powerThreshold`。\n- `nozzles` 是模型座標中的噴口位置，格式為 `[[x, y, z], ...]`，單位為公尺；其餘欄位皆為視覺渲染參數，不參與飛行物理。\n- 版本 1 舊資料仍會遷移為 V2；不會自動生成尾焰。
 - `components` 是階層節點；必須只有一個根節點，建議 ID 固定為 `aircraft-root`。
 - `parts` 是實際幾何；每個 part 必須指定存在的 `componentId`。
 - `aircraftKey` 必須與對應 `src/aircraft/data/*.json` 的 `key` 一致；它只用來識別這份外觀屬於哪架飛機。
@@ -103,7 +103,7 @@
 
 這些是目前範本的校準起點，不是所有機型都必須照抄。每架飛機都應依座椅實際位置微調眼點。
 
-**眼點設定位置：** `src/aircraft/data/<aircraft-data-file>.json` 的 `cockpit.eyeOffset`，格式為 `[x, y, z]`。這個欄位屬於機型設定，不是 V2 視覺 JSON 的 `parts` 欄位。
+**眼點設定位置：** `src/aircraft/data/<aircraft-data-file>.json` 的 `cockpit.eyeOffset`，格式為 `[x, y, z]`。這個欄位屬於機型設定，不是 V2/V3 視覺 JSON 的 `parts` 欄位。
 
 例如：
 
@@ -187,7 +187,7 @@
 
 ## 9. 匯入、匯出與生成規則
 
-- 編輯器匯出一律是純視覺 V2 JSON，不得包含外層完整機型的 `id`、`key`、`physics`、`cockpit` 或 `specs`。
+- 編輯器匯出一律是純視覺 V2/V3 JSON，不得包含外層完整機型的 `id`、`key`、`physics`、`cockpit` 或 `specs`。
 - 將檔案命名為 `<aircraft-key>.json`，並放進 `src/aircraft/visuals/`。
 - 專屬視覺 JSON 會優先於程序生成模型。
 - `scripts/generate-visual-assets.mjs` 會在開發、建置與 Pages CI 前，為尚無專屬檔案的機型生成 V2 預設模型；已存在的手工模型不會被覆蓋。
@@ -215,4 +215,4 @@ npm test -- --run tests/aircraft-builder.test.ts
 npm run build
 ```
 
-V2 的結構驗證會拒絕多個根節點、孤兒組件、循環父子關係、重複 ID、孤兒 Part、無效幾何尺寸及不合法動畫欄位。完成建模後仍須在遊戲中實際檢查第一人稱座艙視角；通過 JSON 驗證不等於視覺比例已經校準。
+V2/V3 的結構驗證會拒絕多個根節點、孤兒組件、循環父子關係、重複 ID、孤兒 Part、無效幾何尺寸及不合法動畫欄位。完成建模後仍須在遊戲中實際檢查第一人稱座艙視角；通過 JSON 驗證不等於視覺比例已經校準。
