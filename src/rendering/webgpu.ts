@@ -139,6 +139,7 @@ export class WebGPURenderer implements Renderer {
   private constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly device: GPUDevice,
+    private readonly format: GPUTextureFormat,
     private readonly context: GPUCanvasContext,
     private readonly ubo: GPUBuffer,
     private readonly sky: GPURenderPipeline,
@@ -233,7 +234,7 @@ export class WebGPURenderer implements Renderer {
     if (error) throw new Error(`WebGPU validation error: ${error.message}`);
 
     return new WebGPURenderer(
-      canvas, device, context, ubo, sky, ground, objects, bindGroups, vbo, ibo, instBuf,
+      canvas, device, format, context, ubo, sky, ground, objects, bindGroups, vbo, ibo, instBuf,
       scene.indices.length, scene.instanceCount,
     );
   }
@@ -295,6 +296,35 @@ export class WebGPURenderer implements Renderer {
     this.device.queue.submit([encoder.finish()]);
     this.stats.drawCalls = 3;
     this.stats.instances = this.instanceCount;
+  }
+
+
+  async renderToImageData(camera: CameraState, width: number, height: number): Promise<ImageData> {
+    const w = Math.max(1, Math.floor(width)), h = Math.max(1, Math.floor(height));
+    const color = this.device.createTexture({ size: [w, h], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    const depth = this.device.createTexture({ size: [w, h], format: DEPTH_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    packGlobals(camera, w / h, true, this.globals);
+    this.device.queue.writeBuffer(this.ubo, 0, this.globals.buffer, 0, GLOBALS_BYTES);
+    const encoder = this.device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: color.createView(), clearValue: { r: 0.72, g: 0.8, b: 0.88, a: 1 }, loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' } });
+    pass.setPipeline(this.sky); pass.setBindGroup(0, this.bindGroups[0]); pass.draw(3);
+    pass.setPipeline(this.objects); pass.setBindGroup(0, this.bindGroups[2]); pass.setVertexBuffer(0, this.vbo); pass.setVertexBuffer(1, this.instBuf); pass.setIndexBuffer(this.ibo, 'uint32'); pass.drawIndexed(this.indexCount, this.instanceCount);
+    pass.setPipeline(this.ground); pass.setBindGroup(0, this.bindGroups[1]); pass.draw(6); pass.end();
+    const bytesPerRow = Math.ceil((w * 4) / 256) * 256;
+    const readback = this.device.createBuffer({ size: bytesPerRow * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    encoder.copyTextureToBuffer({ texture: color }, { buffer: readback, bytesPerRow, rowsPerImage: h }, [w, h]);
+    this.device.queue.submit([encoder.finish()]);
+    await readback.mapAsync(GPUMapMode.READ);
+    const source = new Uint8Array(readback.getMappedRange());
+    const pixels = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const si = y * bytesPerRow + x * 4, di = ((h - 1 - y) * w + x) * 4;
+      if (this.format.startsWith('bgra')) { pixels[di] = source[si + 2]; pixels[di + 1] = source[si + 1]; pixels[di + 2] = source[si]; }
+      else { pixels[di] = source[si]; pixels[di + 1] = source[si + 1]; pixels[di + 2] = source[si + 2]; }
+      pixels[di + 3] = 255;
+    }
+    readback.unmap(); readback.destroy(); color.destroy(); depth.destroy();
+    return new ImageData(pixels, w, h);
   }
 
   dispose(): void {
