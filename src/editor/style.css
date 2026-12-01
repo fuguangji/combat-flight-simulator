@@ -66,3 +66,5 @@
 .missile-library-entry{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:7px 8px;text-align:left;white-space:normal;background:#202936}
 .missile-library-entry strong{font-size:10px;font-weight:600}
 .missile-library-entry small{font-size:9px;color:var(--muted)}
+
+#exhaust-inspector{background:#171e27}#exhaust-settings[hidden]{display:none}#exhaust-nozzles{font:10px/1.5 ui-monospace,monospace}
