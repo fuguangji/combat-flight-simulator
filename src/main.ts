@@ -268,6 +268,10 @@ async function boot(): Promise<void> {
     menuPanel.classList.remove('subpage-open');
   };
   let aircraftView: AircraftView | null = null;
+  const syncRuntimeLoadout = (definition: AircraftDefinition = aircraft): void => {
+    const selected = weaponCatalog.find((item) => item.id === selectedEquipment) ?? weaponCatalog[0];
+    if (selected) aircraftView?.setLoadout(definition, { id: selected.id, color: selected.color }, selectedMount, selectedMountCount);
+  };
   const applyAircraftChoice = (key: string): void => {
     const next = aircraftRegistry.find(key);
     if (!next || next === aircraft) return;
@@ -275,6 +279,7 @@ async function boot(): Promise<void> {
     hangarPreviewSelected = next;
     setHangarPreviewModel(next);
     aircraftView?.setAircraft(next);
+    syncRuntimeLoadout(next);
     aircraftSelect.value = aircraft.key;
     physics.setAircraft(aircraft.toPhysicsArray());
     window.dispatchEvent(new CustomEvent('cfs:aircraft', { detail: aircraft.key }));
@@ -462,12 +467,14 @@ async function boot(): Promise<void> {
       selectedMountCount = 1;
       try { localStorage.setItem('cfs.loadout.mount', selectedMount); localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
       setHangarPreviewModel(hangarPreviewSelected);
+      syncRuntimeLoadout();
       renderEquipment();
     });
     countSelect.addEventListener('change', () => {
       selectedMountCount = Number(countSelect.value);
       try { localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
       setHangarPreviewModel(hangarPreviewSelected);
+      syncRuntimeLoadout();
       renderEquipment();
     });
     loadoutControls.append(mountLabel, mountSelect, countLabel, countSelect, summary);
@@ -490,6 +497,7 @@ async function boot(): Promise<void> {
         try { localStorage.setItem('cfs.equipment', selectedEquipment); } catch { /* storage optional */ }
         window.dispatchEvent(new CustomEvent('cfs:equipment-select', { detail: { id: selectedEquipment } }));
         setHangarPreviewModel(hangarPreviewSelected);
+        syncRuntimeLoadout();
         renderEquipment();
       });
       card.append(title, desc, note, select);
@@ -539,6 +547,7 @@ async function boot(): Promise<void> {
   cockpit.setAircraft(aircraft.key);
   aircraftView = new AircraftView(stage, renderer);
   aircraftView.setAircraft(aircraft);
+  syncRuntimeLoadout();
   aircraftView.setVisible(false);
   let visualGear = 0;
   let visualCanopy = 0;
