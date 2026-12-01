@@ -220,7 +220,7 @@ const fillExhaustInspector = (): void => {
   setValue('exhaust-opacity', config.exhaust.opacity ?? 1);
   setValue('exhaust-pulse-rate', config.exhaust.pulseRate ?? 12.5);
   setValue('exhaust-pulse-amplitude', config.exhaust.pulseAmplitude ?? 0.04);
-  setValue('exhaust-flame-radius', config.exhaust.flameRadius ?? config.exhaust.width / 2);
+  setValue('exhaust-flame-radius', config.exhaust.flameRadius ?? Math.max(0.03, config.exhaust.width / 2));
   setValue('exhaust-flame-turbulence', config.exhaust.flameTurbulence ?? 0.18);
   setValue('exhaust-light-intensity', config.exhaust.lightIntensity ?? 3.5);
   setValue('exhaust-light-range', config.exhaust.lightRange ?? 24);
