@@ -84,6 +84,9 @@
         </div>
         <div class="animation-preview">
           <div class="animation-preview-head"><strong>動畫測試台</strong><button id="animation-reset" type="button">重設</button></div>
+          <div class="animation-sliders" id="exhaust-animation-sliders">
+            <label>尾焰預覽強度 <input id="exhaust-preview-power" type="range" min="0" max="1" step="0.01" value="0.85" /></label>
+          </div>
           <div class="animation-sliders" id="aircraft-animation-sliders">
             <label>俯仰 <input id="anim-pitch" type="range" min="-1" max="1" step="0.01" value="0" /></label>
             <label>滾轉 <input id="anim-roll" type="range" min="-1" max="1" step="0.01" value="0" /></label>
@@ -119,6 +122,25 @@
           </div>
           <div id="missile-animation-axis-tools" class="field-grid" hidden><label>動畫軸<select id="missile-animation-axis"><option value="x">X 軸</option><option value="y">Y 軸</option><option value="z">Z 軸</option></select></label><label>最小值<input id="missile-animation-min" type="number" step="0.1" /></label><label>最大值<input id="missile-animation-max" type="number" step="0.1" /></label></div>
           <p>請將組件原點放在轉軸位置；角度是相對於組件基準姿態的偏移量。</p>
+        </form>
+        <form id="exhaust-inspector" class="inspector" style="border-top:1px solid var(--line);max-height:48%;flex:none;overflow:auto" hidden>
+          <div class="section-label">引擎尾焰（純視覺設定）</div>
+          <label class="check-line"><input id="exhaust-enabled" type="checkbox" /> 啟用 V3 尾焰設定</label>
+          <div id="exhaust-settings" hidden>
+            <label>噴口位置（JSON；模型座標 X/Y/Z，公尺）<textarea id="exhaust-nozzles" rows="3" spellcheck="false"></textarea></label>
+            <div class="field-grid material-grid">
+              <label>外焰顏色<input id="exhaust-flame-color" type="color" /></label>
+              <label>焰心顏色<input id="exhaust-core-color" type="color" /></label>
+              <label>煙霧顏色<input id="exhaust-smoke-color" type="color" /></label>
+            </div>
+            <div class="field-grid">
+              <label>尾焰長度（m）<input id="exhaust-length" type="number" min="0.2" max="5" step="0.05" /></label>
+              <label>尾焰寬度（m）<input id="exhaust-width" type="number" min="0.05" max="1.2" step="0.01" /></label>
+              <label>加力外觀倍率<input id="exhaust-afterburner" type="number" min="1" max="4" step="0.05" /></label>
+              <label>煙霧密度<input id="exhaust-smoke-density" type="number" min="0" max="1" step="0.01" /></label>
+              <label>顯示門檻<input id="exhaust-threshold" type="number" min="0" max="0.9" step="0.01" /></label>
+            </div>
+          </div>
         </form>
         <form id="inspector" class="inspector" hidden>
           <label>零件名稱<input id="part-name" type="text" autocomplete="off" /></label>
