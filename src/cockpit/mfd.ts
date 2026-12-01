@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { quatRotate } from '../core/math';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import type { CameraState } from '../rendering/Renderer';
-import { WebGL2Renderer } from '../rendering/webgl2';
+import type { Renderer } from '../rendering/Renderer';
+import type { AircraftDefinition } from '../aircraft/registry';
 
 type LeftMode = 'MAP' | 'POD';
 type RightMode = 'RADAR' | 'FLIGHT';
@@ -29,8 +30,11 @@ export class CockpitMfd {
   private sensorSweep = 0;
   private disposed = false;
   private podCanvas = document.createElement('canvas');
-  private podRenderer: WebGL2Renderer | null = null;
-  private podRendererPromise: Promise<void> | null = null;
+  private worldRenderer: Renderer | null = null;
+  private podOffset: [number, number, number] = [0, -0.45, 0];
+  private podBaseFov = 58 * Math.PI / 180;
+  private podFov = this.podBaseFov;
+  private annotations: Array<{ id: string; x: number; y: number; label?: string; type?: string }> = [];
 
   private readonly frame = (): void => {
     if (this.disposed) return;
@@ -67,6 +71,7 @@ export class CockpitMfd {
     window.addEventListener('cfs:landing-guidance', this.onLandingGuidance);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('cfs:flight-start', this.onFlightStart);
+    window.addEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
   }
 
   private addScreen(name: string, texture: THREE.CanvasTexture, lateral: number): THREE.Mesh {
@@ -94,7 +99,6 @@ export class CockpitMfd {
     if (hit.object === this.leftScreen) {
       if (y < 264) return false;
       this.leftMode = x < 256 ? 'MAP' : 'POD';
-      if (this.leftMode === 'POD') void this.ensurePodRenderer();
       this.frame();
       return true;
     }
@@ -113,35 +117,27 @@ export class CockpitMfd {
     return false;
   }
 
-  private ensurePodRenderer(): Promise<void> {
-    if (this.podRenderer) return Promise.resolve();
-    if (this.podRendererPromise) return this.podRendererPromise;
-    this.podRendererPromise = WebGL2Renderer.create(this.podCanvas).then((renderer) => {
-      if (this.disposed) { renderer.dispose(); return; }
-      this.podRenderer = renderer;
-      renderer.resize(256, 160);
-      this.frame();
-    }).catch(() => {
-      // The primary flight view remains available if a second low-resolution WebGL context is unavailable.
-    });
-    return this.podRendererPromise;
-  }
-
   private makePodCamera(): CameraState | null {
     const s = this.snapshot;
     if (!s) return null;
     const q = s.orientation;
-    const offset = quatRotate(q, [1.15, -0.28, 0.48]);
+    const offset = quatRotate(q, this.podOffset);
     const position = [s.position[0] + offset[0], s.position[1] + offset[1], s.position[2] + offset[2]] as [number, number, number];
-    const forward = quatRotate(q, [1, -0.10, 0]);
-    const up = quatRotate(q, [0, 1, 0]);
+    const forward = quatRotate(q, [0, -1, 0]);
+    const up = quatRotate(q, [1, 0, 0]);
     const right = quatRotate(q, [0, 0, 1]);
     const normalize = (v: [number, number, number]): [number, number, number] => {
       const n = Math.hypot(...v) || 1;
       return [v[0] / n, v[1] / n, v[2] / n];
     };
-    return { position, forward: normalize(forward), up: normalize(up), right: normalize(right), fovY: 48 * Math.PI / 180 };
+    return { position, forward: normalize(forward), up: normalize(up), right: normalize(right), fovY: this.podFov };
   }
+
+  setWorldRenderer(renderer: Renderer): void { this.worldRenderer = renderer; }
+  setAircraft(definition: AircraftDefinition): void { this.podOffset = [...definition.podCamera.offset]; this.podBaseFov = definition.podCamera.fovY; this.podFov = this.podBaseFov; this.frame(); }
+  isPodMode(): boolean { return this.leftMode === 'POD'; }
+  adjustPodZoom(scale: number): void { if (this.leftMode === 'POD' && Number.isFinite(scale) && scale > 0) { this.podFov = Math.max(25 * Math.PI / 180, Math.min(100 * Math.PI / 180, this.podFov / scale)); this.frame(); } }
+  private onPodAnnotations = (event: CustomEvent<Array<{ id: string; x: number; y: number; label?: string; type?: string }>>): void => { this.annotations = Array.isArray(event.detail) ? event.detail.filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y)) : []; this.frame(); };
 
   private onFlightSnapshot = (event: Event): void => {
     const detail = (event as CustomEvent<FlightEventDetail>).detail;
@@ -158,7 +154,7 @@ export class CockpitMfd {
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === 'Digit1' || event.code === 'KeyV') this.leftMode = 'MAP';
-    else if (event.code === 'Digit2' || event.code === 'KeyM') { this.leftMode = 'POD'; void this.ensurePodRenderer(); }
+    else if (event.code === 'Digit2' || event.code === 'KeyM') this.leftMode = 'POD';
     else if (event.code === 'Digit3' || event.code === 'KeyB') this.rightMode = 'RADAR';
     else if (event.code === 'Digit4') this.rightMode = 'FLIGHT';
     else return;
@@ -170,6 +166,7 @@ export class CockpitMfd {
     this.landing = null;
     this.leftMode = 'MAP';
     this.rightMode = 'RADAR';
+    this.podFov = this.podBaseFov;
     this.frame();
   };
 
@@ -255,11 +252,14 @@ export class CockpitMfd {
         ctx.textAlign = 'right';
         ctx.fillText(`HDG ${String(hdg).padStart(3, '0')}°`, 488, 252);
       } else ctx.fillText('WAITING FOR FLIGHT DATA', 24, 252);
-    } else if (this.snapshot && this.podRenderer) {
+    } else if (this.snapshot && this.worldRenderer?.renderToImageData) {
       const camera = this.makePodCamera();
       if (camera) {
-        this.podRenderer.render(camera);
-        ctx.drawImage(this.podCanvas, 22, 62, 468, 180);
+        const frame = this.worldRenderer.renderToImageData(camera, 256, 160);
+        const pixels = frame.data;
+        for (let i = 0; i < pixels.length; i += 4) { const y = Math.round(pixels[i] * 0.2126 + pixels[i + 1] * 0.7152 + pixels[i + 2] * 0.0722); pixels[i] = pixels[i + 1] = pixels[i + 2] = y; }
+        this.podCanvas.getContext('2d')?.putImageData(frame, 0, 0);
+        ctx.imageSmoothingEnabled = false; ctx.drawImage(this.podCanvas, 22, 62, 468, 180); this.drawPodAnnotations(ctx);
       }
       ctx.fillStyle = '#a8ffc9';
       ctx.font = '13px ui-monospace, monospace';
@@ -270,10 +270,12 @@ export class CockpitMfd {
       ctx.font = '17px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(this.snapshot ? 'INITIALIZING POD VIDEO…' : 'WAITING FOR FLIGHT DATA', 256, 150);
-      if (this.leftMode === 'POD') void this.ensurePodRenderer();
+      if (this.leftMode === 'POD' && !this.worldRenderer?.renderToImageData) ctx.fillText('POD FEED NOT AVAILABLE ON THIS RENDERER', 256, 178);
     }
     this.drawLeftFooter(ctx);
   }
+
+  private drawPodAnnotations(ctx: CanvasRenderingContext2D): void { ctx.save(); for (const a of this.annotations) { const x = 22 + Math.max(0, Math.min(1, a.x)) * 468, y = 62 + Math.max(0, Math.min(1, a.y)) * 180; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - 10, y); ctx.lineTo(x + 10, y); ctx.moveTo(x, y - 10); ctx.lineTo(x, y + 10); ctx.stroke(); if (a.label) { ctx.font = '11px ui-monospace, monospace'; ctx.fillText(a.label, x + 10, y - 8); } } ctx.restore(); }
 
   private drawRight(now: number): void {
     const ctx = this.rightContext;
@@ -365,7 +367,7 @@ export class CockpitMfd {
     window.removeEventListener('cfs:landing-guidance', this.onLandingGuidance);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('cfs:flight-start', this.onFlightStart);
-    this.podRenderer?.dispose();
+    window.removeEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
     this.leftTexture.dispose();
     this.rightTexture.dispose();
     this.group.traverse((object) => {
