@@ -283,6 +283,7 @@ async function boot(): Promise<void> {
     showAircraft();
     try { localStorage.setItem('cfs.aircraft', aircraft.key); } catch { /* storage optional */ }
     renderHangar();
+    renderEquipment();
   };
   let hangarRoster: HTMLDivElement | null = null;
   let hangarDetailTitle: HTMLElement | null = null;
