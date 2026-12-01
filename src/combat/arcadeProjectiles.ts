@@ -758,6 +758,16 @@ export class ArcadeProjectileSystem {
     if (mode === 'menu' && this.lastMode !== 'menu') this.resetFlight();
     this.lastMode = mode;
     this.updateAirEntities(mode, now);
+    const selected = this.selectedContact();
+    window.dispatchEvent(new CustomEvent('cfs:follow-target-state', {
+      detail: selected ? {
+        id: selected.id,
+        kind: selected.kind,
+        alive: selected.alive,
+        position: [...selected.position],
+        velocity: [...selected.velocity],
+      } : null,
+    }));
     this.projectileScene.render(
       this.latestCamera,
       this.simulation.missiles,
