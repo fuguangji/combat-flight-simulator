@@ -4,14 +4,18 @@ import { createModularAircraft, normalizeAircraftVisualConfig, type AircraftVisu
 
 type SavedMissileVisualAsset = { kind: 'missile-visual'; version: 1; id: string; visual: AircraftVisualInput };
 const savedMissileVisualModules = import.meta.glob('./weapon-visuals/models/*.json', { eager: true, import: 'default' }) as Record<string, SavedMissileVisualAsset>;
+export function parseSavedMissileVisualAsset(id: string, raw: unknown): AircraftVisualConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('導彈外觀資產根節點必須是物件');
+  const asset = raw as Partial<SavedMissileVisualAsset>;
+  if (asset.kind !== 'missile-visual' || asset.version !== 1 || asset.id !== id || !asset.visual) {
+    throw new Error(`導彈外觀資產格式錯誤：預期 ID「${id}」的 missile-visual v1`);
+  }
+  return normalizeAircraftVisualConfig(asset.visual);
+}
 const loadSavedMissileVisual = (id: string): AircraftVisualConfig | null => {
   const path = Object.keys(savedMissileVisualModules).find((candidate) => candidate.endsWith(`/${id}.json`));
   if (!path) return null;
-  const asset = savedMissileVisualModules[path];
-  if (asset.kind !== 'missile-visual' || asset.version !== 1 || asset.id !== id || !asset.visual) {
-    throw new Error(`導彈外觀資產格式錯誤：${path}`);
-  }
-  return normalizeAircraftVisualConfig(asset.visual);
+  return parseSavedMissileVisualAsset(id, savedMissileVisualModules[path]);
 };
 import { KitBuilder, glowMat, hexToNumber, instantiate, mixColor, stdMat, type Anchor, type ModelKit, type V3 } from './modelKit';
 
