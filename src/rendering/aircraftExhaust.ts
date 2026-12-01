@@ -48,6 +48,7 @@ export class AircraftExhaustEffect {
   private readonly smokeMaterial: THREE.PointsMaterial;
   private readonly layers: FlameLayer[];
   private readonly smokePositions: Float32Array;
+  private readonly smokeAges: Float32Array;
   private readonly smokeNozzles: Nozzle[];
   private readonly particlesPerNozzle = 64;
   private readonly smokeLifetime: number;
@@ -96,13 +97,38 @@ export class AircraftExhaustEffect {
     this.smokeLifetime = Math.max(3, parameters.smokeLifetimeSeconds ?? 9);
     this.smokeSpread = Math.max(0.1, parameters.smokeSpread ?? 1.8);
     this.smokeDrift = Math.max(2, parameters.smokeDriftDistance ?? 15);
-    this.smokeMaterial = new THREE.PointsMaterial({
-      color: parameters.smokeColor,
-      size: parameters.smokeSize ?? (0.42 + parameters.smokeDensity * 0.32),
-      sizeAttenuation: true,
+    this.smokeMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(parameters.smokeColor) },
+        uOpacity: { value: 0 },
+        uSize: { value: parameters.smokeSize ?? 24 },
+      },
+      vertexShader: `
+        attribute float aAge;
+        varying float vAge;
+        void main() {
+          vAge = aAge;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          gl_PointSize = clamp(uSize * (0.72 + aAge * 1.25) / max(0.8, -mvPosition.z * 0.035), 2.0, 48.0);
+        }
+      `.replace('void main()', 'uniform float uSize;\\nvoid main()'),
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying float vAge;
+        void main() {
+          float radius = length(gl_PointCoord - vec2(0.5));
+          float softEdge = 1.0 - smoothstep(0.18, 0.5, radius);
+          float fade = 1.0 - smoothstep(0.42, 1.0, vAge);
+          float alpha = softEdge * fade * uOpacity;
+          if (alpha < 0.008) discard;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0,
       depthWrite: false,
+      depthTest: true,
       toneMapped: false,
     });
 
@@ -111,7 +137,9 @@ export class AircraftExhaustEffect {
       Array.from({ length: this.particlesPerNozzle }, () => nozzle),
     );
     this.smokePositions = new Float32Array(this.smokeNozzles.length * 3);
+    this.smokeAges = new Float32Array(this.smokeNozzles.length);
     this.smokeGeometry.setAttribute('position', new THREE.BufferAttribute(this.smokePositions, 3));
+    this.smokeGeometry.setAttribute('aAge', new THREE.BufferAttribute(this.smokeAges, 1));
     const smoke = new THREE.Points(this.smokeGeometry, this.smokeMaterial);
     smoke.name = 'aircraft-exhaust-smoke';
     smoke.frustumCulled = false;
@@ -157,19 +185,21 @@ export class AircraftExhaustEffect {
     const smokeIntensity = smokeEnabled
       ? this.parameters.smokeDensity * smoothstep(0.18, 0.72, power) * (afterburner ? 1.12 : 1)
       : 0;
-    this.smokeMaterial.opacity = clamp(smokeIntensity * (this.parameters.smokeOpacity ?? 0.78), 0, 0.78);
+    this.smokeMaterial.uniforms.uOpacity.value = clamp(smokeIntensity * (this.parameters.smokeOpacity ?? 0.78), 0, 0.78);
     for (let i = 0; i < this.smokeNozzles.length; i++) {
       const nozzle = this.smokeNozzles[i];
       const localIndex = i % this.particlesPerNozzle;
       const age = ((this.elapsed / this.smokeLifetime) + localIndex / this.particlesPerNozzle) % 1;
       const spread = age * this.smokeSpread * (0.55 + this.parameters.smokeDensity * 0.7);
       const offset = i * 3;
+      this.smokeAges[i] = age;
       // Start beyond the flame tip, not inside the bright flame cone.
       this.smokePositions[offset] = nozzle[0] - baseLength * 1.38 - 0.65 - age * this.smokeDrift;
       this.smokePositions[offset + 1] = nozzle[1] + Math.sin(this.elapsed * 0.7 + i * 1.83) * spread;
       this.smokePositions[offset + 2] = nozzle[2] + Math.cos(this.elapsed * 0.63 + i * 2.11) * spread;
     }
     (this.smokeGeometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.smokeGeometry.getAttribute('aAge') as THREE.BufferAttribute).needsUpdate = true;
     this.group.visible = active && power > 0.025 && (intensity > 0.01 || smokeIntensity > 0.01);
   }
 
