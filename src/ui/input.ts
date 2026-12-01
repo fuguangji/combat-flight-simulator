@@ -12,6 +12,7 @@ export class KeyboardControls {
   readonly state: ControlInput;
   onReset: (() => void) | null = null;
   onManualInput: (() => void) | null = null;
+  onThrottleInput: (() => void) | null = null;
   onPause: (() => void) | null = null;
   /** Enter / Space: confirm the primary action of whatever overlay is showing. */
   onConfirm: (() => void) | null = null;
@@ -29,6 +30,7 @@ export class KeyboardControls {
     window.addEventListener('keydown', (e) => {
       if (GAME_KEYS.has(e.code)) e.preventDefault();
       if (STICK_KEYS.has(e.code)) this.onManualInput?.();
+      if (e.code === 'KeyW' || e.code === 'KeyS') this.onThrottleInput?.();
       if (!e.repeat) {
         if (e.code === 'KeyR') this.onReset?.();
         else if (e.code === 'KeyN') this.onSkip?.();
