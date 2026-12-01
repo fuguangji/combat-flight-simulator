@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { AircraftDefinition } from '../aircraft/registry';
+import { aircraftRegistry, type AircraftDefinition } from '../aircraft/registry';
+import type { AircraftSnapshot } from '../physics/stateLayout';
 import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
 import { CockpitMfd } from './mfd';
@@ -17,7 +18,11 @@ export class AircraftView {
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 500);
+  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100_000);
+  private readonly trafficRoot = new THREE.Group();
+  private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController }>();
+  private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> = [];
+  private playerSnapshot: AircraftSnapshot | null = null;
   private model: THREE.Group | null = null;
   private controller: AircraftModelController | null = null;
   private cockpitControlGroups: THREE.Group[] = [];
@@ -59,10 +64,13 @@ export class AircraftView {
     const fill = new THREE.DirectionalLight(0x8bcdb2, 0.75);
     fill.position.set(-5, 2, -6);
     this.scene.add(fill);
+    this.scene.add(this.trafficRoot);
     this.camera.position.set(0, 0, 0);
     this.resize();
     new ResizeObserver(() => this.resize()).observe(host);
     window.addEventListener('cfs:touch-mode', this.syncMfdVisibility);
+    window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot as EventListener);
+    window.addEventListener('cfs:aircraft-traffic-visuals', this.onTrafficVisuals as EventListener);
   }
 
   setAircraft(definition: AircraftDefinition): void {
@@ -142,7 +150,71 @@ export class AircraftView {
     return hit?.object.userData.control ?? null;
   }
 
-  private syncMfdVisibility = (): void => {
+  private onFlightSnapshot = (event: CustomEvent<{ snapshot?: AircraftSnapshot }>): void => {
+    if (event.detail?.snapshot) this.playerSnapshot = event.detail.snapshot;
+  };
+
+  private onTrafficVisuals = (event: CustomEvent<{ traffic?: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> }>): void => {
+    this.trafficSnapshots = event.detail?.traffic ?? [];
+  };
+
+  private updateTrafficModels(deltaSeconds: number): void {
+    const player = this.playerSnapshot;
+    if (!player) return;
+    const present = new Set<string>();
+    const playerRotation = new THREE.Quaternion(...player.orientation).normalize();
+    const worldToBody = playerRotation.clone().invert();
+    const bodyToThree = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+    const playerPosition = new THREE.Vector3(...player.position);
+
+    for (const traffic of this.trafficSnapshots) {
+      const definition = aircraftRegistry.find(traffic.aircraftKey);
+      if (!definition || traffic.snapshot.crashed || traffic.snapshot.landed) continue;
+      present.add(traffic.id);
+      let visual = this.trafficModels.get(traffic.id);
+      if (!visual || visual.root.userData.aircraftKey !== traffic.aircraftKey) {
+        if (visual) this.disposeTrafficModel(traffic.id, visual);
+        const loaded = loadAircraftVisual(definition.key, definition.id);
+        const root = new THREE.Group();
+        root.name = `traffic-aircraft:${traffic.id}`;
+        root.userData.aircraftKey = definition.key;
+        root.add(loaded.model);
+        this.trafficRoot.add(root);
+        visual = { root, controller: new AircraftModelController(loaded.model, loaded.config.components) };
+        this.trafficModels.set(traffic.id, visual);
+      }
+
+      const state = traffic.snapshot;
+      const relativePosition = new THREE.Vector3(...state.position)
+        .sub(playerPosition)
+        .applyQuaternion(worldToBody)
+        .applyQuaternion(bodyToThree);
+      const relativeRotation = worldToBody.clone().multiply(new THREE.Quaternion(...state.orientation).normalize());
+      visual.root.position.copy(relativePosition);
+      visual.root.quaternion.copy(bodyToThree).multiply(relativeRotation);
+      visual.root.visible = relativePosition.lengthSq() < 50_000 * 50_000;
+      visual.controller.setControls({ pitch: state.elevator });
+      visual.controller.update(deltaSeconds);
+    }
+
+    for (const [id, visual] of this.trafficModels) {
+      if (!present.has(id)) this.disposeTrafficModel(id, visual);
+    }
+  }
+
+  private disposeTrafficModel(id: string, visual: { root: THREE.Group; controller: AircraftModelController }): void {
+    this.trafficRoot.remove(visual.root);
+    visual.root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
+      else mesh.material.dispose();
+    });
+    this.trafficModels.delete(id);
+  }
+
+  private syncMfdVisibility = (): void {
     // MFDs are physical cockpit screens on desktop and mobile alike.
     this.mfd.group.visible = true;
   };
@@ -210,6 +282,7 @@ export class AircraftView {
     this.camera.rotation.set(pitch, -yaw, 0, 'YXZ');
     this.camera.updateMatrixWorld(true);
     this.controller?.update(deltaSeconds);
+    this.updateTrafficModels(deltaSeconds);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -223,6 +296,9 @@ export class AircraftView {
     this.renderer.dispose();
     this.mfd.dispose();
     window.removeEventListener('cfs:touch-mode', this.syncMfdVisibility);
+    window.removeEventListener('cfs:flight-snapshot', this.onFlightSnapshot as EventListener);
+    window.removeEventListener('cfs:aircraft-traffic-visuals', this.onTrafficVisuals as EventListener);
+    for (const [id, visual] of [...this.trafficModels]) this.disposeTrafficModel(id, visual);
     this.canvas.remove();
   }
 
