@@ -762,6 +762,8 @@ async function boot(): Promise<void> {
     });
     physics.setCanopy(false);
     autopilot.enabled = false;
+    autopilot.mode = 'hold';
+    autopilot.targetId = null;
     publishAutopilotState();
     input.reset(0); // runway start: engines idle until the pilot advances the throttle
     lastSent = { ...input.state, throttle: -1 };
@@ -1170,6 +1172,8 @@ async function boot(): Promise<void> {
           stats.minAlt = Math.min(stats.minAlt, snap.altitude);
         } else if (mode === 'flying') {
           autopilot.enabled = false;
+          autopilot.mode = 'hold';
+          autopilot.targetId = null;
           publishAutopilotState();
           setMode('crashed');
           crashedAtMs = now;
