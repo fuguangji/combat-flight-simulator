@@ -268,7 +268,7 @@ export class ArcadeProjectileSystem {
       const heading = baseHeading + (index - (contacts.length - 1) / 2) * 0.3;
       const entity = new CombatAircraftEntity(
         contact.id, contact.position, heading, 0.035 + index * 0.006,
-        altitude, aircraft.startSpeed,
+        altitude, aircraft.startSpeed, undefined, 0.65 + Math.random() * 0.3,
       );
       this.airEntities.set(contact.id, entity);
       await entity.start(this.wasmUrl, aircraft);
@@ -310,12 +310,12 @@ export class ArcadeProjectileSystem {
     const heading = Math.random() < 0.5 ? 0 : Math.PI;
     const startZ = runway.cz + (heading === 0 ? runway.halfLen - 170 : -runway.halfLen + 170);
     const ground = sampleTerrain(runway.cx, startZ).height;
-    const position: Vec3 = [runway.cx, ground + 2, startZ];
+    const position: Vec3 = [runway.cx, ground + 24, startZ];
     const contact = this.simulation.getContact(id);
     if (!contact) return;
     this.simulation.respawnAirContact(id, aircraft.displayName.toUpperCase(), position);
     const altitude = Math.max(ground + 1500, 1500);
-    const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, 0);
+    const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, aircraft.startSpeed * 0.72, 0.65 + Math.random() * 0.3);
     this.airEntities.set(id, entity);
     try {
       await entity.start(this.wasmUrl, aircraft);
@@ -369,7 +369,7 @@ export class ArcadeProjectileSystem {
         Math.abs(state.position[2] - z) < 34 &&
         state.position[1] < terrain + height + 3,
       );
-      if (state.crashed || (!state.landed && state.position[1] <= terrain + 3) || hitBuilding) {
+      if (state.crashed || (!state.landed && state.airspeed > 25 && state.position[1] <= terrain + 3) || hitBuilding) {
         this.crashAiAircraft(id, now, hitBuilding ? '建築物碰撞' : '地形／失速墜毀');
       } else if (state.landed) {
         entity.pause();
