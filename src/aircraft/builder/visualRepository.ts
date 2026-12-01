@@ -14,6 +14,43 @@ const visualModules: Record<string, unknown> = import.meta.glob('../visuals/*.js
   import: 'default',
 });
 
+/**
+ * Apply the Apollo-Castle37 canopy as the shared visual standard.
+ * Aircraft-specific canopy anchor positions are retained; geometry, frame,
+ * rails and the 70-degree opening animation come from the canonical asset.
+ */
+function applyStandardCanopy(config: AircraftVisualConfig): AircraftVisualConfig {
+  const canonicalRaw = visualModules['../visuals/apollo-castle-37.json'] as AircraftVisualInput | undefined;
+  if (!canonicalRaw) throw new Error('缺少 Apollo-Castle37 標準座艙罩模型');
+  const canonical = normalizeAircraftVisualConfig(canonicalRaw);
+  const source = canonical.components.find((component) => component.id === 'component-canopy');
+  if (!source) throw new Error('Apollo-Castle37 標準模型缺少 component-canopy');
+
+  const existing = config.components.find((component) =>
+    component.id === 'component-canopy' || /cockpit-canopy|座艙罩/i.test(component.id + ' ' + component.name),
+  );
+  const root = config.components.find((component) => !component.parent);
+  if (!root) throw new Error('座艙模型缺少根組件');
+
+  const canopy = structuredClone(source);
+  canopy.parent = root.id;
+  canopy.position = existing?.position ? [...existing.position] as [number, number, number] : [...source.position ?? [0, 0, 0]];
+  canopy.rotation = existing?.rotation ? [...existing.rotation] as [number, number, number] : [...source.rotation ?? [0, 0, 0]];
+  // Keep Apollo-Castle37's canonical proportions and animation range.
+  canopy.scale = [...source.scale ?? [1, 1, 1]];
+  canopy.animation = { channel: 'canopy', axis: 'z', min: 0, max: 1.2217304763960306 };
+
+  const removedIds = new Set(config.components
+    .filter((component) => /canopy|座艙罩/i.test(component.id + ' ' + component.name))
+    .map((component) => component.id));
+  config.components = config.components.filter((component) => !removedIds.has(component.id));
+  config.components.push(canopy);
+  config.parts = config.parts.filter((part) => !removedIds.has(part.componentId) && !/canopy|座艙罩/i.test(part.id + ' ' + (part.name ?? '')));
+  const canonicalParts = canonical.parts.filter((part) => part.componentId === source.id);
+  config.parts.push(...canonicalParts.map((part) => structuredClone(part)));
+  return config;
+}
+
 export interface AircraftVisualLoadResult {
   config: AircraftVisualConfig;
   model: THREE.Group;
