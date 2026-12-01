@@ -5,6 +5,7 @@ import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
 import { CockpitMfd } from './mfd';
 import { AircraftExhaustEffect } from '../rendering/aircraftExhaust';
+import { AircraftCrashEffect } from '../rendering/aircraftCrash';
 import { AircraftEquipmentEntities, type RuntimeMount, type WorldEquipmentEntity } from '../aircraft/loadoutEntities';
 import type { Vec3 } from '../core/math';
 import type { Renderer } from '../rendering/Renderer';
@@ -29,6 +30,8 @@ export class AircraftView {
   private model: THREE.Group | null = null;
   private controller: AircraftModelController | null = null;
   private playerExhaust: AircraftExhaustEffect | null = null;
+  private crashEffect: AircraftCrashEffect | null = null;
+  private crashActive = false;
   private equipmentEntities: AircraftEquipmentEntities | null = null;
   private cockpitControlGroups: THREE.Group[] = [];
   private readonly mfd = new CockpitMfd();
@@ -103,6 +106,8 @@ export class AircraftView {
       }
     });
     this.scene.add(this.model);
+    this.crashEffect = new AircraftCrashEffect(this.scene, this.model);
+    this.crashActive = false;
     this.attachCockpitControls();
     this.attachMfd();
     this.controller = new AircraftModelController(this.model, loaded.config.components);
@@ -326,7 +331,17 @@ export class AircraftView {
     this.camera.rotation.set(pitch, -yaw, 0, 'YXZ');
     this.camera.updateMatrixWorld(true);
     this.controller?.update(deltaSeconds);
-    if (this.playerSnapshot) this.playerExhaust?.update(this.playerSnapshot, deltaSeconds);
+    if (this.playerSnapshot) {
+      this.playerExhaust?.update(this.playerSnapshot, deltaSeconds);
+      if (this.playerSnapshot.crashed && !this.crashActive) {
+        this.crashEffect?.trigger();
+        this.crashActive = true;
+      } else if (!this.playerSnapshot.crashed && this.crashActive) {
+        this.crashEffect?.reset();
+        this.crashActive = false;
+      }
+    }
+    this.crashEffect?.update(deltaSeconds);
     this.updateTrafficModels(deltaSeconds);
     this.renderer.render(this.scene, this.camera);
   }
