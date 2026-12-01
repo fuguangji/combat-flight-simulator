@@ -208,7 +208,7 @@ V3 範例：
 - `visualOnly`:必須為 `true`，表示此檔案只供外觀渲染。
 - `modelPreset`:選擇 `weaponModels.ts` 中的原創程序化造型。
 - `palette`、`style`:外殼配色與美術描述。
-- `exhaust`:同一份外觀資產中的尾焰設定，包括噴口視覺位置、外焰／焰心／光暈顏色、長寬、脈動與煙霧顯示選項。這些值只控制圖鑑動畫與匯出的視覺網格。
+- `exhaust`:同一份外觀資產中的尾焰設定，包括噴口視覺位置、外焰／焰心／光暈顏色、長寬、焰心比例、透明度、脈動與煙霧顯示選項。這些值只控制圖鑑動畫與匯出的視覺網格。
 
 編輯器匯出的完整可編輯模型 JSON，請存為 `src/encyclopedia/weapon-visuals/models/<id>.json`（例如 `models/nova17.json`）。這個檔案使用 `{"kind":"missile-visual","version":1,"id":"nova17","visual":{...}}` 外層格式；原本的 `src/encyclopedia/weapon-visuals/<id>.json` 仍保留配色、預設造型與圖鑑尾焰美術設定，兩者用途不同。共用模型載入器會優先讀取 `models/` 中的編輯器模型，沒有該檔案時才使用程序化預設。
 
@@ -230,6 +230,10 @@ V3 的 `exhaust` 可使用下列煙霧欄位；它們只控制視覺粒子，不
 | `smokeLifetimeSeconds` | 粒子可見時間 | 3–15 秒 |
 | `smokeSpread` | 煙霧橫向擴散尺度 | 0.1–4 |
 | `smokeDriftDistance` | 粒子沿機體後方延伸的視覺距離 | 2–30 |
+| `haloColor` | 尾焰光暈顏色 | `#RRGGBB` |
+| `coreLengthRatio` / `coreWidthRatio` | 焰心相對外焰的長寬比例 | 0.1–1 |
+| `opacity` | 尾焰整體透明度 | 0–1 |
+| `pulseRate` / `pulseAmplitude` | 尾焰脈動頻率與幅度 | 0–30 / 0–0.5 |
 
 煙霧粒子從火焰尾端之外生成，避免被火焰遮住；以固定大小的粒子池重複使用，並以較長生命週期形成連續煙帶。舊機型未提供新欄位時，渲染器會使用內建預設值。
 
