@@ -40,6 +40,40 @@ interface FlameLayer {
   opacity: number;
 }
 
+const createFlameMaterial = (color: THREE.Color, opacity = 0): THREE.MeshBasicMaterial => {
+  const material = new THREE.MeshBasicMaterial({
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    color,
+    opacity,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uExhaustTime = { value: 0 };
+    shader.uniforms.uExhaustTurbulence = { value: 0.18 };
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\\nuniform float uExhaustTime;\\nuniform float uExhaustTurbulence;',
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      float flameAxis = position.y + 0.5;
+      float flameWaveA = sin(flameAxis * 21.0 - uExhaustTime * 8.7 + position.x * 8.0);
+      float flameWaveB = cos(flameAxis * 13.0 + uExhaustTime * 6.1 + position.z * 10.0);
+      float flameDistortion = (flameWaveA * 0.62 + flameWaveB * 0.38) * uExhaustTurbulence;
+      transformed.xz *= 1.0 + flameDistortion * 0.2;
+      transformed.x += sin(flameAxis * 16.0 - uExhaustTime * 7.0) * uExhaustTurbulence * 0.025;
+      transformed.z += cos(flameAxis * 18.0 - uExhaustTime * 6.4) * uExhaustTurbulence * 0.025;`,
+    );
+    material.userData.exhaustShader = shader;
+  };
+  material.customProgramCacheKey = () => 'cfs-exhaust-flame-v1';
+  return material;
+};
+
 /**
  * Lightweight, data-driven aircraft-engine exhaust.
  * Four instanced flame shells share one cone geometry; smoke uses one fixed-size
@@ -54,6 +88,8 @@ export class AircraftExhaustEffect {
   private readonly middleMaterial: THREE.MeshBasicMaterial;
   private readonly coreMaterial: THREE.MeshBasicMaterial;
   private readonly haloMaterial: THREE.MeshBasicMaterial;
+  private readonly flameMaterials: THREE.MeshBasicMaterial[];
+  private readonly lights: THREE.PointLight[];
   private readonly smokeGeometry = new THREE.BufferGeometry();
   private readonly smokeMaterial: THREE.ShaderMaterial;
   private readonly layers: FlameLayer[];
@@ -70,23 +106,33 @@ export class AircraftExhaustEffect {
   constructor(parent: THREE.Object3D, private readonly parameters: AircraftExhaustParameters) {
     this.group.name = 'aircraft-exhaust-effects';
 
-    const shared = {
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    } as const;
-
     const flame = new THREE.Color(parameters.flameColor);
     const core = new THREE.Color(parameters.coreColor);
     const middle = flame.clone().lerp(core, 0.42);
     const halo = parameters.haloColor ? new THREE.Color(parameters.haloColor) : flame.clone().lerp(new THREE.Color(0xffffff), 0.2);
 
-    this.haloMaterial = new THREE.MeshBasicMaterial({ ...shared, color: halo, opacity: 0 });
-    this.outerMaterial = new THREE.MeshBasicMaterial({ ...shared, color: flame, opacity: 0 });
-    this.middleMaterial = new THREE.MeshBasicMaterial({ ...shared, color: middle, opacity: 0 });
-    this.coreMaterial = new THREE.MeshBasicMaterial({ ...shared, color: core, opacity: 0 });
+    this.haloMaterial = createFlameMaterial(halo);
+    this.outerMaterial = createFlameMaterial(flame);
+    this.middleMaterial = createFlameMaterial(middle);
+    this.coreMaterial = createFlameMaterial(core);
+    this.flameMaterials = [this.haloMaterial, this.outerMaterial, this.middleMaterial, this.coreMaterial];
+
+    // One real, shadowless point light per nozzle. Keeping shadows disabled avoids
+    // multiplying shadow-map cost across AI aircraft while still lighting nearby geometry.
+    this.lights = parameters.nozzles.map((nozzle) => {
+      const light = new THREE.PointLight(
+        halo,
+        parameters.lightIntensity ?? 3.5,
+        parameters.lightRange ?? 24,
+        parameters.lightDecay ?? 2,
+      );
+      light.name = 'aircraft-exhaust-light';
+      light.position.set(nozzle[0], nozzle[1], nozzle[2]);
+      light.castShadow = false;
+      light.visible = false;
+      this.group.add(light);
+      return light;
+    });
 
     const makeLayer = (material: THREE.MeshBasicMaterial, lengthScale: number, widthScale: number, opacity: number): FlameLayer => {
       const mesh = new THREE.InstancedMesh(this.coneGeometry, material, parameters.nozzles.length);
@@ -176,7 +222,22 @@ export class AircraftExhaustEffect {
     const averageSmokeStart = averageFlameTipDistance(
       this.parameters.length, lengthFactor, this.parameters.afterburnerMultiplier, afterburner,
     );
-    const baseWidth = this.parameters.width * (0.7 + power * 0.3) * (afterburner ? 1.08 : 1) * pulse;
+    const configuredRadius = this.parameters.flameRadius ?? this.parameters.width / 2;
+    const baseWidth = configuredRadius * 2 * (0.7 + power * 0.3) * (afterburner ? 1.08 : 1) * pulse;
+
+    for (const material of this.flameMaterials) {
+      const shader = material.userData.exhaustShader as { uniforms: Record<string, { value: number }> } | undefined;
+      if (shader) {
+        shader.uniforms.uExhaustTime.value = this.elapsed;
+        shader.uniforms.uExhaustTurbulence.value = clamp(this.parameters.flameTurbulence ?? 0.18, 0, 1);
+      }
+    }
+
+    const lightFlicker = 0.9 + Math.sin(this.elapsed * 29.0) * 0.055 + Math.sin(this.elapsed * 13.7 + 0.8) * 0.045;
+    for (const light of this.lights) {
+      light.intensity = (this.parameters.lightIntensity ?? 3.5) * intensity * lightFlicker * (afterburner ? 1.25 : 1);
+      light.visible = active && power > 0.025 && light.intensity > 0.01;
+    }
 
     for (const layer of this.layers) {
       for (let i = 0; i < this.parameters.nozzles.length; i++) {
@@ -228,5 +289,6 @@ export class AircraftExhaustEffect {
     this.middleMaterial.dispose();
     this.coreMaterial.dispose();
     this.smokeMaterial.dispose();
+    for (const light of this.lights) light.removeFromParent();
   }
 }
