@@ -323,7 +323,7 @@ export function buildWeaponVisualConfig(id: string, colorHex: string, displayNam
     version: hasVisualExhaust ? 3 : 2,
     ...(hasVisualExhaust ? {
       exhaust: {
-        nozzles: nova17Appearance.exhaust.nozzles,
+        nozzles: nova17Appearance.exhaust.nozzles as [number, number, number][],
         flameColor: nova17Appearance.exhaust.outerColor,
         coreColor: nova17Appearance.exhaust.coreColor,
         smokeColor: nova17Appearance.exhaust.smoke.color,
