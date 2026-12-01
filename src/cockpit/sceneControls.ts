@@ -20,6 +20,8 @@ export class CockpitSceneControls {
   private readonly style = document.createElement('style');
   private throttleHandle: THREE.Group | null = null;
   private activeThrottle: { pointerId: number; startY: number; startValue: number } | null = null;
+  private readonly podTouches = new Map<number, { x: number; y: number }>();
+  private podPinchDistance = 0;
 
   constructor(private readonly host: HTMLElement, private readonly aircraftView: AircraftView) {
     this.groups.push(this.createSwitchBank([
@@ -120,6 +122,17 @@ export class CockpitSceneControls {
   };
 
   private onPointerMove = (event: PointerEvent): void => {
+    if (this.podTouches.has(event.pointerId)) {
+      this.podTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (this.podTouches.size === 2) {
+        const [a, b] = [...this.podTouches.values()];
+        const distance = Math.hypot(a.x - b.x, a.y - b.y);
+        if (this.podPinchDistance > 0 && distance > 1) this.aircraftView.adjustPodZoom(distance / this.podPinchDistance);
+        this.podPinchDistance = distance;
+      }
+      event.preventDefault();
+      return;
+    }
     const drag = this.activeThrottle;
     if (!drag || event.pointerId !== drag.pointerId) return;
     event.preventDefault();
@@ -130,6 +143,7 @@ export class CockpitSceneControls {
 
   private onPointerEnd = (event: PointerEvent): void => {
     if (this.activeThrottle?.pointerId === event.pointerId) this.activeThrottle = null;
+    if (this.podTouches.delete(event.pointerId)) { this.podPinchDistance = 0; if (this.podTouches.size === 1) this.podTouches.clear(); }
   };
 
   private createSwitchBank(controls: Control[]): THREE.Group {
@@ -226,6 +240,11 @@ export class CockpitSceneControls {
 
   private onPointerDown = (event: PointerEvent): void => {
     if (document.body.dataset.mode !== 'flying') return;
+    if (event.pointerType === 'touch' && this.aircraftView.isPodScreenAt(event.clientX, event.clientY)) {
+      this.podTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (this.podTouches.size === 2) { const [a, b] = [...this.podTouches.values()]; this.podPinchDistance = Math.hypot(a.x - b.x, a.y - b.y); }
+      this.host.setPointerCapture(event.pointerId); event.preventDefault(); event.stopImmediatePropagation(); return;
+    }
     const control = this.aircraftView.pickCockpitControl(event.clientX, event.clientY) as Control | null;
     if (!control) {
       if (this.aircraftView.handleMfdPointer(event.clientX, event.clientY)) {
