@@ -23,6 +23,8 @@ import { TouchControls, isTouchDevice } from './ui/touch';
 import { KeyboardControls } from './ui/input';
 import { EncyclopediaViewer } from './encyclopedia/modelViewer';
 import * as THREE from 'three';
+import { RUNWAYS } from './world/sites';
+import { sampleTerrain } from './terrain/procedural';
 
 type Mode = 'loading' | 'menu' | 'flying' | 'paused' | 'crashed';
 
@@ -705,11 +707,25 @@ async function boot(): Promise<void> {
   };
 
   const beginFlight = (): void => {
-    visualGear = 0;
+    const runway = RUNWAYS.find((item) => item.faction === 'friendly') ?? RUNWAYS[0];
+    const runwayHeading = 0; // northbound start, aligned with the runway centreline
+    const runwayZ = runway.cz + runway.halfLen - 120;
+    const groundLevel = sampleTerrain(runway.cx, runwayZ).height;
+    const orientation = new THREE.Quaternion()
+      .setFromAxisAngle(new THREE.Vector3(0, 1, 0), runwayHeading + Math.PI / 2)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), aircraft.startAlpha));
+    visualGear = 1;
     visualCanopy = 0;
     document.body.dataset.canopyOpen = 'false';
     aircraftView?.setControls({ pitch: 0, roll: 0, yaw: 0, gear: visualGear, flaps: 0, canopy: visualCanopy });
-    physics.reset();
+    physics.reset({
+      initialState: {
+        position: [runway.cx, groundLevel, runwayZ],
+        velocity: [0, 0, 0],
+        orientation: [orientation.x, orientation.y, orientation.z, orientation.w],
+      },
+      groundLevel,
+    });
     physics.setCanopy(false);
     autopilot.enabled = false;
     publishAutopilotState();
