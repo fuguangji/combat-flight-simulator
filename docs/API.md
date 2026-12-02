@@ -19,11 +19,14 @@ await fighterController.addNew("viper-t21", {
 fighterController.setThrottle("hi", 100);
 fighterController.drive("hi", "pull", 10);
 
+let pulseSent = false;
 fighterController.onUpdate(() => {
-  if (!fighterController.exist("hi")) return;
   const info = fighterController.info("hi");
-  if (info && info.speedKmh > 170) {
+  if (info && info.speedKmh > 170 && !pulseSent) {
     fighterController.drive("hi", "pull", 10);
+    pulseSent = true;
+  } else if (info && info.speedKmh <= 170) {
+    pulseSent = false;
   }
 });
 ```
@@ -117,7 +120,7 @@ Schedules a single short pilot-input pulse. Supported commands:
 - `rollLeft`, `rollRight`
 - `yawLeft`, `yawRight`
 
-Duration is simulation milliseconds, clamped to 1–1000 ms. The worker splits the physics step at the pulse boundary; this is not implemented with `setTimeout`.
+Duration is simulation milliseconds, clamped to 1–1000 ms. The pulse begins at the next physics-step boundary; the worker splits the step at its end, so a 10 ms pulse is integrated for 10 ms rather than rounded to a full 30 Hz tick. Calls sent repeatedly before a step may coalesce on the same axis; use a condition latch for one-shot triggers. This is not implemented with `setTimeout`.
 
 ### `exist(id): boolean`
 
