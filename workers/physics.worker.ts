@@ -37,6 +37,40 @@ const ctx = self as unknown as {
 let wasm: PhysicsExports | null = null;
 let paused = false;
 let lastTick = 0;
+type Pulse = { axis: 1 | 2 | 3; value: number; remaining: number };
+let baseControls: [number, number, number, number] = [0, 0, 0, 0];
+const pendingPulses: Pulse[] = [];
+const activePulses = new Map<1 | 2 | 3, Pulse>();
+
+function applyControls(): void {
+  if (!wasm) return;
+  const controls: [number, number, number, number] = [...baseControls];
+  for (const [axis, pulse] of activePulses) controls[axis] = pulse.value;
+  wasm.sim_set_controls(...controls);
+}
+
+/** Integrate a fixed outer step while splitting exactly at scripted input-pulse boundaries. */
+function stepWithPulses(dt: number): void {
+  if (!wasm) return;
+  for (const pulse of pendingPulses.splice(0)) activePulses.set(pulse.axis, pulse);
+  let remaining = dt;
+  while (remaining > 1e-9) {
+    applyControls();
+    let segment = remaining;
+    for (const pulse of activePulses.values()) segment = Math.min(segment, pulse.remaining);
+    if (segment <= 1e-9) {
+      for (const [axis, pulse] of activePulses) if (pulse.remaining <= 1e-9) activePulses.delete(axis);
+      continue;
+    }
+    wasm.sim_step(segment);
+    remaining -= segment;
+    for (const [axis, pulse] of activePulses) {
+      pulse.remaining -= segment;
+      if (pulse.remaining <= 1e-9) activePulses.delete(axis);
+    }
+  }
+  applyControls();
+}
 const stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_TICK, MAX_TICK_SECONDS);
 
 /**
@@ -83,7 +117,7 @@ function tick(): void {
   lastTick = now;
   if (!wasm || paused) return;
   stepper.advance(elapsed, () => {
-    wasm!.sim_step(PHYSICS_DT);
+    stepWithPulses(PHYSICS_DT);
     postSnapshot();
   });
 }
@@ -140,13 +174,20 @@ ctx.onmessage = (e) => {
       }
       break;
     case 'controls':
-      wasm?.sim_set_controls(m.c[0], m.c[1], m.c[2], m.c[3]);
+      baseControls = [...m.c];
+      applyControls();
+      break;
+    case 'pulse':
+      if (wasm) pendingPulses.push({ axis: m.axis, value: m.value, remaining: m.durationMs / 1000 });
       break;
     case 'canopy':
       wasm?.sim_set_canopy(m.open ? 1 : 0);
       break;
     case 'reset':
       if (wasm) {
+        pendingPulses.length = 0;
+        activePulses.clear();
+        baseControls = [0, 0, 0, 0];
         wasm.sim_reset();
         if (m.initialState && wasm.sim_set_initial_state(
           ...m.initialState.position,
