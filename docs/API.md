@@ -90,7 +90,7 @@ await fighterController.addNew("viper-t21", {
 });
 ```
 
-- `aircraftNameOrKey`: registry key (for example `viper-t21`) or exact display name.
+- `aircraftNameOrKey`: registry key (for example `viper-t21`), compact alias (`ViperT21`), or display name.
 - `options.id`: unique script-assigned ID.
 - `options.pos`: world position in metres, `[x, y, z]`.
 - `options.headingRad`: optional heading clockwise from north, radians; defaults to north.
