@@ -6,6 +6,9 @@ import type { AircraftSnapshot } from '../physics/stateLayout';
 import { getFollowWaypoint } from '../flight/followGuidance';
 
 export type FighterDriveCommand = 'pull' | 'push' | 'rollLeft' | 'rollRight' | 'yawLeft' | 'yawRight';
+/** Visual-only aircraft model controls; these do not alter flight physics. */
+export type FighterToggleCommand = 'gear' | 'flaps';
+export type FighterConditionCallback = (info: Readonly<FighterInfo>) => void;
 export interface FighterSpawnOptions {
   id: string;
   pos: Vec3;
@@ -83,7 +86,12 @@ export interface GameInfo {
   readonly weather: Readonly<WeatherInfo> | null;
   readonly weatherAvailable: boolean;
 }
-type TrafficVisual = { id: string; aircraftKey: string; snapshot: AircraftSnapshot };
+type TrafficVisual = {
+  id: string;
+  aircraftKey: string;
+  snapshot: AircraftSnapshot;
+  visualControls: { gear: number; flaps: number };
+};
 type RadarState = { rangeMeters: number; contacts: Array<Omit<RadarContact, 'source' | 'distance' | 'distanceKm' | 'speed'>> };
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -117,6 +125,7 @@ export class FighterController {
     snapshot: AircraftSnapshot | null;
     throttle: number;
     controls: Pick<ControlInput, 'pitch' | 'roll' | 'yaw'>;
+    visualControls: { gear: number; flaps: number };
     paused: boolean;
   }>();
   private playerSnapshot: AircraftSnapshot | null = null;
@@ -210,7 +219,11 @@ export class FighterController {
     const orientation: Quat = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
     const velocity: Vec3 = [Math.sin(heading) * speed, 0, -Math.cos(heading) * speed];
     const physics = new PhysicsClient();
-    const entry = { definition, physics, snapshot: null as AircraftSnapshot | null, throttle: definition.startThrottle, controls: { pitch: 0, roll: 0, yaw: 0 }, paused: false };
+    const entry = {
+      definition, physics, snapshot: null as AircraftSnapshot | null,
+      throttle: definition.startThrottle, controls: { pitch: 0, roll: 0, yaw: 0 },
+      visualControls: { gear: 0, flaps: 0 }, paused: false,
+    };
     this.entities.set(options.id, entry);
     try {
       await physics.start(this.wasmUrl, definition.toPhysicsArray(), {
@@ -252,6 +265,26 @@ export class FighterController {
     return true;
   }
 
+  /**
+   * Toggle visual landing gear or flap animation for an external aircraft.
+   * This is model animation only; it does not change the WASM flight model.
+   */
+  toggle(id: string, command: FighterToggleCommand): boolean {
+    const entity = this.entities.get(id);
+    if (!entity || entity.snapshot?.crashed || entity.snapshot?.landed) return false;
+    if (command === 'gear') {
+      entity.visualControls.gear = entity.visualControls.gear > 0.5 ? 0 : 1;
+    } else if (command === 'flaps') {
+      entity.visualControls.flaps = entity.visualControls.flaps >= 0.75
+        ? 0
+        : entity.visualControls.flaps < 0.25 ? 0.5 : 1;
+    } else {
+      return false;
+    }
+    this.publishExternalTraffic();
+    return true;
+  }
+
   /** Return the IDs of all registered external aircraft. */
   list(): readonly string[] { return Object.freeze([...this.entities.keys()]); }
 
@@ -280,11 +313,50 @@ export class FighterController {
   waitUntil(
     id: string,
     condition: FighterCondition,
-    options: WaitUntilOptions = {},
-  ): Promise<Readonly<FighterInfo>> {
-    if (!this.entities.has(id)) return Promise.reject(new FighterControllerError('INVALID_OPTIONS', `Unknown aircraft id: ${id}`));
-    if (condition == null) return Promise.reject(new FighterControllerError('INVALID_OPTIONS', 'waitUntil requires a condition'));
-    const timeoutMs = Number.isFinite(options.timeoutMs) ? Math.max(1, options.timeoutMs!) : 30_000;
+    options?: WaitUntilOptions,
+  ): Promise<Readonly<FighterInfo>>;
+  waitUntil(
+    id: string,
+    condition: FighterCondition,
+    callback: FighterConditionCallback,
+  ): () => void;
+  waitUntil(
+    id: string,
+    condition: FighterCondition,
+    optionsOrCallback: WaitUntilOptions | FighterConditionCallback = {},
+  ): Promise<Readonly<FighterInfo>> | (() => void) {
+    if (!this.entities.has(id)) {
+      const error = new FighterControllerError('INVALID_OPTIONS', `Unknown aircraft id: ${id}`);
+      if (typeof optionsOrCallback === 'function') throw error;
+      return Promise.reject(error);
+    }
+    if (condition == null) {
+      const error = new FighterControllerError('INVALID_OPTIONS', 'waitUntil requires a condition');
+      if (typeof optionsOrCallback === 'function') throw error;
+      return Promise.reject(error);
+    }
+
+    // Callback mode is persistent and edge-triggered: one call when the condition changes
+    // from false to true, then it re-arms after the condition becomes false again.
+    if (typeof optionsOrCallback === 'function') {
+      const callback = optionsOrCallback;
+      let wasMatched = false;
+      return this.onUpdate(() => {
+        const info = this.info(id);
+        if (!info) return;
+        try {
+          const matched = this.matchesCondition(info, condition);
+          if (matched && !wasMatched) callback(info);
+          wasMatched = matched;
+        } catch (error) {
+          console.error('fighterController waitUntil callback watcher failed', error);
+        }
+      });
+    }
+
+    const timeoutMs = Number.isFinite(optionsOrCallback.timeoutMs)
+      ? Math.max(1, optionsOrCallback.timeoutMs!)
+      : 30_000;
     return new Promise((resolve, reject) => {
       let settled = false;
       let unsubscribe = (): void => {};
@@ -296,29 +368,34 @@ export class FighterController {
         if (error) reject(error);
         else resolve(info!);
       };
-      const timer = setTimeout(() => finish(new FighterControllerError('TIMEOUT', `waitUntil timed out for aircraft: ${id}`)), timeoutMs);
+      const timer = setTimeout(
+        () => finish(new FighterControllerError('TIMEOUT', `waitUntil timed out for aircraft: ${id}`)),
+        timeoutMs,
+      );
       unsubscribe = this.onUpdate(() => {
         const info = this.info(id);
         if (!info) {
-          if (!this.exist(id)) finish(new FighterControllerError('INVALID_OPTIONS', `Aircraft was removed while waiting: ${id}`));
+          if (!this.entities.has(id)) finish(new FighterControllerError('INVALID_OPTIONS', `Aircraft was removed while waiting: ${id}`));
           return;
         }
         try {
-          let matched = false;
-          if (typeof condition === 'function') matched = condition(info);
-          else if ('speedAbove' in condition) matched = info.speed > condition.speedAbove;
-          else if ('speedBelow' in condition) matched = info.speed < condition.speedBelow;
-          else if ('altitudeAbove' in condition) matched = info.altitude > condition.altitudeAbove;
-          else if ('altitudeBelow' in condition) matched = info.altitude < condition.altitudeBelow;
-          else if ('crashed' in condition) matched = info.crashed === condition.crashed;
-          else if ('landed' in condition) matched = info.landed === condition.landed;
-          else throw new FighterControllerError('INVALID_OPTIONS', 'Unsupported waitUntil condition');
-          if (matched) finish(undefined, info);
+          if (this.matchesCondition(info, condition)) finish(undefined, info);
         } catch (error) {
           finish(error instanceof Error ? error : new FighterControllerError('INVALID_OPTIONS', String(error)));
         }
       });
     });
+  }
+
+  private matchesCondition(info: Readonly<FighterInfo>, condition: FighterCondition): boolean {
+    if (typeof condition === 'function') return condition(info);
+    if ('speedAbove' in condition) return info.speed > condition.speedAbove;
+    if ('speedBelow' in condition) return info.speed < condition.speedBelow;
+    if ('altitudeAbove' in condition) return info.altitude > condition.altitudeAbove;
+    if ('altitudeBelow' in condition) return info.altitude < condition.altitudeBelow;
+    if ('crashed' in condition) return info.crashed === condition.crashed;
+    if ('landed' in condition) return info.landed === condition.landed;
+    throw new FighterControllerError('INVALID_OPTIONS', 'Unsupported waitUntil condition');
   }
 
   /**
@@ -364,8 +441,11 @@ export class FighterController {
     return copyVec(point);
   }
 
-  /** True while an external aircraft with this id is registered. */
-  exist(id: string): boolean { return this.entities.has(id); }
+  /** True while a registered external aircraft has not crashed or landed. */
+  exist(id: string): boolean {
+    const entity = this.entities.get(id);
+    return !!entity && !!entity.snapshot && !entity.snapshot.crashed && !entity.snapshot.landed;
+  }
 
   /** Read a fresh, immutable telemetry snapshot for an external aircraft. */
   info(id: string): Readonly<FighterInfo> | null {
@@ -464,7 +544,10 @@ export class FighterController {
 
   private publishExternalTraffic(): void {
     const traffic: TrafficVisual[] = [...this.entities.entries()].flatMap(([id, entity]) =>
-      entity.snapshot ? [{ id, aircraftKey: entity.definition.key, snapshot: copySnapshot(entity.snapshot) }] : [],
+      entity.snapshot ? [{
+        id, aircraftKey: entity.definition.key, snapshot: copySnapshot(entity.snapshot),
+        visualControls: { ...entity.visualControls },
+      }] : [],
     );
     window.dispatchEvent(new CustomEvent('cfs:external-aircraft-traffic', { detail: { traffic } }));
   }
