@@ -3,6 +3,7 @@ import { PHYSICS_DT, PHYSICS_HZ } from '../core/config';
 import type { Quat, Vec3 } from '../core/math';
 import { PhysicsClient, type ControlInput } from '../physics/PhysicsClient';
 import type { AircraftSnapshot } from '../physics/stateLayout';
+import { getFollowWaypoint } from '../flight/followGuidance';
 
 export type FighterDriveCommand = 'pull' | 'push' | 'rollLeft' | 'rollRight' | 'yawLeft' | 'yawRight';
 export interface FighterSpawnOptions {
@@ -12,6 +13,47 @@ export interface FighterSpawnOptions {
   headingRad?: number;
   /** Initial true airspeed in m/s. Defaults to the aircraft's configured start speed. */
   speed?: number;
+}
+export type FighterErrorCode =
+  | 'DUPLICATE_ID' | 'UNKNOWN_AIRCRAFT' | 'LIMIT_EXCEEDED'
+  | 'INVALID_POS' | 'LOAD_LIMIT' | 'INVALID_OPTIONS' | 'WORKER_START_FAILED' | 'TIMEOUT' | 'SIMULATION_PAUSED';
+
+export class FighterControllerError extends Error {
+  constructor(readonly code: FighterErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'FighterControllerError';
+  }
+}
+
+export interface WeatherInfo {
+  /** Wind vector in world coordinates, m/s. */
+  readonly wind: Vec3;
+  /** Turbulence intensity, normalized 0..1. */
+  readonly turbulence: number;
+  /** Horizontal visibility, metres. */
+  readonly visibility: number;
+}
+
+export type GameMode = 'loading' | 'menu' | 'flying' | 'paused' | 'crashed';
+export type FighterCondition =
+  | { speedAbove: number }
+  | { speedBelow: number }
+  | { altitudeAbove: number }
+  | { altitudeBelow: number }
+  | { crashed: boolean }
+  | { landed: boolean }
+  | ((info: Readonly<FighterInfo>) => boolean);
+
+export interface WaitUntilOptions {
+  /** Wall-clock timeout; rejects with TIMEOUT. Defaults to 30 seconds. */
+  timeoutMs?: number;
+}
+
+export interface FighterDriveStep {
+  command: FighterDriveCommand;
+  durationMs: number;
+  /** Additional simulation time to leave between this pulse and the next. */
+  gapMs?: number;
 }
 export interface FighterInfo extends AircraftSnapshot {
   readonly id: string;
@@ -32,14 +74,14 @@ export interface RadarContact {
   readonly speed: number;
 }
 export interface GameInfo {
-  readonly mode: string;
+  readonly mode: GameMode;
   readonly paused: boolean;
   /** Elapsed simulation time since the current flight began, seconds. */
   readonly timeSeconds: number;
   readonly timeMs: number;
-  /** Weather is not implemented yet; null means no weather data is available. */
-  readonly weather: null;
-  readonly weatherAvailable: false;
+  /** Reserved stable weather shape; null until a weather simulation is connected. */
+  readonly weather: Readonly<WeatherInfo> | null;
+  readonly weatherAvailable: boolean;
 }
 type TrafficVisual = { id: string; aircraftKey: string; snapshot: AircraftSnapshot };
 type RadarState = { rangeMeters: number; contacts: Array<Omit<RadarContact, 'source' | 'distance' | 'distanceKm' | 'speed'>> };
@@ -103,7 +145,8 @@ export class FighterController {
     const mode = document.body.dataset.mode ?? 'loading';
     const timeSeconds = this.playerSnapshot?.time ?? 0;
     return Object.freeze({
-      mode, paused: mode !== 'flying', timeSeconds, timeMs: timeSeconds * 1000,
+      mode: (['loading', 'menu', 'flying', 'paused', 'crashed'].includes(mode) ? mode : 'loading') as GameMode,
+      paused: mode !== 'flying', timeSeconds, timeMs: timeSeconds * 1000,
       weather: null, weatherAvailable: false,
     });
   }
@@ -143,11 +186,14 @@ export class FighterController {
 
   /** Spawn a new aircraft with an independent PhysicsClient/WASM worker. */
   async addNew(aircraftNameOrKey: string, options: FighterSpawnOptions): Promise<Readonly<FighterInfo>> {
-    if (!options?.id?.trim()) throw new Error('addNew requires a non-empty id');
-    if (this.entities.has(options.id)) throw new Error(`Aircraft id already exists: ${options.id}`);
-    if (this.entities.size >= this.constants.MAX_EXTERNAL_AIRCRAFT) throw new Error('External aircraft limit reached');
+    if (!options?.id?.trim()) throw new FighterControllerError('INVALID_OPTIONS', 'addNew requires a non-empty id');
+    if (this.entities.has(options.id)) throw new FighterControllerError('DUPLICATE_ID', `Aircraft id already exists: ${options.id}`);
+    if (this.entities.size >= this.constants.MAX_EXTERNAL_AIRCRAFT) throw new FighterControllerError('LIMIT_EXCEEDED', 'External aircraft limit reached');
     if (!Array.isArray(options.pos) || options.pos.length !== 3 || !options.pos.every(Number.isFinite)) {
-      throw new Error('pos must be a finite [x, y, z] world position in metres');
+      throw new FighterControllerError('INVALID_POS', 'pos must be a finite [x, y, z] world position in metres');
+    }
+    if (typeof aircraftNameOrKey !== 'string' || !aircraftNameOrKey.trim()) {
+      throw new FighterControllerError('UNKNOWN_AIRCRAFT', 'Aircraft name or key must be a non-empty string');
     }
     const normalizedName = aircraftNameOrKey.replace(/[^a-z0-9]/gi, '').toLowerCase();
     const definition = aircraftRegistry.find(aircraftNameOrKey) ??
@@ -156,7 +202,7 @@ export class FighterController {
         item.key.replace(/[^a-z0-9]/gi, '').toLowerCase() === normalizedName ||
         item.displayName.replace(/[^a-z0-9]/gi, '').toLowerCase() === normalizedName,
       );
-    if (!definition) throw new Error(`Unknown aircraft: ${aircraftNameOrKey}`);
+    if (!definition) throw new FighterControllerError('UNKNOWN_AIRCRAFT', `Unknown aircraft: ${aircraftNameOrKey}`);
 
     const heading = Number.isFinite(options.headingRad) ? options.headingRad! : 0;
     const speed = Number.isFinite(options.speed) ? Math.max(0, options.speed!) : definition.startSpeed;
@@ -175,12 +221,13 @@ export class FighterController {
       if (first) entry.snapshot = first;
       this.ensureLoop();
       const info = this.info(options.id);
-      if (!info) throw new Error('Aircraft initialized but no initial telemetry was available');
+      if (!info) throw new FighterControllerError('WORKER_START_FAILED', 'Aircraft initialized but no initial telemetry was available');
       return info;
     } catch (error) {
       this.entities.delete(options.id);
       physics.dispose();
-      throw error;
+      if (error instanceof FighterControllerError) throw error;
+      throw new FighterControllerError('WORKER_START_FAILED', 'The aircraft physics worker failed to initialize', { cause: error });
     }
   }
 
@@ -224,6 +271,91 @@ export class FighterController {
     if (!input) return false;
     entity.physics.pulseControl(input.axis, input.value, clamp(durationMs, 1, this.constants.MAX_CONTROL_PULSE_MS));
     return true;
+  }
+
+  /**
+   * Wait until a telemetry condition becomes true. Conditions are evaluated on animation
+   * updates; timeout uses wall-clock time so a paused simulation cannot leave a script hanging.
+   */
+  waitUntil(
+    id: string,
+    condition: FighterCondition,
+    options: WaitUntilOptions = {},
+  ): Promise<Readonly<FighterInfo>> {
+    if (!this.entities.has(id)) return Promise.reject(new FighterControllerError('INVALID_OPTIONS', `Unknown aircraft id: ${id}`));
+    const timeoutMs = Number.isFinite(options.timeoutMs) ? Math.max(1, options.timeoutMs!) : 30_000;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let unsubscribe = (): void => {};
+      const finish = (error?: Error, info?: Readonly<FighterInfo>): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        if (error) reject(error);
+        else resolve(info!);
+      };
+      const timer = setTimeout(() => finish(new FighterControllerError('TIMEOUT', `waitUntil timed out for aircraft: ${id}`)), timeoutMs);
+      unsubscribe = this.onUpdate(() => {
+        const info = this.info(id);
+        if (!info) {
+          if (!this.exist(id)) finish(new FighterControllerError('INVALID_OPTIONS', `Aircraft was removed while waiting: ${id}`));
+          return;
+        }
+        let matched = false;
+        if (typeof condition === 'function') matched = condition(info);
+        else if ('speedAbove' in condition) matched = info.speed > condition.speedAbove;
+        else if ('speedBelow' in condition) matched = info.speed < condition.speedBelow;
+        else if ('altitudeAbove' in condition) matched = info.altitude > condition.altitudeAbove;
+        else if ('altitudeBelow' in condition) matched = info.altitude < condition.altitudeBelow;
+        else if ('crashed' in condition) matched = info.crashed === condition.crashed;
+        else if ('landed' in condition) matched = info.landed === condition.landed;
+        if (matched) finish(undefined, info);
+      });
+    });
+  }
+
+  /**
+   * Run a sequence of short control pulses. Timing is measured in simulation time, so
+   * the sequence naturally pauses with the aircraft simulation. Rejects if the aircraft
+   * disappears or the simulation enters a non-flying mode before the sequence completes.
+   */
+  async driveSequence(id: string, steps: readonly FighterDriveStep[]): Promise<Readonly<FighterInfo>> {
+    if (!this.entities.has(id)) throw new FighterControllerError('INVALID_OPTIONS', `Unknown aircraft id: ${id}`);
+    if (!Array.isArray(steps) || steps.some((step) =>
+      !step || !['pull', 'push', 'rollLeft', 'rollRight', 'yawLeft', 'yawRight'].includes(step.command) ||
+      !Number.isFinite(step.durationMs) || step.durationMs <= 0 ||
+      (step.gapMs !== undefined && (!Number.isFinite(step.gapMs) || step.gapMs < 0))
+    )) throw new FighterControllerError('INVALID_OPTIONS', 'driveSequence received an invalid step');
+    for (const step of steps) {
+      if (!this.exist(id)) throw new FighterControllerError('INVALID_OPTIONS', `Aircraft was removed: ${id}`);
+      if (this.gameInfo.paused) throw new FighterControllerError('SIMULATION_PAUSED', 'driveSequence requires the flying game mode');
+      const start = this.info(id)?.time ?? 0;
+      if (!this.drive(id, step.command, step.durationMs)) {
+        throw new FighterControllerError('INVALID_OPTIONS', `Could not schedule command for aircraft: ${id}`);
+      }
+      const waitSeconds = (step.durationMs + (step.gapMs ?? 0)) / 1000;
+      await this.waitForSimulationTime(id, start + waitSeconds);
+    }
+    const result = this.info(id);
+    if (!result) throw new FighterControllerError('INVALID_OPTIONS', `No telemetry available for aircraft: ${id}`);
+    return result;
+  }
+
+  /** Calculate a non-engagement formation station behind the player or another external aircraft. */
+  formationWaypoint(
+    targetId: string | 'player',
+    options: { trailingDistance?: number; altitudeOffset?: number } = {},
+  ): Vec3 | null {
+    const target = targetId === 'player' ? this.playerInfo : this.info(targetId);
+    if (!target) return null;
+    const yaw = target.orientation[1] * 2;
+    const fallbackHeading = Number.isFinite(yaw) ? yaw : 0;
+    const point = getFollowWaypoint(
+      target.position, target.velocity, fallbackHeading,
+      Math.max(25, options.trailingDistance ?? 200), options.altitudeOffset ?? 0,
+    );
+    return copyVec(point);
   }
 
   /** True while an external aircraft with this id is registered. */
@@ -297,6 +429,28 @@ export class FighterController {
     }
     this.frameHandle = requestAnimationFrame(this.frame);
   };
+
+  private waitForSimulationTime(id: string, targetTime: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let unsubscribe = (): void => {};
+      const timeout = setTimeout(() => {
+        unsubscribe();
+        reject(new FighterControllerError('TIMEOUT', `Simulation time wait timed out for aircraft: ${id}`));
+      }, 120_000);
+      unsubscribe = this.onUpdate(() => {
+        const info = this.info(id);
+        if (!info) {
+          clearTimeout(timeout);
+          unsubscribe();
+          reject(new FighterControllerError('INVALID_OPTIONS', `Aircraft unavailable during sequence: ${id}`));
+        } else if (info.time >= targetTime) {
+          clearTimeout(timeout);
+          unsubscribe();
+          resolve();
+        }
+      });
+    });
+  }
 
   private publishExternalTraffic(): void {
     const traffic: TrafficVisual[] = [...this.entities.entries()].flatMap(([id, entity]) =>
