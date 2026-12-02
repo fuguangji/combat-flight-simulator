@@ -1,6 +1,6 @@
 # FighterController API
 
-Version: `1.0.0`
+Version: `1.1.0`
 
 This API is available in the browser console and game scripts as `window.fighterController`. It can also be imported from `src/api/fighterController.ts`.
 
@@ -228,6 +228,35 @@ Terminates the aircraft's worker and removes its world visual.
 ### `onUpdate(callback): () => void`
 
 Registers a callback called once per animation frame with `dtSeconds`. Returns an unsubscribe function.
+
+## Example: script a non-engagement wingman
+
+```ts
+const fc = window.fighterController!;
+
+await fc.addNew('viper-t21', {
+  id: 'wing-1',
+  pos: [0, 900, -300],
+});
+
+fc.setThrottle('wing-1', 75);
+
+// Wait for a telemetry threshold without polling or a manual latch.
+await fc.waitUntil('wing-1', { speedAbove: 160 });
+
+// Schedule a short, ordered sequence of pilot-input pulses.
+await fc.driveSequence('wing-1', [
+  { command: 'rollRight', durationMs: 70, gapMs: 100 },
+  { command: 'pull', durationMs: 45 },
+]);
+
+// Get a point behind the player for a custom non-engagement formation controller.
+const station = fc.formationWaypoint('player', {
+  trailingDistance: 250,
+  altitudeOffset: 20,
+});
+console.log('formation station', station);
+```
 
 ## Example: monitor the player and radar
 
