@@ -350,8 +350,9 @@ export class FighterController {
         }
         try {
           const matched = this.matchesCondition(info, condition);
-          if (matched && !wasMatched) callback(info);
+          const shouldFire = matched && !wasMatched;
           wasMatched = matched;
+          if (shouldFire) callback(info);
         } catch (error) {
           console.error('fighterController waitUntil callback watcher failed', error);
         }
