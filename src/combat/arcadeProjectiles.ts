@@ -37,7 +37,12 @@ export class ArcadeProjectileSystem {
   private readonly airEntities = new Map<string, CombatAircraftEntity>();
   private readonly airframeById = new Map<string, AircraftDefinition>();
   private readonly latestAirSnapshots = new Map<string, AircraftSnapshot>();
-  private readonly externalTraffic = new Map<string, { id: string; aircraftKey: string; snapshot: AircraftSnapshot }>();
+  private readonly externalTraffic = new Map<string, {
+    id: string;
+    aircraftKey: string;
+    snapshot: AircraftSnapshot;
+    visualControls?: { gear?: number; flaps?: number };
+  }>();
   private readonly crashedAirVisuals = new Map<string, AiCrashVisual>();
   private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
@@ -130,7 +135,12 @@ export class ArcadeProjectileSystem {
     window.addEventListener('cfs:flight-start', () => this.resetFlight());
     window.addEventListener('cfs:flight-snapshot', (event) => this.onSnapshot(event as FlightSnapshotEvent));
     window.addEventListener('cfs:external-aircraft-traffic', (event) => {
-      const traffic = (event as CustomEvent<{ traffic?: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> }>).detail?.traffic ?? [];
+      const traffic = (event as CustomEvent<{ traffic?: Array<{
+        id: string;
+        aircraftKey: string;
+        snapshot: AircraftSnapshot;
+        visualControls?: { gear?: number; flaps?: number };
+      }> }>).detail?.traffic ?? [];
       this.externalTraffic.clear();
       for (const item of traffic) this.externalTraffic.set(item.id, item);
     });
