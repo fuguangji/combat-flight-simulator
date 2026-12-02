@@ -4,6 +4,10 @@
 
 > **狀態：第一個交付版本（骨架可運行，在真實環境完整驗證，見「驗證狀況」）**
 
+## Scripting API
+
+See [docs/API.md](docs/API.md) for the TypeScript-style `fighterController` API, telemetry, radar access, and external aircraft controls.
+
 ## 快速開始
 
 需求：Node.js 24+、Rust（<https://rustup.rs>）。
