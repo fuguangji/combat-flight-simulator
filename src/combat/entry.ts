@@ -1,4 +1,5 @@
 import { ArcadeProjectileSystem } from './arcadeProjectiles';
+import '../api/fighterController';
 
 const style = document.createElement('style');
 style.textContent = `
