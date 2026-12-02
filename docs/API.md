@@ -123,6 +123,8 @@ export class FighterControllerError extends Error {
 Catch the typed error instead of parsing message text:
 
 ```ts
+import { FighterControllerError } from '../src/api/fighterController';
+
 try {
   await fighterController.addNew('viper-t21', { id: 'wing-1', pos: [0, 900, 0] });
 } catch (error) {
