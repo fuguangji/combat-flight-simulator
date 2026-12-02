@@ -324,7 +324,7 @@ export class FighterController {
     if (!this.entities.has(id)) throw new FighterControllerError('INVALID_OPTIONS', `Unknown aircraft id: ${id}`);
     if (!Array.isArray(steps) || steps.some((step) =>
       !step || !['pull', 'push', 'rollLeft', 'rollRight', 'yawLeft', 'yawRight'].includes(step.command) ||
-      !Number.isFinite(step.durationMs) || step.durationMs <= 0 ||
+      !Number.isFinite(step.durationMs) || step.durationMs < 1 || step.durationMs > this.constants.MAX_CONTROL_PULSE_MS ||
       (step.gapMs !== undefined && (!Number.isFinite(step.gapMs) || step.gapMs < 0))
     )) throw new FighterControllerError('INVALID_OPTIONS', 'driveSequence received an invalid step');
     for (const step of steps) {
@@ -349,8 +349,7 @@ export class FighterController {
   ): Vec3 | null {
     const target = targetId === 'player' ? this.playerInfo : this.info(targetId);
     if (!target) return null;
-    const yaw = target.orientation[1] * 2;
-    const fallbackHeading = Number.isFinite(yaw) ? yaw : 0;
+    const fallbackHeading = 0;
     const point = getFollowWaypoint(
       target.position, target.velocity, fallbackHeading,
       Math.max(25, options.trailingDistance ?? 200), options.altitudeOffset ?? 0,
