@@ -25,7 +25,7 @@ export class AircraftView {
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 250_000);
   private readonly trafficRoot = new THREE.Group();
   private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }>();
-  private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> = [];
+  private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot; visualControls?: { gear?: number; flaps?: number } }> = [];
   private readonly retiredTrafficIds = new Set<string>();
   private playerSnapshot: AircraftSnapshot | null = null;
   private model: THREE.Group | null = null;
@@ -196,7 +196,7 @@ export class AircraftView {
     if (event.detail?.snapshot) this.playerSnapshot = event.detail.snapshot;
   };
 
-  private onTrafficVisuals = (event: CustomEvent<{ traffic?: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> }>): void => {
+  private onTrafficVisuals = (event: CustomEvent<{ traffic?: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot; visualControls?: { gear?: number; flaps?: number } }> }>): void => {
     this.trafficSnapshots = event.detail?.traffic ?? [];
   };
 
@@ -269,7 +269,11 @@ export class AircraftView {
           visual.crash.reset();
           visual.crashAge = null;
         }
-        visual.controller.setControls({ pitch: state.elevator });
+        visual.controller.setControls({
+          pitch: state.elevator,
+          gear: traffic.visualControls?.gear ?? 0,
+          flaps: traffic.visualControls?.flaps ?? 0,
+        });
         visual.controller.update(deltaSeconds);
         visual.exhaust?.update(state, deltaSeconds);
       }
