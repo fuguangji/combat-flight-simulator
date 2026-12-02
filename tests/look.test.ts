@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyLook, bodyDirToView } from '../src/cockpit/camera';
 import type { CameraState } from '../src/rendering/Renderer';
-import { FreeLook } from '../src/ui/look';
+import { FreeLook, PITCH_LIMIT } from '../src/ui/look';
 
 const cam = (): CameraState => ({ position: [0, 0, 0], forward: [1, 0, 0], up: [0, 1, 0], right: [0, 0, 1], fovY: 1 });
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -42,15 +42,17 @@ describe('bodyDirToView', () => {
 });
 
 describe('FreeLook', () => {
-  it('mouse right turns the head right and rotation remains unlimited across full turns', () => {
+  it('mouse right turns the head right and yaw wraps around and pitch stops short of vertical', () => {
     const l = new FreeLook();
     l.move(100, 0);
     expect(l.yaw).toBeGreaterThan(0);
     l.move(0, -100);
     expect(l.pitch).toBeGreaterThan(0);
     l.move(1e6, -1e6);
-    expect(l.yaw).toBeGreaterThan(Math.PI * 2);
-    expect(l.pitch).toBeGreaterThan(Math.PI * 2);
+    expect(Math.abs(l.yaw)).toBeLessThanOrEqual(Math.PI + 1e-9);
+    expect(l.pitch).toBe(PITCH_LIMIT);
+    l.move(0, 1e6);
+    expect(l.pitch).toBe(-PITCH_LIMIT);
   });
 
   it('recentering eases back to exactly zero and moving cancels it', () => {
