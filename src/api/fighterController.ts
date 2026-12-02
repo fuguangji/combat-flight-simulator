@@ -283,6 +283,7 @@ export class FighterController {
     options: WaitUntilOptions = {},
   ): Promise<Readonly<FighterInfo>> {
     if (!this.entities.has(id)) return Promise.reject(new FighterControllerError('INVALID_OPTIONS', `Unknown aircraft id: ${id}`));
+    if (condition == null) return Promise.reject(new FighterControllerError('INVALID_OPTIONS', 'waitUntil requires a condition'));
     const timeoutMs = Number.isFinite(options.timeoutMs) ? Math.max(1, options.timeoutMs!) : 30_000;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -302,15 +303,20 @@ export class FighterController {
           if (!this.exist(id)) finish(new FighterControllerError('INVALID_OPTIONS', `Aircraft was removed while waiting: ${id}`));
           return;
         }
-        let matched = false;
-        if (typeof condition === 'function') matched = condition(info);
-        else if ('speedAbove' in condition) matched = info.speed > condition.speedAbove;
-        else if ('speedBelow' in condition) matched = info.speed < condition.speedBelow;
-        else if ('altitudeAbove' in condition) matched = info.altitude > condition.altitudeAbove;
-        else if ('altitudeBelow' in condition) matched = info.altitude < condition.altitudeBelow;
-        else if ('crashed' in condition) matched = info.crashed === condition.crashed;
-        else if ('landed' in condition) matched = info.landed === condition.landed;
-        if (matched) finish(undefined, info);
+        try {
+          let matched = false;
+          if (typeof condition === 'function') matched = condition(info);
+          else if ('speedAbove' in condition) matched = info.speed > condition.speedAbove;
+          else if ('speedBelow' in condition) matched = info.speed < condition.speedBelow;
+          else if ('altitudeAbove' in condition) matched = info.altitude > condition.altitudeAbove;
+          else if ('altitudeBelow' in condition) matched = info.altitude < condition.altitudeBelow;
+          else if ('crashed' in condition) matched = info.crashed === condition.crashed;
+          else if ('landed' in condition) matched = info.landed === condition.landed;
+          else throw new FighterControllerError('INVALID_OPTIONS', 'Unsupported waitUntil condition');
+          if (matched) finish(undefined, info);
+        } catch (error) {
+          finish(error instanceof Error ? error : new FighterControllerError('INVALID_OPTIONS', String(error)));
+        }
       });
     });
   }
@@ -350,9 +356,10 @@ export class FighterController {
     const target = targetId === 'player' ? this.playerInfo : this.info(targetId);
     if (!target) return null;
     const fallbackHeading = 0;
+    const trailingDistance = Number.isFinite(options.trailingDistance) ? Math.max(25, options.trailingDistance!) : 200;
+    const altitudeOffset = Number.isFinite(options.altitudeOffset) ? options.altitudeOffset! : 0;
     const point = getFollowWaypoint(
-      target.position, target.velocity, fallbackHeading,
-      Math.max(25, options.trailingDistance ?? 200), options.altitudeOffset ?? 0,
+      target.position, target.velocity, fallbackHeading, trailingDistance, altitudeOffset,
     );
     return copyVec(point);
   }
@@ -438,7 +445,11 @@ export class FighterController {
       }, 120_000);
       unsubscribe = this.onUpdate(() => {
         const info = this.info(id);
-        if (!info) {
+        if (this.gameInfo.paused) {
+          clearTimeout(timeout);
+          unsubscribe();
+          reject(new FighterControllerError('SIMULATION_PAUSED', 'driveSequence was interrupted because the simulation is not flying'));
+        } else if (!info) {
           clearTimeout(timeout);
           unsubscribe();
           reject(new FighterControllerError('INVALID_OPTIONS', `Aircraft unavailable during sequence: ${id}`));
