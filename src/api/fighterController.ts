@@ -1,0 +1,293 @@
+import { aircraftRegistry, type AircraftDefinition } from '../aircraft/registry';
+import { PHYSICS_DT, PHYSICS_HZ } from '../core/config';
+import type { Quat, Vec3 } from '../core/math';
+import { PhysicsClient } from '../physics/PhysicsClient';
+import type { AircraftSnapshot } from '../physics/stateLayout';
+
+export type FighterDriveCommand = 'pull' | 'push' | 'rollLeft' | 'rollRight' | 'yawLeft' | 'yawRight';
+export interface FighterSpawnOptions {
+  id: string;
+  pos: Vec3;
+  /** Heading clockwise from north, in radians. Defaults to north (0). */
+  headingRad?: number;
+  /** Initial true airspeed in m/s. Defaults to the aircraft's configured start speed. */
+  speed?: number;
+}
+export interface FighterInfo extends AircraftSnapshot {
+  readonly id: string;
+  readonly aircraftKey: string;
+  /** Total velocity magnitude, m/s. */
+  readonly speed: number;
+  /** Total velocity magnitude, km/h. */
+  readonly speedKmh: number;
+}
+export interface RadarContact {
+  readonly id: string;
+  readonly aircraftKey: string;
+  readonly source: 'scenario' | 'external';
+  readonly position: Vec3;
+  readonly velocity: Vec3;
+  readonly distance: number;
+  readonly distanceKm: number;
+  readonly speed: number;
+}
+export interface GameInfo {
+  readonly mode: string;
+  readonly paused: boolean;
+  /** Elapsed simulation time since the current flight began, seconds. */
+  readonly timeSeconds: number;
+  readonly timeMs: number;
+  /** Weather is not implemented yet; null means no weather data is available. */
+  readonly weather: null;
+  readonly weatherAvailable: false;
+}
+type TrafficVisual = { id: string; aircraftKey: string; snapshot: AircraftSnapshot };
+type RadarState = { rangeMeters: number; contacts: Array<Omit<RadarContact, 'source' | 'distance' | 'distanceKm' | 'speed'>> };
+
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+const copyVec = (v: Vec3): Vec3 => [v[0], v[1], v[2]];
+const copySnapshot = (s: AircraftSnapshot): AircraftSnapshot => ({
+  ...s, position: copyVec(s.position), velocity: copyVec(s.velocity),
+  orientation: [...s.orientation] as Quat, angularVelocity: copyVec(s.angularVelocity),
+});
+const magnitude = (v: Vec3): number => Math.hypot(v[0], v[1], v[2]);
+
+/**
+ * Read-only telemetry and script-controlled aircraft sharing the simulator's WASM flight model.
+ * This API deliberately exposes flight inputs and telemetry only; it has no weapon controls.
+ */
+export class FighterController {
+  readonly version = '1.0.0';
+  readonly units = Object.freeze({
+    position: 'm', velocity: 'm/s', speed: 'm/s', speedKmh: 'km/h',
+    altitude: 'm', angle: 'rad', time: 'ms', throttle: '%',
+  } as const);
+  readonly constants = Object.freeze({
+    PHYSICS_HZ,
+    PHYSICS_DT,
+    MAX_EXTERNAL_AIRCRAFT: 8,
+    MAX_CONTROL_PULSE_MS: 1000,
+  } as const);
+
+  private readonly entities = new Map<string, {
+    definition: AircraftDefinition;
+    physics: PhysicsClient;
+    snapshot: AircraftSnapshot | null;
+    throttle: number;
+    paused: boolean;
+  }>();
+  private playerSnapshot: AircraftSnapshot | null = null;
+  private radarState: RadarState = { rangeMeters: 0, contacts: [] };
+  private callbacks = new Set<(dtSeconds: number) => void>();
+  private frameHandle = 0;
+  private lastFrame = 0;
+  private readonly wasmUrl = new URL(`${import.meta.env.BASE_URL}wasm/physics_engine.wasm`, location.href).href;
+
+  constructor() {
+    window.addEventListener('cfs:flight-snapshot', this.onPlayerSnapshot as EventListener);
+    window.addEventListener('cfs:radar-state', this.onRadarState as EventListener);
+    this.ensureLoop();
+  }
+
+  /** Latest player aircraft telemetry, or null before the first flight snapshot. */
+  get playerInfo(): Readonly<AircraftSnapshot & { speed: number; speedKmh: number }> | null {
+    if (!this.playerSnapshot) return null;
+    const s = copySnapshot(this.playerSnapshot);
+    const speed = magnitude(s.velocity);
+    return Object.freeze({ ...s, speed, speedKmh: speed * 3.6 });
+  }
+
+  /** Current game mode and elapsed simulation clock. Weather remains null until a weather model exists. */
+  get gameInfo(): Readonly<GameInfo> {
+    const mode = document.body.dataset.mode ?? 'loading';
+    const timeSeconds = this.playerSnapshot?.time ?? 0;
+    return Object.freeze({
+      mode, paused: mode !== 'flying', timeSeconds, timeMs: timeSeconds * 1000,
+      weather: null, weatherAvailable: false,
+    });
+  }
+
+  /** Air contacts currently inside the configured radar detection range. Returns fresh read-only data. */
+  get radar(): readonly Readonly<RadarContact>[] {
+    const player = this.playerSnapshot;
+    if (!player || this.radarState.rangeMeters <= 0) return Object.freeze([]);
+    const result = new Map<string, RadarContact>();
+    for (const contact of this.radarState.contacts) {
+      const distance = Math.hypot(
+        contact.position[0] - player.position[0],
+        contact.position[1] - player.position[1],
+        contact.position[2] - player.position[2],
+      );
+      result.set(contact.id, Object.freeze({
+        ...contact, source: 'scenario', position: copyVec(contact.position), velocity: copyVec(contact.velocity),
+        distance, distanceKm: distance / 1000, speed: magnitude(contact.velocity),
+      }));
+    }
+    for (const [id, entity] of this.entities) {
+      const s = entity.snapshot;
+      if (!s || s.crashed) continue;
+      const distance = Math.hypot(
+        s.position[0] - player.position[0], s.position[1] - player.position[1], s.position[2] - player.position[2],
+      );
+      if (distance > this.radarState.rangeMeters) continue;
+      const item: RadarContact = Object.freeze({
+        id, aircraftKey: entity.definition.key, source: 'external',
+        position: copyVec(s.position), velocity: copyVec(s.velocity),
+        distance, distanceKm: distance / 1000, speed: magnitude(s.velocity),
+      });
+      result.set(id, item);
+    }
+    return Object.freeze([...result.values()]);
+  }
+
+  /** Spawn a new aircraft with an independent PhysicsClient/WASM worker. */
+  async addNew(aircraftNameOrKey: string, options: FighterSpawnOptions): Promise<Readonly<FighterInfo>> {
+    if (!options?.id?.trim()) throw new Error('addNew requires a non-empty id');
+    if (this.entities.has(options.id)) throw new Error(`Aircraft id already exists: ${options.id}`);
+    if (this.entities.size >= this.constants.MAX_EXTERNAL_AIRCRAFT) throw new Error('External aircraft limit reached');
+    if (!Array.isArray(options.pos) || options.pos.length !== 3 || !options.pos.every(Number.isFinite)) {
+      throw new Error('pos must be a finite [x, y, z] world position in metres');
+    }
+    const definition = aircraftRegistry.find(aircraftNameOrKey) ??
+      aircraftRegistry.list().find((item) => item.displayName.toLowerCase() === aircraftNameOrKey.toLowerCase());
+    if (!definition) throw new Error(`Unknown aircraft: ${aircraftNameOrKey}`);
+
+    const heading = Number.isFinite(options.headingRad) ? options.headingRad! : 0;
+    const speed = Number.isFinite(options.speed) ? Math.max(0, options.speed!) : definition.startSpeed;
+    const yaw = heading + Math.PI / 2;
+    const orientation: Quat = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+    const velocity: Vec3 = [Math.sin(heading) * speed, 0, -Math.cos(heading) * speed];
+    const physics = new PhysicsClient();
+    const entry = { definition, physics, snapshot: null as AircraftSnapshot | null, throttle: definition.startThrottle, paused: false };
+    this.entities.set(options.id, entry);
+    try {
+      await physics.start(this.wasmUrl, definition.toPhysicsArray(), {
+        initialState: { position: copyVec(options.pos), velocity, orientation },
+      });
+      physics.setControls({ throttle: entry.throttle, pitch: 0, roll: 0, yaw: 0 });
+      const first = physics.sample(performance.now());
+      if (first) entry.snapshot = first;
+      this.ensureLoop();
+      const info = this.info(options.id);
+      if (!info) throw new Error('Aircraft initialized but no initial telemetry was available');
+      return info;
+    } catch (error) {
+      this.entities.delete(options.id);
+      physics.dispose();
+      throw error;
+    }
+  }
+
+  /** Set persistent engine throttle. Input is a percentage from 0 to 100. */
+  setThrottle(id: string, percent: number): boolean {
+    const entity = this.entities.get(id);
+    if (!entity || !Number.isFinite(percent)) return false;
+    entity.throttle = clamp(percent, 0, 100) / 100;
+    entity.physics.setControls({ throttle: entity.throttle, pitch: 0, roll: 0, yaw: 0 });
+    return true;
+  }
+
+  /**
+   * Apply a short player-like control pulse. Duration is simulation milliseconds and is split
+   * inside the physics worker, including sub-step boundaries; it is not a wall-clock timeout.
+   */
+  drive(id: string, command: FighterDriveCommand, durationMs: number): boolean {
+    const entity = this.entities.get(id);
+    if (!entity || !Number.isFinite(durationMs) || durationMs <= 0) return false;
+    const axes: Record<FighterDriveCommand, { axis: 'pitch' | 'roll' | 'yaw'; value: number }> = {
+      pull: { axis: 'pitch', value: 1 }, push: { axis: 'pitch', value: -1 },
+      rollLeft: { axis: 'roll', value: -1 }, rollRight: { axis: 'roll', value: 1 },
+      yawLeft: { axis: 'yaw', value: -1 }, yawRight: { axis: 'yaw', value: 1 },
+    };
+    const input = axes[command];
+    if (!input) return false;
+    entity.physics.pulseControl(input.axis, input.value, clamp(durationMs, 1, this.constants.MAX_CONTROL_PULSE_MS));
+    return true;
+  }
+
+  /** True while an external aircraft with this id is registered. */
+  exist(id: string): boolean { return this.entities.has(id); }
+
+  /** Read a fresh, immutable telemetry snapshot for an external aircraft. */
+  info(id: string): Readonly<FighterInfo> | null {
+    const entity = this.entities.get(id);
+    if (!entity?.snapshot) return null;
+    const s = copySnapshot(entity.snapshot);
+    const speed = magnitude(s.velocity);
+    return Object.freeze({ ...s, id, aircraftKey: entity.definition.key, speed, speedKmh: speed * 3.6 });
+  }
+
+  /** Remove and dispose an external aircraft and its physics worker. */
+  remove(id: string): boolean {
+    const entity = this.entities.get(id);
+    if (!entity) return false;
+    entity.physics.dispose();
+    this.entities.delete(id);
+    this.publishExternalTraffic();
+    return true;
+  }
+
+  /** Register a callback invoked once per animation frame while the API is active. Returns unsubscribe. */
+  onUpdate(callback: (dtSeconds: number) => void): () => void {
+    this.callbacks.add(callback);
+    this.ensureLoop();
+    return () => this.callbacks.delete(callback);
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.frameHandle);
+    for (const entity of this.entities.values()) entity.physics.dispose();
+    this.entities.clear();
+    this.callbacks.clear();
+    window.removeEventListener('cfs:flight-snapshot', this.onPlayerSnapshot as EventListener);
+    window.removeEventListener('cfs:radar-state', this.onRadarState as EventListener);
+    this.publishExternalTraffic();
+  }
+
+  private onPlayerSnapshot = (event: CustomEvent<{ snapshot?: AircraftSnapshot }>): void => {
+    if (event.detail?.snapshot) this.playerSnapshot = copySnapshot(event.detail.snapshot);
+  };
+
+  private onRadarState = (event: CustomEvent<RadarState>): void => {
+    if (event.detail && Number.isFinite(event.detail.rangeMeters)) this.radarState = event.detail;
+  };
+
+  private ensureLoop(): void {
+    if (!this.frameHandle) {
+      this.lastFrame = performance.now();
+      this.frameHandle = requestAnimationFrame(this.frame);
+    }
+  }
+
+  private frame = (now: number): void => {
+    this.frameHandle = 0;
+    const dt = this.lastFrame ? Math.max(0, Math.min((now - this.lastFrame) / 1000, 0.1)) : 0;
+    this.lastFrame = now;
+    const flying = document.body.dataset.mode === 'flying';
+    for (const [id, entity] of this.entities) {
+      if (flying && entity.paused) { entity.physics.resume(); entity.paused = false; }
+      else if (!flying && !entity.paused) { entity.physics.pause(); entity.paused = true; }
+      const snapshot = entity.physics.sample(now);
+      if (snapshot) entity.snapshot = copySnapshot(snapshot);
+    }
+    this.publishExternalTraffic();
+    for (const callback of [...this.callbacks]) {
+      try { callback(dt); } catch (error) { console.error('fighterController onUpdate callback failed', error); }
+    }
+    this.frameHandle = requestAnimationFrame(this.frame);
+  };
+
+  private publishExternalTraffic(): void {
+    const traffic: TrafficVisual[] = [...this.entities.entries()].flatMap(([id, entity]) =>
+      entity.snapshot ? [{ id, aircraftKey: entity.definition.key, snapshot: copySnapshot(entity.snapshot) }] : [],
+    );
+    window.dispatchEvent(new CustomEvent('cfs:external-aircraft-traffic', { detail: { traffic } }));
+  }
+}
+
+declare global {
+  interface Window { fighterController?: FighterController; }
+}
+
+export const fighterController = new FighterController();
+if (!window.fighterController) window.fighterController = fighterController;
