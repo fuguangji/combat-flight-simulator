@@ -35,10 +35,12 @@
   const initialHeading = headingOf(player.velocity);
   // 航向右側的單位向量；初始生成點與玩家水平相距 20 m。
   const right = [Math.cos(initialHeading), 0, Math.sin(initialHeading)];
+  const forward = [Math.sin(initialHeading), 0, -Math.cos(initialHeading)];
+  // Keep the 20 m slant range while placing the aircraft in the forward-right field of view.
   const initialPosition = [
-    player.position[0] + right[0] * STATION_DISTANCE,
+    player.position[0] + forward[0] * 16 + right[0] * 12,
     player.position[1],
-    player.position[2] + right[2] * STATION_DISTANCE,
+    player.position[2] + forward[2] * 16 + right[2] * 12,
   ];
 
   let stopped = false;
@@ -83,6 +85,8 @@
       }
 
       fc.setThrottle(WINGMAN_ID, 70);
+      console.info('[wingman-test] 初始快照：', fc.info(WINGMAN_ID));
+      console.info('[wingman-test] 雷達回報：', fc.radar.find((contact) => contact.id === WINGMAN_ID) ?? '等待下一次雷達更新');
 
       unsubscribe = fc.onUpdate((dtSeconds) => {
         if (stopped || fc.gameInfo.mode !== 'flying') return;
@@ -119,12 +123,13 @@
 
         const targetHeading = headingOf(target.velocity, initialHeading);
         const targetRight = [Math.cos(targetHeading), 0, Math.sin(targetHeading)];
+        const targetForward = [Math.sin(targetHeading), 0, -Math.cos(targetHeading)];
 
-        // 保持在領隊右側 20 m；目標由雷達接觸提供，無接觸時使用玩家快照。
+        // 保持在領隊前右方 20 m（16 m 前向、12 m 側向），避免落在第一人稱視野正側方。
         const desiredPosition = [
-          target.position[0] + targetRight[0] * STATION_DISTANCE,
+          target.position[0] + targetForward[0] * 16 + targetRight[0] * 12,
           target.position[1],
-          target.position[2] + targetRight[2] * STATION_DISTANCE,
+          target.position[2] + targetForward[2] * 16 + targetRight[2] * 12,
         ];
 
         const dx = desiredPosition[0] - wingman.position[0];
