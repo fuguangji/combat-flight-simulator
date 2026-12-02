@@ -37,6 +37,7 @@ export class ArcadeProjectileSystem {
   private readonly airEntities = new Map<string, CombatAircraftEntity>();
   private readonly airframeById = new Map<string, AircraftDefinition>();
   private readonly latestAirSnapshots = new Map<string, AircraftSnapshot>();
+  private readonly externalTraffic = new Map<string, { id: string; aircraftKey: string; snapshot: AircraftSnapshot }>();
   private readonly crashedAirVisuals = new Map<string, AiCrashVisual>();
   private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
@@ -128,6 +129,11 @@ export class ArcadeProjectileSystem {
     this.renderLandingBeacon();
     window.addEventListener('cfs:flight-start', () => this.resetFlight());
     window.addEventListener('cfs:flight-snapshot', (event) => this.onSnapshot(event as FlightSnapshotEvent));
+    window.addEventListener('cfs:external-aircraft-traffic', (event) => {
+      const traffic = (event as CustomEvent<{ traffic?: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot }> }>).detail?.traffic ?? [];
+      this.externalTraffic.clear();
+      for (const item of traffic) this.externalTraffic.set(item.id, item);
+    });
     window.addEventListener('cfs:landing-approach-state', (event) => {
       const state = (event as CustomEvent<{ active?: boolean; siteId?: string | null }>).detail;
       if (state?.siteId) {
@@ -250,6 +256,7 @@ export class ArcadeProjectileSystem {
 
     this.latestSnapshot = snapshot;
     this.latestCamera = camera;
+    this.publishRadarState();
     this.updatePanel(false);
   }
 
@@ -403,11 +410,28 @@ export class ArcadeProjectileSystem {
       if (!aircraft || !contact?.alive || snapshot.crashed) return [];
       return [{ id, aircraftKey: aircraft.key, snapshot }];
     });
-    const trafficVisuals = collectAiTrafficVisuals(liveVisuals, [...this.crashedAirVisuals.values()], now);
+    const trafficVisuals = [
+      ...collectAiTrafficVisuals(liveVisuals, [...this.crashedAirVisuals.values()], now),
+      ...[...this.externalTraffic.values()].filter((item) => !item.snapshot.crashed),
+    ];
     for (const [id, wreck] of this.crashedAirVisuals) {
       if (wreck.expiresAt <= now) this.crashedAirVisuals.delete(id);
     }
     window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
+  }
+
+  private publishRadarState(): void {
+    if (!this.latestSnapshot) return;
+    const rangeMeters = this.radarRange * (0.65 + this.radarSensitivity * 0.7);
+    const contacts = this.simulation.contacts
+      .filter((contact) => contact.kind === 'air' && contact.alive && distanceBetween(contact.position, this.latestSnapshot!.position) <= rangeMeters)
+      .map((contact) => ({
+        id: contact.id,
+        aircraftKey: this.airframeById.get(contact.id)?.key ?? contact.className,
+        position: [...contact.position] as Vec3,
+        velocity: [...contact.velocity] as Vec3,
+      }));
+    window.dispatchEvent(new CustomEvent('cfs:radar-state', { detail: { rangeMeters, contacts } }));
   }
 
   private updateAirEntities(mode: string, now: number): void {
