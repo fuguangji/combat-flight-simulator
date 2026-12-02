@@ -149,8 +149,13 @@ export class FighterController {
     if (!Array.isArray(options.pos) || options.pos.length !== 3 || !options.pos.every(Number.isFinite)) {
       throw new Error('pos must be a finite [x, y, z] world position in metres');
     }
+    const normalizedName = aircraftNameOrKey.replace(/[^a-z0-9]/gi, '').toLowerCase();
     const definition = aircraftRegistry.find(aircraftNameOrKey) ??
-      aircraftRegistry.list().find((item) => item.displayName.toLowerCase() === aircraftNameOrKey.toLowerCase());
+      aircraftRegistry.list().find((item) =>
+        item.displayName.toLowerCase() === aircraftNameOrKey.toLowerCase() ||
+        item.key.replace(/[^a-z0-9]/gi, '').toLowerCase() === normalizedName ||
+        item.displayName.replace(/[^a-z0-9]/gi, '').toLowerCase() === normalizedName,
+      );
     if (!definition) throw new Error(`Unknown aircraft: ${aircraftNameOrKey}`);
 
     const heading = Number.isFinite(options.headingRad) ? options.headingRad! : 0;
