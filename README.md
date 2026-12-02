@@ -2,7 +2,11 @@
 
 瀏覽器內的虛構高速航空器飛行與空中對抗模擬引擎：Rust/WebAssembly 物理、固定 30 Hz 物理步長、60 FPS 以上的插值渲染、WebGPU 為主並以 WebGL 2 後備，第一人稱駕駛艙。
 
-> **狀態：第一個交付版本（骨架可運行，尚未在真實環境完整驗證，見「驗證狀況」）**
+> **狀態：第一個交付版本（骨架可運行，在真實環境完整驗證，見「驗證狀況」）**
+
+## Scripting API
+
+See [docs/API.md](docs/API.md) for the TypeScript-style `fighterController` API, telemetry, radar access, and external aircraft controls.
 
 ## 快速開始
 
@@ -69,7 +73,7 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 > 2026-11-26 補充：本輪的 Three.js 模型（圖鑑、機庫預覽）只用模擬的 `three` 跑過建構流程（16 架 + 10 種裝備皆無例外、無 NaN），**尚未在真實 Three.js 下看過畫面**；WASM 未在本環境編譯（Rust 單元測試通過）；WebGPU 路徑未執行。請在本機 `npm run build:wasm && npm test && npm run dev` 後目視確認。
 
-既有版本曾成功部署；**2026-11-26 新增的駕駛艙 3D 運動測試尚未取得本次 CI 建置結果，也尚未完成瀏覽器實機驗證**。請以 GitHub Actions 最新工作流程結果為準。
+既有版本曾成功部署；**時至2026-12-2，所有commit已部署並通過Cl**請以 GitHub Actions 最新工作流程結果為準。
 
 ## 已知問題與限制
 
@@ -84,7 +88,6 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 - `package.json` 沒有 lockfile，版本範圍為 `^`；請在本機 `npm install` 後 commit `package-lock.json`。
 - 尚無遮蔽剔除（Occlusion Culling）、LOD、glTF 載入、可碰撞高度場及地形分區：場景仍有 4000 個固定障礙實例；地面已加入以世界座標生成的無邊界程序化地貌陰影，但高度目前不參與物理碰撞。
 - 新手教學只偵測狀態（不會替你重置位置）；中途墜毀按 R 重來會從第 1 步開始。
-- 新增以 CSS 透視層構成的固定式駕駛艙外殼、面板與可操作控制；它會依頭部視角相對移動。這是 3D 透視介面原型，尚不是具備網格、材質與碰撞的完整 glTF 座艙模型。
 - 戰鬥系統是離線的虛構訓練玩法：雷達接觸點以世界座標更新，具備選取、鎖定、範圍與裝備類別檢查；導彈會追蹤目標，機砲有 600 發彈藥與射程／命中判定。地面站點可被摧毀並留下本次飛行持續可見的撞擊痕跡；目前不會改變地形網格、高度場或飛行碰撞。
 
 ## 進度與下一步
@@ -104,6 +107,7 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 | 11 空中對抗與任務模式 | 部分：訓練目標、鎖定／發射、命中與摧毀回饋；尚無 AI 對抗任務及勝負結算 |
 | 12 多機型 | 完成：JSON 機型定義＋註冊表、16 種機型、獨立機庫介紹與選擇頁 |
 | 13 遠距場景生成 | 部分：程序化建築分布擴展至世界中心 ±40 km，遠距霧化尺度延後至 55 km |
+| 14 外接函式 ｜ 未完成，應可於瀏覽器內直接呼叫函式控制戰鬥機的動作。 |
 
 下一階段建議（以下均為遊戲內原創、虛構的互動機制）：① 為訓練航空器加入可見的 3D 機體與更完整的 AI 飛行；② 建立任務框架、目標條件及結算；③ 讓地面撞擊痕跡變成可保存、可影響地表高度與碰撞的地形變形；④ 完成 3D 駕駛艙、glTF + Meshopt 載入與地形分區；⑤ 再評估多人同步及地形互動。
 

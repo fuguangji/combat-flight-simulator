@@ -9,6 +9,8 @@ export interface PhysicsInitialState {
   orientation: Quat;
 }
 
+export type ControlAxis = 'pitch' | 'roll' | 'yaw';
+
 export interface ControlInput {
   throttle: number; // 0..1
   pitch: number; // -1..1, +1 = stick back (nose up)
@@ -20,6 +22,7 @@ export type WorkerIn =
   | { type: 'init'; wasmUrl: string; params: number[]; initialState?: PhysicsInitialState; groundLevel?: number }
   | { type: 'aircraft'; params: number[] }
   | { type: 'controls'; c: [number, number, number, number] }
+  | { type: 'pulse'; axis: 1 | 2 | 3; value: number; durationMs: number }
   | { type: 'canopy'; open: boolean }
   | { type: 'reset'; initialState?: PhysicsInitialState; groundLevel?: number }
   | { type: 'pause' }
@@ -99,6 +102,12 @@ export class PhysicsClient {
 
   setControls(c: ControlInput): void {
     this.post({ type: 'controls', c: [c.throttle, c.pitch, c.roll, c.yaw] });
+  }
+
+  /** Schedule a timed control-axis pulse inside the physics worker's simulation clock. */
+  pulseControl(axis: ControlAxis, value: number, durationMs: number): void {
+    const index = axis === 'pitch' ? 1 : axis === 'roll' ? 2 : 3;
+    this.post({ type: 'pulse', axis: index, value: Math.max(-1, Math.min(1, value)), durationMs: Math.max(1, durationMs) });
   }
 
   /** Canopy state is an aircraft-system input, not a pilot control axis. */

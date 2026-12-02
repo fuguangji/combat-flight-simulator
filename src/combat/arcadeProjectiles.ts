@@ -37,6 +37,12 @@ export class ArcadeProjectileSystem {
   private readonly airEntities = new Map<string, CombatAircraftEntity>();
   private readonly airframeById = new Map<string, AircraftDefinition>();
   private readonly latestAirSnapshots = new Map<string, AircraftSnapshot>();
+  private readonly externalTraffic = new Map<string, {
+    id: string;
+    aircraftKey: string;
+    snapshot: AircraftSnapshot;
+    visualControls?: { gear?: number; flaps?: number };
+  }>();
   private readonly crashedAirVisuals = new Map<string, AiCrashVisual>();
   private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
@@ -128,6 +134,16 @@ export class ArcadeProjectileSystem {
     this.renderLandingBeacon();
     window.addEventListener('cfs:flight-start', () => this.resetFlight());
     window.addEventListener('cfs:flight-snapshot', (event) => this.onSnapshot(event as FlightSnapshotEvent));
+    window.addEventListener('cfs:external-aircraft-traffic', (event) => {
+      const traffic = (event as CustomEvent<{ traffic?: Array<{
+        id: string;
+        aircraftKey: string;
+        snapshot: AircraftSnapshot;
+        visualControls?: { gear?: number; flaps?: number };
+      }> }>).detail?.traffic ?? [];
+      this.externalTraffic.clear();
+      for (const item of traffic) this.externalTraffic.set(item.id, item);
+    });
     window.addEventListener('cfs:landing-approach-state', (event) => {
       const state = (event as CustomEvent<{ active?: boolean; siteId?: string | null }>).detail;
       if (state?.siteId) {
@@ -250,6 +266,7 @@ export class ArcadeProjectileSystem {
 
     this.latestSnapshot = snapshot;
     this.latestCamera = camera;
+    this.publishRadarState();
     this.updatePanel(false);
   }
 
@@ -403,11 +420,44 @@ export class ArcadeProjectileSystem {
       if (!aircraft || !contact?.alive || snapshot.crashed) return [];
       return [{ id, aircraftKey: aircraft.key, snapshot }];
     });
-    const trafficVisuals = collectAiTrafficVisuals(liveVisuals, [...this.crashedAirVisuals.values()], now);
+    const trafficVisuals = [
+      ...collectAiTrafficVisuals(liveVisuals, [...this.crashedAirVisuals.values()], now),
+      ...[...this.externalTraffic.values()].filter((item) => !item.snapshot.crashed),
+    ];
     for (const [id, wreck] of this.crashedAirVisuals) {
       if (wreck.expiresAt <= now) this.crashedAirVisuals.delete(id);
     }
     window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
+  }
+
+  private publishRadarState(): void {
+    if (!this.latestSnapshot) return;
+    const rangeMeters = this.radarRange * (0.65 + this.radarSensitivity * 0.7);
+    const contactsById = new Map<string, { id: string; aircraftKey: string; position: Vec3; velocity: Vec3 }>();
+    for (const contact of this.simulation.contacts) {
+      if (contact.kind !== 'air' || !contact.alive || distanceBetween(contact.position, this.latestSnapshot.position) > rangeMeters) continue;
+      contactsById.set(contact.id, {
+        id: contact.id,
+        aircraftKey: this.airframeById.get(contact.id)?.key ?? contact.className,
+        position: [...contact.position] as Vec3,
+        velocity: [...contact.velocity] as Vec3,
+      });
+    }
+    // External FighterController aircraft are independent physics entities, not CombatSimulation
+    // contacts. Publish them through the same radar feed so both the API and radar UI can see them.
+    for (const item of this.externalTraffic.values()) {
+      const snapshot = item.snapshot;
+      if (snapshot.crashed || distanceBetween(snapshot.position, this.latestSnapshot.position) > rangeMeters) continue;
+      contactsById.set(item.id, {
+        id: item.id,
+        aircraftKey: item.aircraftKey,
+        position: [...snapshot.position] as Vec3,
+        velocity: [...snapshot.velocity] as Vec3,
+      });
+    }
+    window.dispatchEvent(new CustomEvent('cfs:radar-state', {
+      detail: { rangeMeters, contacts: [...contactsById.values()] },
+    }));
   }
 
   private updateAirEntities(mode: string, now: number): void {
@@ -422,7 +472,11 @@ export class ArcadeProjectileSystem {
       for (const entity of this.airEntities.values()) entity.resume();
       this.aiActive = true;
     }
-    if (!this.airEntitiesReady) return;
+    if (!this.airEntitiesReady) {
+      // External API aircraft must remain visible even while the built-in AI fleet is starting.
+      this.publishTrafficVisuals(now);
+      return;
+    }
 
     for (const [id, at] of this.pendingAiRespawns) {
       if (now >= at && !this.airEntities.has(id)) {
@@ -776,8 +830,15 @@ export class ArcadeProjectileSystem {
     ctx.strokeStyle = 'rgba(125,255,154,.55)';
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(sweep) * radius, cy - Math.cos(sweep) * radius); ctx.stroke();
 
-    for (const contact of this.simulation.contacts) {
-      if (!contact.alive) continue;
+    const radarContacts = [
+      ...this.simulation.contacts
+        .filter((contact) => contact.alive)
+        .map((contact) => ({ id: contact.id, kind: contact.kind, position: contact.position })),
+      ...[...this.externalTraffic.values()]
+        .filter((item) => !item.snapshot.crashed && !this.simulation.getContact(item.id))
+        .map((item) => ({ id: item.id, kind: 'air' as const, position: item.snapshot.position })),
+    ];
+    for (const contact of radarContacts) {
       const offset = relative(contact.position, snapshot.position);
       const ahead = dot(offset, forward);
       const across = dot(offset, right);
