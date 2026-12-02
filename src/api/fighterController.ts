@@ -99,7 +99,7 @@ const magnitude = (v: Vec3): number => Math.hypot(v[0], v[1], v[2]);
  * This API deliberately exposes flight inputs and telemetry only; it has no weapon controls.
  */
 export class FighterController {
-  readonly version = '1.0.0';
+  readonly version = '1.1.0';
   readonly units = Object.freeze({
     position: 'm', velocity: 'm/s', speed: 'm/s', speedKmh: 'km/h',
     altitude: 'm', angle: 'rad', time: 'ms', throttle: '%',
