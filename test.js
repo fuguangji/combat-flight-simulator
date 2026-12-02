@@ -45,22 +45,7 @@
 
   let stopped = false;
   let lastControlAt = 0;
-  let selectedRadarId = null;
   let unsubscribe = null;
-
-  const chooseTarget = () => {
-    const contacts = fc.radar.filter((contact) => contact.id !== WINGMAN_ID);
-
-    // 先保持目前目標；只有目標離開雷達範圍才重新選擇，避免頻繁跳目標。
-    if (selectedRadarId) {
-      const retained = contacts.find((contact) => contact.id === selectedRadarId);
-      if (retained) return retained;
-    }
-
-    const nearest = contacts.slice().sort((a, b) => a.distance - b.distance)[0] ?? null;
-    selectedRadarId = nearest?.id ?? null;
-    return nearest;
-  };
 
   const stop = () => {
     if (stopped) return;
@@ -101,24 +86,9 @@
           return;
         }
 
-        const radarTarget = chooseTarget();
-        const playerState = fc.playerInfo;
-        const target = radarTarget
-          ? {
-              id: radarTarget.id,
-              position: radarTarget.position,
-              velocity: radarTarget.velocity,
-              speed: radarTarget.speed,
-            }
-          : playerState
-            ? {
-                id: 'player',
-                position: playerState.position,
-                velocity: playerState.velocity,
-                speed: playerState.speed,
-              }
-            : null;
-
+        // Follow the player's own live telemetry. The radar is used to confirm that
+        // this wingman is visible as a contact, not to chase arbitrary detected aircraft.
+        const target = fc.playerInfo;
         if (!target) return;
 
         const targetHeading = headingOf(target.velocity, initialHeading);
@@ -153,14 +123,9 @@
         const throttle = clamp(70 + speedError * 0.10, 25, 95);
         fc.setThrottle(WINGMAN_ID, throttle);
 
-        if (radarTarget) {
-          console.debug(
-            '[wingman-test] 雷達伴飛目標：',
-            radarTarget.id,
-            '距離：',
-            Math.round(radarTarget.distance),
-            'm',
-          );
+        const ownRadarContact = fc.radar.find((contact) => contact.id === WINGMAN_ID);
+        if (ownRadarContact) {
+          console.debug('[wingman-test] 伴飛已出現在雷達：', Math.round(ownRadarContact.distance), 'm');
         }
       });
 
