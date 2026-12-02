@@ -107,7 +107,7 @@ const magnitude = (v: Vec3): number => Math.hypot(v[0], v[1], v[2]);
  * This API deliberately exposes flight inputs and telemetry only; it has no weapon controls.
  */
 export class FighterController {
-  readonly version = '1.1.0';
+  readonly version = '1.2.0';
   readonly units = Object.freeze({
     position: 'm', velocity: 'm/s', speed: 'm/s', speedKmh: 'km/h',
     altitude: 'm', angle: 'rad', time: 'ms', throttle: '%',
@@ -341,9 +341,13 @@ export class FighterController {
     if (typeof optionsOrCallback === 'function') {
       const callback = optionsOrCallback;
       let wasMatched = false;
-      return this.onUpdate(() => {
+      let unsubscribe = (): void => {};
+      unsubscribe = this.onUpdate(() => {
         const info = this.info(id);
-        if (!info) return;
+        if (!info) {
+          if (!this.entities.has(id)) unsubscribe();
+          return;
+        }
         try {
           const matched = this.matchesCondition(info, condition);
           if (matched && !wasMatched) callback(info);
@@ -352,6 +356,7 @@ export class FighterController {
           console.error('fighterController waitUntil callback watcher failed', error);
         }
       });
+      return unsubscribe;
     }
 
     const timeoutMs = Number.isFinite(optionsOrCallback.timeoutMs)
