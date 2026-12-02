@@ -71,6 +71,7 @@ export class CockpitMfd {
     this.drawRight(performance.now());
     window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
     window.addEventListener('cfs:landing-guidance', this.onLandingGuidance);
+    window.addEventListener('cfs:autoland-state', this.onAutoland);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('cfs:flight-start', this.onFlightStart);
     window.addEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
@@ -147,6 +148,14 @@ export class CockpitMfd {
     if (detail?.snapshot) this.snapshot = detail.snapshot;
     if (Number.isFinite(detail?.heading)) this.heading = detail.heading!;
     this.frame();
+  };
+
+  private autolandText = '';
+  private autolandUntil = 0;
+  private onAutoland = (event: Event): void => {
+    const d = (event as CustomEvent<{ text?: string }>).detail;
+    this.autolandText = d?.text ?? '';
+    this.autolandUntil = performance.now() + 6000;
   };
 
   private onLandingGuidance = (event: Event): void => {
@@ -343,6 +352,12 @@ export class CockpitMfd {
       ctx.font = '12px ui-monospace, monospace';
       ctx.fillText(`APPROACH ${this.landing.phase ?? ''} · ${((this.landing.distanceToThreshold ?? 0) / 1000).toFixed(1)} KM`, 488, 246);
     }
+    if (this.autolandText && performance.now() < this.autolandUntil) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = this.autolandText.includes('LOCKED') ? '#ff9a7a' : '#8dffb8';
+      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.fillText(this.autolandText, 256, 266);
+    }
   }
 
   private drawRadarPage(ctx: CanvasRenderingContext2D, now: number): void {
@@ -383,6 +398,7 @@ export class CockpitMfd {
     this.disposed = true;
     window.removeEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
     window.removeEventListener('cfs:landing-guidance', this.onLandingGuidance);
+    window.removeEventListener('cfs:autoland-state', this.onAutoland);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('cfs:flight-start', this.onFlightStart);
     window.removeEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);

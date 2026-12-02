@@ -17,6 +17,12 @@ import type { AircraftSnapshot } from '../physics/stateLayout';
 /** Lowest the eye may go; keeps the camera above the ground plane after a crash. */
 const MIN_EYE_HEIGHT = 0.8;
 
+/** Optical zoom range (multiplier on the field of view) and the resulting vertical FOV limits (radians). */
+export const ZOOM_MIN = 0.3;
+export const ZOOM_MAX = 10;
+const FOV_MIN = 0.06;
+const FOV_MAX = 2.3;
+
 /** First-person camera rigidly attached to the pilot's eye point. */
 export function cameraFromSnapshot(s: AircraftSnapshot, def: AircraftDefinition): CameraState {
   const q = s.orientation;
@@ -95,7 +101,12 @@ export class CameraRig {
   private zoom = 1;
 
   adjustZoom(wheelDelta: number): void {
-    this.zoom = clamp(this.zoom * Math.exp(-wheelDelta * 0.0014), 0.5, 3.2);
+    this.zoom = clamp(this.zoom * Math.exp(-wheelDelta * 0.0016), ZOOM_MIN, ZOOM_MAX);
+  }
+
+  /** Current zoom multiplier; used to slow head turning while zoomed in. */
+  get zoomLevel(): number {
+    return this.zoom;
   }
 
   reset(): void {
@@ -113,7 +124,7 @@ export class CameraRig {
     const t = nowMs / 1000;
 
     // --- Field of view widens with speed (100 m/s -> 350 m/s adds up to 9 %).
-    const fovTarget = def.fovY * (1 + 0.09 * smoothstep(100, 350, s.airspeed)) * 1.08 / this.zoom;
+    const fovTarget = clamp(def.fovY * (1 + 0.09 * smoothstep(100, 350, s.airspeed)) * 1.08 / this.zoom, FOV_MIN, FOV_MAX);
     this.fov = Number.isNaN(this.fov) ? fovTarget : this.fov + (fovTarget - this.fov) * damp(4, dt);
 
     // --- Head sag under G (body-frame Y). 1 g is neutral.

@@ -35,6 +35,8 @@ export const SWITCH_BANK = {
   plateDepth: 0.12,
   plateWidth: 0.1,
   /** Lowest edge of the MFD housings; nothing of the bank may reach above `mfdBottomY - clearance`. */
+  /** Rotation about the lateral axis (rad) that tips each plate back so its lettering faces the pilot's eye. */
+  tilt: 0.85,
   mfdBottomY: 0.42,
   clearance: 0.03,
   /** Instrument panel half width (z). */

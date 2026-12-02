@@ -190,6 +190,8 @@ export class CockpitSceneControls {
       const base = new THREE.Group();
       base.name = `toggle-${control.label.toLowerCase()}`;
       base.position.set(0, localY, zs[index]);
+      // Tip the plate toward the pilot (+rotation about Z lifts the forward edge) so labels read face-on.
+      base.rotation.z = SWITCH_BANK.tilt;
 
       const plate = new THREE.Mesh(new THREE.BoxGeometry(SWITCH_BANK.plateDepth, SWITCH_BANK.plateHeight, SWITCH_BANK.plateWidth), plateMat);
       base.add(plate);

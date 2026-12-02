@@ -233,6 +233,8 @@ export class AircraftView {
           exhaust: new AircraftExhaustEffect(
             loaded.model,
             loaded.config.version === 3 && loaded.config.exhaust ? loaded.config.exhaust : definition.exhaust,
+            // AI fighters idle at partial throttle; keep the plume clearly visible without extra scene lights.
+            { minPower: 0.62, pointLight: false },
           ),
           crash: new AircraftCrashEffect(this.trafficRoot, root),
           crashAge: null,

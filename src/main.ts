@@ -22,12 +22,17 @@ import { EngineAudio } from './ui/engineAudio';
 import { EnvironmentAudio } from './ui/environmentAudio';
 import { CombatAudio } from './ui/combatAudio';
 import { TUTORIAL_CHAPTERS, Tutorial, chapterSteps, type TutorialFlag, type TutorialView } from './ui/tutorial';
-import { FreeLook } from './ui/look';
+import { FreeLook, LOOK_SENSITIVITY } from './ui/look';
 import { TouchControls, isTouchDevice } from './ui/touch';
 import { KeyboardControls } from './ui/input';
 import { EncyclopediaViewer } from './encyclopedia/modelViewer';
 import * as THREE from 'three';
-import { RUNWAYS } from './world/sites';
+import { CARRIER, RUNWAYS } from './world/sites';
+import {
+  CARRIER_AIM_DISTANCE, RUNWAY_AIM_DISTANCE, approachSpeed, autolandAdvice, autolandAvailable, autolandCommand,
+  createAutolandState, stallSpeed,
+} from './navigation/autoland';
+import type { LandingGuidance } from './navigation/landingGuidance';
 import { sampleTerrain } from './terrain/procedural';
 import type { Vec3 } from './core/math';
 import { getFollowWaypoint } from './flight/followGuidance';
@@ -680,7 +685,18 @@ async function boot(): Promise<void> {
   let crashedAtMs = 0;
   let transitioning = false;
   const stats = { maxKt: 0, maxG: 0, minAlt: Infinity, preCrashKt: 0 };
-  const autopilot = { enabled: false, mode: 'hold' as 'hold' | 'follow', targetId: null as string | null, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14, stickOverride: false, lastStickInputAt: 0, throttleManual: false, lastThrottleInputAt: 0 };
+  const autopilot = { enabled: false, mode: 'hold' as 'hold' | 'follow' | 'autoland', targetId: null as string | null, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14, stickOverride: false, lastStickInputAt: 0, throttleManual: false, lastThrottleInputAt: 0 };
+  // ---- autoland (blind landing): flies the active LANDING GUIDE approach down to touchdown ----
+  let landingGuidance: LandingGuidance | null = null;
+  let autolandState = createAutolandState();
+  let lastAutolandAt = 0;
+  window.addEventListener('cfs:landing-guidance', (event) => {
+    landingGuidance = (event as CustomEvent<LandingGuidance | null>).detail ?? null;
+  });
+  const publishAutoland = (status: 'off' | 'ready' | 'engaged' | 'locked' | 'go-around', text: string): void => {
+    window.dispatchEvent(new CustomEvent('cfs:autoland-state', { detail: { status, text } }));
+  };
+  const currentStallSpeed = (): number => (lastSnap ? stallSpeed(aircraft.physics, lastSnap.fuel) : Number.NaN);
   let followTarget: { id: string; kind: string; alive: boolean; position: Vec3; velocity: Vec3 } | null = null;
   document.body.dataset.autopilot = 'false';
   window.addEventListener('cfs:autopilot-config', (event) => {
@@ -739,6 +755,21 @@ async function boot(): Promise<void> {
       autopilot.targetId = null;
       autopilot.stickOverride = false;
       autopilot.throttleManual = false;
+    } else if (landingGuidance && landingGuidance.phase !== 'MISSED') {
+      // LANDING GUIDE is on: the autopilot becomes the blind-landing system.
+      const vStall = currentStallSpeed();
+      if (!autolandAvailable(vStall)) {
+        publishAutoland('locked', autolandAdvice(vStall));
+        return;
+      }
+      autopilot.enabled = true;
+      autopilot.mode = 'autoland';
+      autopilot.targetId = null;
+      autopilot.stickOverride = false;
+      autopilot.throttleManual = false;
+      autolandState = createAutolandState();
+      if (visualGear < 0.5) window.dispatchEvent(new Event('cfs:gear-toggle'));
+      publishAutoland('engaged', `AUTOLAND ENGAGED · ${landingGuidance.site.name}`);
     } else {
       autopilot.enabled = true;
       autopilot.mode = followTarget?.alive && followTarget.kind === 'air' ? 'follow' : 'hold';
@@ -1056,7 +1087,7 @@ async function boot(): Promise<void> {
         const [a, b] = [...zoomTouches.values()];
         const distance = Math.hypot(a.x - b.x, a.y - b.y);
         if (pinchDistance > 1 && distance > 1) {
-          rig.adjustZoom(-Math.log(distance / pinchDistance) / 0.0014);
+          rig.adjustZoom(-Math.log(distance / pinchDistance) / 0.0016);
         }
         pinchDistance = distance;
         e.preventDefault();
@@ -1064,7 +1095,7 @@ async function boot(): Promise<void> {
       }
     }
     if (e.pointerId !== lookFinger || zoomTouches.size > 1) return;
-    look.move(e.clientX - lookX, e.clientY - lookY, 0.004);
+    look.move(e.clientX - lookX, e.clientY - lookY, 0.004 / Math.sqrt(Math.max(1, rig.zoomLevel)));
     lookX = e.clientX;
     lookY = e.clientY;
   });
@@ -1083,7 +1114,7 @@ async function boot(): Promise<void> {
   stage.addEventListener('pointercancel', endLook);
   window.addEventListener('mousemove', (e) => {
     if (!canLook() || document.pointerLockElement !== stage) return;
-    look.move(e.movementX, e.movementY);
+    look.move(e.movementX, e.movementY, LOOK_SENSITIVITY / Math.sqrt(Math.max(1, rig.zoomLevel)));
   });
   stage.addEventListener('wheel', (event) => {
     if (touchMode || !canLook()) return;
@@ -1225,11 +1256,49 @@ async function boot(): Promise<void> {
           autopilot.throttleManual = false;
           publishAutopilotState();
         }
+        if (autopilot.mode === 'autoland') {
+          const g = landingGuidance;
+          if (!g || g.phase === 'MISSED') {
+            // approach cancelled or missed: hold level and climb away instead of flying on blindly
+            autopilot.mode = 'hold';
+            autopilot.targetAltitude = Math.max(lastSnap.altitude, 600) + 200;
+            autopilot.targetHeading = g ? g.course : attitude.heading;
+            autopilot.throttle = 0.9;
+            publishAutoland('go-around', 'AUTOLAND OFF · GO AROUND');
+            publishAutopilotState();
+          } else {
+            const carrier = g.site.kind === 'carrier';
+            const dt = lastAutolandAt ? Math.min(0.1, (now - lastAutolandAt) / 1000) : 1 / 60;
+            lastAutolandAt = now;
+            if (!autopilot.stickOverride) {
+              const cmd = autolandCommand(autolandState, {
+                distanceAlong: g.distanceAlong,
+                lateralError: g.lateralError,
+                course: g.course,
+                height: lastSnap.position[1] - (carrier ? CARRIER.deckY : 0),
+                verticalSpeed: lastSnap.velocity[1],
+                airspeed: lastSnap.airspeed,
+                beta: lastSnap.beta,
+                pitch: attitude.pitch,
+                roll: attitude.roll,
+                heading: attitude.heading,
+                rates: [lastSnap.angularVelocity[0], lastSnap.angularVelocity[1], lastSnap.angularVelocity[2]],
+                approachSpeed: approachSpeed(currentStallSpeed()),
+                aimDistance: carrier ? CARRIER_AIM_DISTANCE : RUNWAY_AIM_DISTANCE,
+                dt,
+              });
+              c.pitch = cmd.pitch;
+              c.roll = cmd.roll;
+              c.yaw = cmd.yaw;
+              if (!autopilot.throttleManual) c.throttle = cmd.throttle;
+            }
+          }
+        }
         const headingError = Math.atan2(
           Math.sin(autopilot.targetHeading - attitude.heading),
           Math.cos(autopilot.targetHeading - attitude.heading),
         );
-        if (!autopilot.stickOverride) {
+        if (!autopilot.stickOverride && autopilot.mode !== 'autoland') {
           c.pitch = Math.max(-0.32, Math.min(0.32,
             (autopilot.targetAltitude - lastSnap.altitude) * autopilot.altitudeGain - attitude.pitch * autopilot.pitchDamping - lastSnap.angularVelocity[2] * 0.24));
           if (autopilot.mode === 'follow') {
@@ -1247,7 +1316,7 @@ async function boot(): Promise<void> {
             const targetSpeed = Math.hypot(...followTarget.velocity);
             c.throttle = Math.max(0.15, Math.min(1, 0.55 + (targetSpeed - lastSnap.airspeed) * 0.012));
           }
-        } else {
+        } else if (autopilot.mode !== 'autoland') {
           c.throttle = autopilot.throttle;
         }
       }

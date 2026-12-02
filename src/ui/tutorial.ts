@@ -274,6 +274,21 @@ const SETUP: readonly TutorialStep[] = [
     hold: 0.5,
   },
   {
+    id: 'autoland',
+    kind: 'read',
+    title: '自動駕駛盲降（AUTOLAND）',
+    hint: '選好降落信標、進場導引亮起後，再扳「自動駕駛」開關，自動駕駛就會變成盲降系統。',
+    body: [
+      '啟動條件：先在雷達選取機場或航艦信標，使 LANDING GUIDE 亮起；再扳 AUTO 開關。起落架會自動放下，MFD 顯示 AUTOLAND ENGAGED。',
+      '盲降只依靠進場線偏差（LOC）與 3° 下滑道（G/S）飛行：先切入中線、沿下滑道下降，離地約 24 m 時開始拉平，最後收油門接地，雲霧或夜間也能用。',
+      '進場速度依機型失速速度與當時重量自動計算。太重的機型（失速速度超過 80 m/s）會顯示 AUTOLAND LOCKED · TOO HEAVY，請先燒油或改手動降落。',
+      '隨時可以接管：動任何操縱就暫停自動修正；再扳一次 AUTO 開關即解除。若進場被取消或判定為重飛 (MISSED)，系統會自動解除並改平爬升，不會硬著陸。',
+      '盲降適用機場跑道；航艦甲板很短，容錯較小，請在接近時多留意下沉率與速度。接地後仍需自行收油門與煞車滑行。',
+    ],
+    test: never,
+    hold: 0,
+  },
+  {
     id: 'panels-off',
     title: '收起面板',
     hint: '不用的時候把地圖與雷達關掉（M、B），避免擋住視線。導航資料較小，可以留著。',
@@ -368,6 +383,7 @@ const KNOWLEDGE: readonly TutorialStep[] = [
       '安全接地條件：下沉率不超過 5 m/s、傾斜不超過 10°、速度不超過約 185 KT；超過就視為墜毀。',
       '接地後飛機自動滑行減速；母艦甲板有攔阻索，滑行距離很短。滑出甲板邊緣會落海。',
       '從雷達選取降落信標會啟用進場導引；LOC 顯示左右偏差，G/S 顯示相對 3° 下滑道的高度，並提供航向、速度及修正建議。',
+      '看不清楚或想放鬆時，可啟動「自動駕駛盲降」：它會沿 LOC/G-S 自動進場與拉平（詳見第二章）。',
     ],
     test: never,
     hold: 0,
@@ -399,7 +415,7 @@ const KNOWLEDGE: readonly TutorialStep[] = [
 
 export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = [
   { id: 'controls', title: '基本操作', en: 'CONTROLS', summary: '按鍵與觸控：俯仰、滾轉、方向舵、油門、後燃器、環顧。', steps: CONTROLS },
-  { id: 'setup', title: '基本設定', en: 'SETUP', summary: '地圖與導航、雷達目標類別與鎖定、進場信標、裝備與自動駕駛。', steps: SETUP },
+  { id: 'setup', title: '基本設定', en: 'SETUP', summary: '地圖與導航、雷達目標類別與鎖定、進場信標、自動駕駛與盲降。', steps: SETUP },
   { id: 'knowledge', title: '基礎知識', en: 'KNOWLEDGE', summary: 'HUD 讀數、失速與過載、警告、地形與降落基礎，並實作警告改出。', steps: KNOWLEDGE },
 ];
 

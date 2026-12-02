@@ -7,6 +7,13 @@ export const LOOK_SENSITIVITY = 0.0022;
  * Head orientation relative to the airframe (yaw + = look right, pitch + = look up).
  * It only moves the camera; the flight controls still act on the nose, never on the view.
  */
+/** Highest/lowest head pitch (just short of vertical). */
+export const PITCH_LIMIT = 1.45;
+
+function wrapPi(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
 export class FreeLook {
   yaw = 0;
   pitch = 0;
@@ -16,9 +23,10 @@ export class FreeLook {
   /** Mouse movement in pixels. Cancels any recentering in progress. */
   move(dx: number, dy: number, sensitivity = LOOK_SENSITIVITY): void {
     this.recentering = false;
-    // No angular stops: the pilot can rotate through any number of full turns.
-    this.yaw += dx * sensitivity;
-    this.pitch -= dy * sensitivity;
+    // Head limits keep drag intuitive regardless of aircraft attitude: pitch stops short of straight
+    // up/down (where left/right would flip) and yaw wraps around so the pilot can look behind.
+    this.yaw = wrapPi(this.yaw + dx * sensitivity);
+    this.pitch = clamp(this.pitch - dy * sensitivity, -PITCH_LIMIT, PITCH_LIMIT);
   }
 
   /** Explicitly recenter only when requested by the pilot (C / recenter control). */

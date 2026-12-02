@@ -31,6 +31,14 @@ export const EXHAUST_COLOR_PRESETS = {
   whiteHot: { flameColor: '#fff0c2', coreColor: '#ffffff', smokeColor: '#8b8580' },
 } as const;
 
+/** Rendering-only knobs; AI traffic uses a power floor (always a visible plume) and no scene light. */
+export interface AircraftExhaustOptions {
+  /** Minimum effective engine power used for the flame shape, 0..1. */
+  minPower?: number;
+  /** false skips the per-aircraft point light (many AI aircraft would add many scene lights). */
+  pointLight?: boolean;
+}
+
 export type ExhaustColorPreset = keyof typeof EXHAUST_COLOR_PRESETS;
 
 interface FlameLayer {
@@ -69,7 +77,11 @@ export class AircraftExhaustEffect {
   private readonly dummy = new THREE.Object3D();
   private elapsed = 0;
 
-  constructor(parent: THREE.Object3D, private readonly parameters: AircraftExhaustParameters) {
+  constructor(
+    parent: THREE.Object3D,
+    private readonly parameters: AircraftExhaustParameters,
+    private readonly options: AircraftExhaustOptions = {},
+  ) {
     this.group.name = 'aircraft-exhaust-effects';
     this.coneBasePositions = new Float32Array(this.coneGeometry.getAttribute('position').array as Float32Array);
 
@@ -183,7 +195,7 @@ export class AircraftExhaustEffect {
   update(snapshot: AircraftSnapshot, deltaSeconds: number): void {
     this.elapsed += clamp(deltaSeconds, 0, 0.1);
     const active = !snapshot.crashed && !snapshot.landed;
-    const power = active ? clamp(snapshot.power, 0, 1) : 0;
+    const power = active ? clamp(Math.max(snapshot.power, this.options.minPower ?? 0), 0, 1) : 0;
     const threshold = this.parameters.powerThreshold;
     const intensity = smoothstep(threshold, Math.min(1, threshold + 0.48), power);
     const afterburner = active && snapshot.afterburner && power > 0.72;
@@ -220,7 +232,7 @@ export class AircraftExhaustEffect {
 
     const lightFlicker = 0.9 + Math.sin(this.elapsed * 29.0) * 0.055 + Math.sin(this.elapsed * 13.7 + 0.8) * 0.045;
     this.light.intensity = (this.parameters.lightIntensity ?? 3.5) * intensity * lightFlicker * (afterburner ? 1.25 : 1);
-    this.light.visible = active && power > 0.025 && this.light.intensity > 0.01;
+    this.light.visible = this.options.pointLight !== false && active && power > 0.025 && this.light.intensity > 0.01;
 
     for (const layer of this.layers) {
       for (let i = 0; i < this.parameters.nozzles.length; i++) {

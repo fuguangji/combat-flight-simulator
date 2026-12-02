@@ -118,6 +118,8 @@ export class AircraftDefinition {
   readonly maxMach: number;
   readonly hasAfterburner: boolean;
   readonly exhaust: AircraftExhaustParameters;
+  /** Raw physics block (read-only use: derived figures such as stall speed). */
+  readonly physics: Readonly<Record<string, number | number[][]>>;
   private readonly scalars: readonly number[];
   private readonly hull: readonly number[];
 
@@ -145,6 +147,7 @@ export class AircraftDefinition {
     this.eyeOffset = [...json.cockpit.eyeOffset];
     this.fovY = degToRad(json.cockpit.fovDeg);
     this.podCamera = { offset: [...(json.cockpit.podCamera?.offset ?? [0, -0.45, 0])], fovY: degToRad(json.cockpit.podCamera?.fovDeg ?? 58) };
+    this.physics = p;
     this.scalars = PHYSICS_KEYS.map((k) => p[k] as number);
     this.hull = (p.hull as number[][]).flat();
     const get = (k: string): number => p[k] as number;
