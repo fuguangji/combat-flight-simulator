@@ -184,7 +184,7 @@ Supported object conditions: `speedAbove`, `speedBelow`, `altitudeAbove`, `altit
 
 ### `driveSequence(id, steps): Promise<FighterInfo>`
 
-Runs pulse commands in order without requiring a hand-written pulse latch. Sequence timing uses the aircraft's simulation clock, so it pauses with the simulation.
+Runs pulse commands in order without requiring a hand-written pulse latch. Sequence timing uses the aircraft's simulation clock. If the game leaves `flying` mode before the sequence completes, the Promise rejects with `SIMULATION_PAUSED`.
 
 ```ts
 await fighterController.driveSequence('wing-1', [
@@ -194,7 +194,7 @@ await fighterController.driveSequence('wing-1', [
 ]);
 ```
 
-Each step accepts `command`, `durationMs` (1–1000 simulation ms), and optional `gapMs` (simulation ms before the next step). The sequence rejects if the aircraft is removed or if its simulation-time wait times out.
+Each step accepts `command`, `durationMs` (1–1000 simulation ms), and optional `gapMs` (simulation ms before the next step). The sequence rejects if the aircraft is removed, the game leaves `flying` mode, or its simulation-time wait times out.
 
 ### `formationWaypoint(targetId, options?): Vec3 | null`
 
