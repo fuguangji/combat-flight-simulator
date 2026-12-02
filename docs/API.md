@@ -1,282 +1,201 @@
-# FighterController API
+## FighterController API
 
-Version: `1.1.0`
+**版本：** `1.0.0`
 
-This API is available in the browser console and game scripts as `window.fighterController`. It can also be imported from `src/api/fighterController.ts`.
+這個 API 可以在瀏覽器主控台和遊戲腳本中以 `window.fighterController` 使用，也可以從 `src/api/fighterController.ts` 匯入。
 
-The API controls additional simulated aircraft using the same Rust/WASM flight model and fixed-step worker architecture as the player. External aircraft are rendered in the world and can appear in the radar readout. The API exposes flight controls, telemetry, and non-engagement scripting helpers only. It does not expose weapon firing, weapon guidance, weapon targeting, or damage controls.
+這個 API 控制額外的模擬飛機，使用和玩家相同的 Rust / WASM 飛行動力模型與固定步進 Worker 架構。外部飛機會渲染在世界中，也會出現在雷達讀數裡。API 提供飛行控制與遙測資料、武器發射及鎖定，不提供武器導引或損傷控制。
 
-## Quick start
+### 快速開始
+不要使用同步 `while` 迴圈來做模擬更新，它會阻塞渲染與 Worker 訊息處理，請改用 `onUpdate`。一次 `drive` 呼叫會排程一個有限的輸入脈衝，在每個 update 都呼叫它，會刻意產生重複脈衝。
 
+### 公開屬性
+
+**`fighterController.playerInfo`**
+傳回最新玩家飛機快照，若在第一次飛行快照之前則為 `null`。
+
+**`fighterController.gameInfo`**
+傳回：
+- **mode**：目前遊戲模式（`loading`、`menu`、`flying`、`paused` 或 `crashed`）。
+- **paused**：是否不在 `flying` 模式。
+- **weather**：目前為 `null`。
+
+### 方法
+
+**`addNew(aircraftName, options)`**
+建立一架獨立控制的飛機。
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| aircraftName | `aircraftName` | 註冊表鍵值（例如 `viper-t21`） |
+| options.id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+| options.pos | `Vec3` | 世界位置，單位公尺 |
+| options.wingStore | `storeList` | 飛機的掛翼飛彈 |
+| options.fuel | `string`| 飛機的初始燃油 |
+### Returns:
+成功： `SUCCESS`
+重複的id：`DUPLICATE_ID`
+未知飛機類型：`UNKNOWN_AIRCRAFT`
+已達數量上限：`LIMIT_EXCEEDED`
+非法座標：`INVALID_POS`
+載重限制：`LOAD_TOO_MUCH`
+燃油限制：`FUEL_TOO_MUCH`
+其他錯誤：`UNKNOWN_ERROR`
+
+
+**`setThrottle(id, percent)`**
+設定持續性油門
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+| percent | `number` | 0 到 100 百分比，數值會被箝制在此範圍內。 |
+### Returns:
+`boolean`
+
+
+**`drive(id, command, durationMs)`**
+操縱飛機
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+| command | `driveCommand` | 操控指令 |
+| durationMs | `number`  | 操控的毫秒數，箝制在 33到 5016 ms。脈衝會以 33 ms 無條件捨去積分，這不是用 `setTimeout` 實作的。|
+### Returns:
+`boolean`
+
+**`toggle(id,command)`**
+切換或者一次性開關。一律步進一步（如部分機型襟翼：1→2→3→1）
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+| toggle | `toggleCommand` | 操控指令 |
+### Returns:
+`boolean`
+
+**`exist(id)`**
+檢查某飛機 ID 是否仍在飛行未墜毀。
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+### Returns:
+`boolean`
+
+**`info(id)`**
+傳回最新唯讀遙測快照，若無快照可用則為 `null`，墜毀時傳回`{"crash": true}`
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+### Returns:
+`FighterInfo | null `
+
+
+**`list()`**
+傳回所有已註冊外部飛機 ID。
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| 無| | |
+### Returns:
+`readonly string[]`
+
+**`remove(id,handle?)`**
+終止該飛機的飛行，預設為空中自爆。 終止worker 並移除其世界視覺物件。
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+| handle? | `removeHandle` | 對於消失的動畫處理 |
+### Returns:
+`boolean`
+
+**`onUpdate(callback)`**
+註冊一個每個動畫影格呼叫一次的回呼，帶有 `dtSeconds`，傳回取消訂閱函式。
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| callback | `void()` | 腳本|
+### Returns:
+`void()`
+### 範例：監控玩家與雷達
+
+** `waitUntil(id, condition, callback)`**
+註冊一個常駐觸發函式，在condition 為true時觸發，回傳取消常駐函式
+
+### 參數:
+| 名稱 | 類型 | 描述 |
+|-----------|------|-------------------|
+| callback | `void()` | 腳本 |
+| id | `string` | 唯一腳本指定 ID及名稱，不可與玩家名稱相同 |
+| condition | `bool` | `true`時觸發 |
+### Returns:
+`void()`
+### 範例：在PULL UP出現時自動拉高
+
+
+### 引用型別的詞彙表
+程式無法引用這些「型別」，但它們有助於解釋API中的一些引數。
 ```ts
-const fighterController = window.fighterController!;
-
-await fighterController.addNew("viper-t21", {
-  id: "hi",
-  pos: [0, 1000, 0],
-});
-
-fighterController.setThrottle("hi", 100);
-fighterController.drive("hi", "pull", 10);
-
-let pulseSent = false;
-fighterController.onUpdate(() => {
-  const info = fighterController.info("hi");
-  if (info && info.speedKmh > 170 && !pulseSent) {
-    fighterController.drive("hi", "pull", 10);
-    pulseSent = true;
-  } else if (info && info.speedKmh <= 170) {
-    pulseSent = false;
-  }
-});
-```
-
-Do not use a synchronous `while` loop for simulation updates: it blocks rendering and worker message processing. Use `onUpdate` instead. A `drive` call schedules one finite input pulse; calling it on every update intentionally creates repeated pulses.
-
-## Public properties
-
-### `fighterController.playerInfo`
-
-Returns the latest player aircraft snapshot, or `null` before the first flight snapshot.
-
-Fields follow `AircraftSnapshot`: `time`, `position`, `orientation`, `velocity`, `angularVelocity`, `airspeed`, `altitude`, `mach`, `alpha`, `beta`, `loadFactor`, `throttle`, `fuel`, `power`, `afterburner`, `gLimiting`, `thrust`, `gAvailable`, `stallWarning`, `warnMask`, `warnLevel`, `warnPrimary`, `crashed`, `landed`, and landing/crash fields.
-
-Additional fields:
-- `speed`: total velocity magnitude, m/s.
-- `speedKmh`: total velocity magnitude, km/h.
-
-The returned object and vector fields are copies. Mutating them does not modify the simulation.
-
-### `fighterController.gameInfo`
-
-Returns:
-- `mode`: current game mode (`loading`, `menu`, `flying`, `paused`, or `crashed`).
-- `paused`: whether the game is not in `flying` mode.
-- `timeSeconds` / `timeMs`: elapsed player simulation time.
-- `weather`: currently `null`.
-- `weatherAvailable`: currently `false`.
-
-Weather is deliberately reported as unavailable until an actual weather simulation exists. The reserved stable type is `WeatherInfo = { wind: Vec3; turbulence: number; visibility: number }`; `gameInfo.weather` remains `null` and `weatherAvailable` remains `false` until real weather data is connected.
-
-### `fighterController.radar`
-
-Returns a read-only array of airborne contacts inside the configured radar detection range. Each contact includes `id`, `aircraftKey`, `source` (`scenario` or `external`), world `position`, `velocity`, `distance` (m), `distanceKm`, and `speed` (m/s).
-
-Ground sites are excluded. External aircraft are included when they are inside the same radar range.
-
-### `fighterController.units`
-
-A frozen unit dictionary:
-- `position`, `velocity`, `speed`: metres and metres per second.
-- `speedKmh`: kilometres per hour.
-- `altitude`: metres.
-- `angle`: radians.
-- `time`: milliseconds.
-- `throttle`: percent.
-
-### `fighterController.constants`
-
-A frozen constants dictionary containing `PHYSICS_HZ`, `PHYSICS_DT`, `MAX_EXTERNAL_AIRCRAFT` (8), and `MAX_CONTROL_PULSE_MS` (1000).
-
-## Methods
-
-### `addNew(aircraftNameOrKey, options): Promise<FighterInfo>`
-
-Creates an independently simulated aircraft.
-
-```ts
-await fighterController.addNew("viper-t21", {
-  id: "wingman-1",
-  pos: [0, 1200, -500],
-  headingRad: 0,
-  speed: 180,
-});
-```
-
-- `aircraftNameOrKey`: registry key (for example `viper-t21`), compact alias (`ViperT21`), or display name.
-- `options.id`: unique script-assigned ID.
-- `options.pos`: world position in metres, `[x, y, z]`.
-- `options.headingRad`: optional heading clockwise from north, radians; defaults to north.
-- `options.speed`: optional initial speed in m/s; defaults to that aircraft's configured start speed.
-
-The Promise resolves after the WASM worker is ready. On failure it rejects with a `FighterControllerError` whose `code` is one of the typed error codes below. This API version does not accept weapon-store or wing-store payloads; `LOAD_LIMIT` is reserved for a future non-weapon payload-capacity feature and is not currently emitted.
-
-### Typed errors
-
-```ts
-export type FighterErrorCode =
-  | 'DUPLICATE_ID'
-  | 'UNKNOWN_AIRCRAFT'
-  | 'LIMIT_EXCEEDED'
-  | 'INVALID_POS'
-  | 'LOAD_LIMIT' // reserved; not emitted by the current API
-  | 'INVALID_OPTIONS'
-  | 'WORKER_START_FAILED'
-  | 'TIMEOUT'
-  | 'SIMULATION_PAUSED';
-
-export class FighterControllerError extends Error {
-  readonly code: FighterErrorCode;
+type storeList = {
+    [key in "wing" | "ATP"]?: number
 }
-```
 
-Catch the typed error instead of parsing message text:
+type driveCommand = PNull< "pull"  | "push" | "rollLeft" | "rollRight" | "yawLeft" | "yawRight" >
 
-```ts
-import { FighterControllerError } from '../src/api/fighterController';
+type toggleCommand = PNull<"storeShoot" | "gear" | "flip" | "autoPilot">
+// API的自動駕駛僅能使戰機繼續朝最後控制方向自動前進以及簡易警告處理
 
-try {
-  await fighterController.addNew('viper-t21', { id: 'wing-1', pos: [0, 900, 0] });
-} catch (error) {
-  if (error instanceof FighterControllerError) {
-    console.error(error.code, error.message);
-  }
+type FighterInfo = {
+  warn: warning[];
+  altitude: number(m);
+  speed: number(kt);
+  fuel: number(%);
+  gear: bool;
+  flip: number;
+  storeLeft: storeList;
+  nav: number(0~359);
 }
-```
 
-### `FighterInfo` type
+type warning = PNull< "PULL UP" | "STALL" | "OVERSPEED" | "ENGINE FLAMEOUT" | "OVER G" | "TERRAIN" | "SINK RATE" | "AOA" | "SPEED" | "BANK ANGLE" | "FUEL LOW" | "LOW ALT" | "G LIMIT" | "BINGO FUEL">
 
-```ts
-export interface FighterInfo extends AircraftSnapshot {
-  readonly id: string;
-  readonly aircraftKey: string;
-  /** Total velocity magnitude, m/s. */
-  readonly speed: number;
-  /** Total velocity magnitude, km/h. */
-  readonly speedKmh: number;
+type radar = {
+  id: number;
+  aircraftKey: aircraftName;
+  source: PNull<"scenario" | "external" | "player" >;
+  distance: number(公尺）;
+  lock: bool;
 }
+// 地面站點會被排除。外部飛機會在位於相同雷達範圍內時被包含。
+
+type removeHandle = PNull<
+  "explosion" |     // 空中爆炸
+  "crash" |            // 仰角最低，撞地
+  "stall"               // 失去升力>
 ```
 
-`AircraftSnapshot` includes `time`, `position`, `orientation`, `velocity`, `angularVelocity`, `crashed`, `airspeed`, `altitude`, `mach`, `alpha`, `beta`, `loadFactor`, `throttle`, `dynamicPressure`, `stallWarning`, crash and landing fields, warning fields, fuel, power, afterburner, G-limiting, thrust, available G, and elevator state.
 
-### `setThrottle(id, percent): boolean`
+### 注意事項
 
-Sets persistent throttle from 0 to 100 percent. Values are clamped to this range.
+- 物理使用和玩家相同的 WASM 飛行動力模型與世界碰撞場景。
+- 外部飛機有獨立的物理 worker，並透過現有的交通飛機視覺管線渲染。
+- 雷達接敵為唯讀。雷達範圍與靈敏度仍由現有座艙設定控制。
+- 目前世界沒有實作的天氣模型，在新增之前，`gameInfo.weather` 會維持 `null`。
+- 這個 API 可控制武器或武器相關系統。
 
-### `setControls(id, input): boolean`
+現在的 API 只有「手動飛」加「看數據」，最自然的擴充是讓它從手動控制變成可以寫劇本、編隊、做 AI，請實作。
 
-Sets persistent manual control axes from -1 to 1. Omitted axes retain their current values.
-
-```ts
-fighterController.setControls("hi", { pitch: 0.2, roll: -0.1, yaw: 0 });
-```
-
-### `drive(id, command, durationMs): boolean`
-
-Schedules a single short pilot-input pulse. Supported commands:
-- `pull`, `push`
-- `rollLeft`, `rollRight`
-- `yawLeft`, `yawRight`
-
-Duration is simulation milliseconds, clamped to 1–1000 ms. The pulse begins at the next physics-step boundary; the worker splits the step at its end, so a 10 ms pulse is integrated for 10 ms rather than rounded to a full 30 Hz tick. Calls sent repeatedly before a step may coalesce on the same axis; use a condition latch for one-shot triggers. This is not implemented with `setTimeout`.
-
-### `waitUntil(id, condition, options?): Promise<FighterInfo>`
-
-Waits for a telemetry condition to become true. Conditions can be a predicate or one of the built-in comparisons:
-
-```ts
-await fighterController.waitUntil('wing-1', { speedAbove: 180 });
-await fighterController.waitUntil('wing-1', { altitudeBelow: 600 });
-await fighterController.waitUntil('wing-1', (info) => info.loadFactor < 1.2);
-```
-
-Supported object conditions: `speedAbove`, `speedBelow`, `altitudeAbove`, `altitudeBelow`, `crashed`, and `landed`. The optional `timeoutMs` defaults to 30 seconds and uses wall-clock time, so a paused simulation cannot leave the promise pending forever.
-
-### `driveSequence(id, steps): Promise<FighterInfo>`
-
-Runs pulse commands in order without requiring a hand-written pulse latch. Sequence timing uses the aircraft's simulation clock. If the game leaves `flying` mode before the sequence completes, the Promise rejects with `SIMULATION_PAUSED`.
-
-```ts
-await fighterController.driveSequence('wing-1', [
-  { command: 'pull', durationMs: 80, gapMs: 120 },
-  { command: 'rollRight', durationMs: 60 },
-  { command: 'push', durationMs: 50 },
-]);
-```
-
-Each step accepts `command`, `durationMs` (1–1000 simulation ms), and optional `gapMs` (simulation ms before the next step). The sequence rejects if the aircraft is removed, the game leaves `flying` mode, or its simulation-time wait times out.
-
-### `formationWaypoint(targetId, options?): Vec3 | null`
-
-Returns a non-engagement formation station behind the player (`'player'`) or another external aircraft ID. It does not steer automatically; use the returned world-space waypoint in your own controller loop.
-
-```ts
-const station = fighterController.formationWaypoint('player', {
-  trailingDistance: 250,
-  altitudeOffset: 30,
-});
-```
-
-This helper only computes a trailing formation point. It does not perform interception, collision closure, or weapon-related guidance.
-
-### `exist(id): boolean`
-
-Checks whether an external aircraft ID is registered.
-
-### `info(id): FighterInfo | null`
-
-Returns the latest read-only telemetry snapshot, or `null` if no snapshot is available.
-
-### `list(): readonly string[]`
-
-Returns the IDs of all registered external aircraft.
-
-### `remove(id): boolean`
-
-Terminates the aircraft's worker and removes its world visual.
-
-### `onUpdate(callback): () => void`
-
-Registers a callback called once per animation frame with `dtSeconds`. Returns an unsubscribe function.
-
-## Example: script a non-engagement wingman
-
-```ts
-const fc = window.fighterController!;
-
-await fc.addNew('viper-t21', {
-  id: 'wing-1',
-  pos: [0, 900, -300],
-});
-
-fc.setThrottle('wing-1', 75);
-
-// Wait for a telemetry threshold without polling or a manual latch.
-await fc.waitUntil('wing-1', { speedAbove: 160 });
-
-// Schedule a short, ordered sequence of pilot-input pulses.
-await fc.driveSequence('wing-1', [
-  { command: 'rollRight', durationMs: 70, gapMs: 100 },
-  { command: 'pull', durationMs: 45 },
-]);
-
-// Get a point behind the player for a custom non-engagement formation controller.
-const station = fc.formationWaypoint('player', {
-  trailingDistance: 250,
-  altitudeOffset: 20,
-});
-console.log('formation station', station);
-```
-
-## Example: monitor the player and radar
-
-```ts
-fighterController.onUpdate(() => {
-  const player = fighterController.playerInfo;
-  if (!player) return;
-
-  console.log("player", player.speedKmh, player.altitude);
-  for (const contact of fighterController.radar) {
-    console.log(contact.id, contact.distanceKm);
-  }
-});
-```
-
-## Notes
-
-- Physics uses the same WASM flight model and world collision scene as the player.
-- External aircraft have independent physics workers and are rendered through the existing traffic-aircraft visual pipeline.
-- Radar contacts are read-only. Radar range and sensitivity remain controlled by the existing cockpit settings.
-- The current world has no implemented weather model; `gameInfo.weather` remains `null` until one is added.
-- This API does not control weapons or weapon-related systems. Weapon-store spawning, firing, locking, guidance, and damage behaviour are outside this API.
-- `formationWaypoint` is a geometric helper, not an autonomous flight controller. Higher-level flight scripts can combine it with `waitUntil`, `driveSequence`, `setControls`, and `onUpdate`.
+另外一個必須先做的底層擴充：
+- **劇本工具**：`driveSequence(id, [...])` 這種高階 helper，可以讓新手不用自己寫 `pulseSent` 這種閂鎖邏輯。
