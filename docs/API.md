@@ -102,6 +102,14 @@ The Promise resolves after the WASM worker is ready. Duplicate IDs, unknown airc
 
 Sets persistent throttle from 0 to 100 percent. Values are clamped to this range.
 
+### `setControls(id, input): boolean`
+
+Sets persistent manual control axes from -1 to 1. Omitted axes retain their current values.
+
+```ts
+fighterController.setControls("hi", { pitch: 0.2, roll: -0.1, yaw: 0 });
+```
+
 ### `drive(id, command, durationMs): boolean`
 
 Schedules a single short pilot-input pulse. Supported commands:
@@ -118,6 +126,10 @@ Checks whether an external aircraft ID is registered.
 ### `info(id): FighterInfo | null`
 
 Returns the latest read-only telemetry snapshot, or `null` if no snapshot is available.
+
+### `list(): readonly string[]`
+
+Returns the IDs of all registered external aircraft.
 
 ### `remove(id): boolean`
 
