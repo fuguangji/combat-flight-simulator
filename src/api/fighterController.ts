@@ -1,7 +1,7 @@
 import { aircraftRegistry, type AircraftDefinition } from '../aircraft/registry';
 import { PHYSICS_DT, PHYSICS_HZ } from '../core/config';
 import type { Quat, Vec3 } from '../core/math';
-import { PhysicsClient } from '../physics/PhysicsClient';
+import { PhysicsClient, type ControlInput } from '../physics/PhysicsClient';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 
 export type FighterDriveCommand = 'pull' | 'push' | 'rollLeft' | 'rollRight' | 'yawLeft' | 'yawRight';
@@ -74,6 +74,7 @@ export class FighterController {
     physics: PhysicsClient;
     snapshot: AircraftSnapshot | null;
     throttle: number;
+    controls: Pick<ControlInput, 'pitch' | 'roll' | 'yaw'>;
     paused: boolean;
   }>();
   private playerSnapshot: AircraftSnapshot | null = null;
@@ -158,13 +159,13 @@ export class FighterController {
     const orientation: Quat = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
     const velocity: Vec3 = [Math.sin(heading) * speed, 0, -Math.cos(heading) * speed];
     const physics = new PhysicsClient();
-    const entry = { definition, physics, snapshot: null as AircraftSnapshot | null, throttle: definition.startThrottle, paused: false };
+    const entry = { definition, physics, snapshot: null as AircraftSnapshot | null, throttle: definition.startThrottle, controls: { pitch: 0, roll: 0, yaw: 0 }, paused: false };
     this.entities.set(options.id, entry);
     try {
       await physics.start(this.wasmUrl, definition.toPhysicsArray(), {
         initialState: { position: copyVec(options.pos), velocity, orientation },
       });
-      physics.setControls({ throttle: entry.throttle, pitch: 0, roll: 0, yaw: 0 });
+      physics.setControls({ throttle: entry.throttle, ...entry.controls });
       const first = physics.sample(performance.now());
       if (first) entry.snapshot = first;
       this.ensureLoop();
@@ -183,9 +184,24 @@ export class FighterController {
     const entity = this.entities.get(id);
     if (!entity || !Number.isFinite(percent)) return false;
     entity.throttle = clamp(percent, 0, 100) / 100;
-    entity.physics.setControls({ throttle: entity.throttle, pitch: 0, roll: 0, yaw: 0 });
+    entity.physics.setControls({ throttle: entity.throttle, ...entity.controls });
     return true;
   }
+
+  /** Set persistent manual pitch/roll/yaw inputs in the range -1..1. Omitted axes are unchanged. */
+  setControls(id: string, input: Partial<Pick<ControlInput, 'pitch' | 'roll' | 'yaw'>>): boolean {
+    const entity = this.entities.get(id);
+    if (!entity) return false;
+    for (const axis of ['pitch', 'roll', 'yaw'] as const) {
+      const value = input[axis];
+      if (value !== undefined && Number.isFinite(value)) entity.controls[axis] = clamp(value, -1, 1);
+    }
+    entity.physics.setControls({ throttle: entity.throttle, ...entity.controls });
+    return true;
+  }
+
+  /** Return the IDs of all registered external aircraft. */
+  list(): readonly string[] { return Object.freeze([...this.entities.keys()]); }
 
   /**
    * Apply a short player-like control pulse. Duration is simulation milliseconds and is split
@@ -264,7 +280,7 @@ export class FighterController {
     const dt = this.lastFrame ? Math.max(0, Math.min((now - this.lastFrame) / 1000, 0.1)) : 0;
     this.lastFrame = now;
     const flying = document.body.dataset.mode === 'flying';
-    for (const [id, entity] of this.entities) {
+    for (const entity of this.entities.values()) {
       if (flying && entity.paused) { entity.physics.resume(); entity.paused = false; }
       else if (!flying && !entity.paused) { entity.physics.pause(); entity.paused = true; }
       const snapshot = entity.physics.sample(now);
