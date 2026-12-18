@@ -22,6 +22,7 @@ interface Exports {
   ): number;
   sim_reset(): void;
   sim_set_controls(t: number, p: number, r: number, y: number): void;
+  sim_set_damage(thrustFactor: number, controlFactor: number, gLimitFactor: number, fuelLeakKgS: number): void;
   sim_step(dt: number): void;
   sim_snapshot(): number;
   sim_snapshot_len(): number;
@@ -209,6 +210,38 @@ describe.skipIf(!existsSync(wasmPath))('physics WASM module', () => {
       for (let i = 0; i < 90; i++) w.sim_step(PHYSICS_DT);
       expect(snapshot(w).crashed, f).toBe(false);
     }
+  });
+
+  it('exposes the v8 overspeed tail and the damage channel', async () => {
+    const w = await load();
+    expect(WASM_API_VERSION).toBe(8);
+    expect(STATE_LEN).toBe(46);
+    w.sim_init(0);
+    const calm = snapshot(w);
+    expect(calm.overspeedRatio).toBeGreaterThan(0);
+    expect(calm.overspeedRatio).toBeLessThan(1);
+    expect(calm.structuralStress).toBe(0);
+    expect(calm.structuralDamage).toBe(0);
+    expect(calm.buffet).toBe(0);
+    expect(calm.thrustFactor).toBe(1);
+    expect(calm.controlFactor).toBe(1);
+    // battle damage: half thrust/control/G, plus a fuel leak
+    w.sim_set_damage(0.5, 0.5, 0.5, 10);
+    const hurt = snapshot(w);
+    expect(hurt.thrustFactor).toBeCloseTo(0.5, 9);
+    expect(hurt.controlFactor).toBeCloseTo(0.5, 9);
+    expect(hurt.thrust).toBeCloseTo(0.5 * calm.thrust, 3);
+    expect(hurt.gAvailable).toBeLessThanOrEqual(4.5 + 1e-9);
+    const fuelBefore = hurt.fuel;
+    w.sim_set_controls(0.5, 0, 0, 0);
+    for (let i = 0; i < 60; i++) w.sim_step(PHYSICS_DT);
+    expect(fuelBefore - snapshot(w).fuel).toBeGreaterThan(15); // ~20 kg leak + engine burn
+    // reset clears the damage input and the structural state
+    w.sim_reset();
+    const fresh = snapshot(w);
+    expect(fresh.thrustFactor).toBe(1);
+    expect(fresh.controlFactor).toBe(1);
+    expect(fresh.structuralDamage).toBe(0);
   });
 
   it('rejects broken aircraft parameters and keeps the previous aircraft', async () => {

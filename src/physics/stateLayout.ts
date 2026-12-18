@@ -1,7 +1,7 @@
 import { lerp, lerpVec3, quatIntegrate, quatSlerp, type Quat, type Vec3 } from '../core/math';
 
 /** Must match the table in wasm/physics-engine/src/lib.rs. */
-export const STATE_LEN = 40;
+export const STATE_LEN = 46;
 
 export const S = {
   POS: 0, // x y z
@@ -35,6 +35,12 @@ export const S = {
   LANDED: 37, // touched down within the limits (0/1)
   LAND_KIND: 38, // 0 none, 1 runway, 2 carrier deck
   LAND_SINK: 39, // sink rate at touchdown, m/s
+  OVERSPEED_RATIO: 40, // max(q/max_q, mach/max_mach); 1 = at the structural limit
+  STRUCTURAL_STRESS: 41, // 0..1, builds while overspeeding, recovers inside the limit
+  STRUCTURAL_DAMAGE: 42, // 0..1 accumulated airframe damage, irreversible until reset
+  BUFFET: 43, // 0..1 airframe shake intensity
+  THRUST_FACTOR: 44, // effective thrust multiplier (damage input x overspeed surge)
+  CONTROL_FACTOR: 45, // effective control-authority multiplier (damage input x stress)
 } as const;
 
 export const CRASH_NONE = 0;
@@ -78,9 +84,20 @@ export interface AircraftSnapshot {
   landed: boolean; // safe touchdown on a runway or deck; the aircraft then stays put
   landingKind: number; // LAND_*
   landingSink: number; // m/s at touchdown
+  overspeedRatio: number; // max(q/max_q, mach/max_mach); >1 = beyond the structural limit
+  structuralStress: number; // 0..1
+  structuralDamage: number; // 0..1, irreversible until reset
+  buffet: number; // 0..1 shake intensity
+  thrustFactor: number; // effective thrust multiplier, 1 = undamaged / no surge
+  controlFactor: number; // effective control-authority multiplier, 1 = full authority
 }
 
 export function decodeSnapshot(b: ArrayLike<number>): AircraftSnapshot {
+  // Fields appended in API v8: tolerate a shorter (pre-v8) buffer with neutral defaults.
+  const appended = (index: number, fallback: number): number => {
+    const v = index < b.length ? b[index] : Number.NaN;
+    return Number.isFinite(v) ? v : fallback;
+  };
   return {
     time: b[S.TIME],
     position: [b[S.POS], b[S.POS + 1], b[S.POS + 2]],
@@ -113,6 +130,12 @@ export function decodeSnapshot(b: ArrayLike<number>): AircraftSnapshot {
     landed: b[S.LANDED] > 0.5,
     landingKind: b[S.LAND_KIND],
     landingSink: b[S.LAND_SINK],
+    overspeedRatio: appended(S.OVERSPEED_RATIO, 0),
+    structuralStress: appended(S.STRUCTURAL_STRESS, 0),
+    structuralDamage: appended(S.STRUCTURAL_DAMAGE, 0),
+    buffet: appended(S.BUFFET, 0),
+    thrustFactor: appended(S.THRUST_FACTOR, 1),
+    controlFactor: appended(S.CONTROL_FACTOR, 1),
   };
 }
 
@@ -174,10 +197,18 @@ export function interpolateSnapshots(a: AircraftSnapshot, b: AircraftSnapshot, t
     landed: t >= 1 ? b.landed : a.landed,
     landingKind: b.landingKind,
     landingSink: b.landingSink,
+    overspeedRatio: lerp(a.overspeedRatio, b.overspeedRatio, t),
+    structuralStress: lerp(a.structuralStress, b.structuralStress, t),
+    structuralDamage: lerp(a.structuralDamage, b.structuralDamage, t),
+    buffet: lerp(a.buffet, b.buffet, t),
+    thrustFactor: lerp(a.thrustFactor, b.thrustFactor, t),
+    controlFactor: lerp(a.controlFactor, b.controlFactor, t),
   };
 }
 
-/** Dead-reckon the newest snapshot forward by `dt` seconds (used when a snapshot is late). */
+/** Dead-reckon the newest snapshot forward by `dt` seconds (used when a snapshot is late).
+ * The overspeed/stress/damage/factor fields are carried over unchanged: they move slowly
+ * and there is no reliable dead-reckoning for them over the <=100 ms extrapolation window. */
 export function extrapolateSnapshot(s: AircraftSnapshot, dt: number): AircraftSnapshot {
   if (s.crashed || s.landed || dt <= 0) return s;
   return {

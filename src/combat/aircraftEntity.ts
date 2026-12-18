@@ -13,6 +13,8 @@ export class CombatAircraftEntity {
   private readonly physics = new PhysicsClient();
   private readonly center: Vec3;
   private paused = false;
+  /** Damage weakening (0..1): scales control authority when hurt. */
+  private damageManeuverFactor = 1;
   private takeoffGroundLevel: number | null;
 
   constructor(
@@ -125,7 +127,8 @@ export class CombatAircraftEntity {
       avoidanceStrength = Math.max(avoidanceStrength, 0.65);
     }
     const headingError = wrapPi(desiredHeading - attitude.heading);
-    const desiredBank = clamp(headingError * (1.6 + avoidanceStrength * 0.8), -0.55, 0.55);
+    const desiredBank = clamp(headingError * (1.6 + avoidanceStrength * 0.8), -0.55, 0.55)
+      * this.damageManeuverFactor;
     const verticalSpeed = snapshot.velocity[1];
     const desiredPitch = clamp(
       (targetAltitude - snapshot.altitude) * 0.0005 - verticalSpeed * 0.055 +
@@ -134,12 +137,21 @@ export class CombatAircraftEntity {
     );
     const controls: ControlInput = {
       throttle: clamp(0.35 + (this.cruiseSpeed - snapshot.airspeed) * 0.003, 0.2, 0.85),
-      pitch: clamp((desiredPitch - attitude.pitch) * 2.2, -0.65, 0.65),
+      pitch: clamp((desiredPitch - attitude.pitch) * 2.2, -0.65, 0.65) * (0.45 + 0.55 * this.damageManeuverFactor),
       roll: clamp((desiredBank - attitude.roll) * 2.1 - snapshot.angularVelocity[0] * 0.14, -1, 1),
       yaw: clamp(-snapshot.beta * 2.5 - snapshot.angularVelocity[1] * 0.08, -0.35, 0.35),
     };
     this.physics.setControls(controls);
     return snapshot;
+  }
+
+  /** Apply battle-damage weakening: physics factors + gentler manoeuvring. */
+  setDamage(factors: {
+    thrustFactor: number; controlFactor: number; gLimitFactor: number;
+    fuelLeakKgS: number; maneuverFactor: number;
+  }): void {
+    this.damageManeuverFactor = clamp(factors.maneuverFactor, 0.15, 1);
+    this.physics.setDamage(factors);
   }
 
   pause(): void {

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { aircraftRegistry, PHYSICS_KEYS } from '../src/aircraft/registry';
 import {
-  STORE_CATALOG, clearedLoadout, defaultLoadout, loadLoadoutSelection,
+  STORE_CATALOG, aircraftKeysForStore, clearedLoadout,
+  compatibleStationsForStore, defaultLoadout, loadLoadoutSelection,
   loadoutStorageKey, migrateLegacyLoadout, parseLoadoutSelection,
   physicsOverridesForLoadout, serializeLoadoutSelection, stationsFor,
-  storeStationProblem, summarizeLoadout, type LoadoutSelection,
+  storeRestrictionNote, storeStationProblem, summarizeLoadout,
+  unmountableStoresFor, type LoadoutSelection,
 } from '../src/aircraft/loadoutSelection';
 import { getCannonDefinition } from '../src/combat/cannonCatalog';
 import { MAIN_NAV } from '../src/ui/mainNav';
@@ -63,9 +65,23 @@ describe('stations and compatibility', () => {
     expect(storeStationProblem(pallas, pallasInner, 'astraea01')).toBeNull();
     const umbra = find('umbra-35');
     const bay = stationsFor(umbra).find((s) => s.kind === 'internal')!;
-    expect(storeStationProblem(umbra, bay, 'emberwing54')).toBeTruthy(); // 465 kg > bay limit
+    // Bay limit is 500 kg: Emberwing-54 (465) and Stormlance-66 (360) fit
+    // internally, heavy glide / anti-ship weapons do not.
+    expect(storeStationProblem(umbra, bay, 'emberwing54')).toBeNull();
+    expect(storeStationProblem(umbra, bay, 'stormlance66')).toBeNull();
+    expect(storeStationProblem(umbra, bay, 'anvilfall20')).toBeTruthy();
+    expect(storeStationProblem(umbra, bay, 'maelstrom33')).toBeTruthy(); // anti-ship, external only
     expect(storeStationProblem(umbra, bay, 'bolide88')).toBeNull();
     expect(storeStationProblem(umbra, bay, 'ew-pod')).toBeTruthy();
+    // Stealth beast mode: inner wing stations take external heavy stores,
+    // outer stations stay light air-to-air, Astraea-1 still does not fit.
+    const umbraInner = stationsFor(umbra).find((s) => s.kind === 'wing-inner')!;
+    const umbraOuter = stationsFor(umbra).find((s) => s.kind === 'wing-outer')!;
+    expect(storeStationProblem(umbra, umbraInner, 'maelstrom33')).toBeNull();
+    expect(storeStationProblem(umbra, umbraInner, 'anvilfall20')).toBeNull();
+    expect(storeStationProblem(umbra, umbraInner, 'astraea01')).toBeTruthy();
+    expect(storeStationProblem(umbra, umbraOuter, 'emberfall09')).toBeTruthy();
+    expect(storeStationProblem(umbra, umbraOuter, 'emberwing54')).toBeTruthy(); // 465 > 300
   });
 });
 
@@ -122,8 +138,8 @@ describe('weight, capacity and performance summary', () => {
 
   it('flags capacity, cannon, countermeasure and weight overruns', () => {
     const pallas = find('pallas-s');
-    const selection = defaultLoadout(pallas); // astraea + bolide + stellarine = 8 units
-    selection.stations['wing-4'] = 'bolide88'; // 9 units > wing capacity 8
+    const selection = defaultLoadout(pallas); // astraea(4) + bolide(1) + stellarine(1) = 6 units
+    selection.stations['wing-4'] = 'astraea01'; // +4 = 10 units > wing capacity 8
     const capacity = summarizeLoadout(pallas, selection);
     expect(capacity.ok).toBe(false);
     expect(capacity.problems.join()).toContain('翼下容量');
@@ -240,8 +256,103 @@ describe('persistence and legacy migration', () => {
     const selection = migrateLegacyLoadout(pelagia, { equipment: 'maelstrom33', mount: 'pod', count: '6' });
     const summary = summarizeLoadout(pelagia, selection);
     expect(summary.ok).toBe(true);
-    expect(summary.weaponCounts.maelstrom33).toBe(1); // 3 units each, capacity 4
+    expect(summary.weaponCounts.maelstrom33).toBe(2); // 2 units each, capacity 4
     expect(migrateLegacyLoadout(pelagia, { equipment: 'bogus' }).stations)
       .toEqual(defaultLoadout(pelagia).stations);
+  });
+});
+
+describe('aircraft x missile compatibility matrix', () => {
+  const definitions = aircraftRegistry.list();
+  const weapons = Object.values(STORE_CATALOG).filter((s) => s.kind === 'weapon');
+
+  it('no orphan missile: every weapon legally single-mounts on at least 4 airframes', () => {
+    expect(weapons).toHaveLength(10);
+    for (const weapon of weapons) {
+      const keys = aircraftKeysForStore(weapon.id, definitions);
+      expect(keys.length, weapon.id).toBeGreaterThanOrEqual(4);
+    }
+    // Exact carrier counts after the batch-A loosening (regression guard):
+    // only the heavy glide weapons stay restricted, to heavy airframes.
+    expect(aircraftKeysForStore('astraea01', definitions)).toHaveLength(10);
+    expect(aircraftKeysForStore('anvilfall20', definitions)).toHaveLength(14);
+    for (const weapon of weapons) {
+      if (weapon.id === 'astraea01' || weapon.id === 'anvilfall20') continue;
+      expect(aircraftKeysForStore(weapon.id, definitions), weapon.id).toHaveLength(16);
+    }
+  });
+
+  it('every airframe can legally mount at least one missile (in fact at least 8 of 10)', () => {
+    for (const definition of definitions) {
+      const mountable = weapons.filter(
+        (w) => compatibleStationsForStore(definition, w.id).length > 0);
+      expect(mountable.length, definition.key).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('compatibleStationsForStore means cleared + one store + full cannon/cm is flyable', () => {
+    for (const definition of definitions) {
+      for (const weapon of weapons) {
+        for (const station of compatibleStationsForStore(definition, weapon.id)) {
+          const selection = clearedLoadout(definition);
+          selection.stations[station.id] = weapon.id;
+          expect(summarizeLoadout(definition, selection).ok,
+            `${definition.key}/${weapon.id}/${station.id}`).toBe(true);
+        }
+      }
+    }
+    // Light fighters still cannot take the heavy glide weapons.
+    expect(compatibleStationsForStore(find('crotalus-21'), 'astraea01')).toEqual([]);
+    expect(compatibleStationsForStore(find('accipiter-16'), 'anvilfall20')).toEqual([]);
+    // Stealth pair: Emberwing-54 fits the bay, Astraea-1 fits nowhere.
+    const umbraBay = compatibleStationsForStore(find('umbra-35'), 'emberwing54');
+    expect(umbraBay.some((s) => s.kind === 'internal')).toBe(true);
+    expect(compatibleStationsForStore(find('aquila-22'), 'astraea01')).toEqual([]);
+    expect(compatibleStationsForStore(find('umbra-35'), 'no-such-store')).toEqual([]);
+  });
+
+  it('unmountable stores and restriction notes name the alternative airframes', () => {
+    expect(unmountableStoresFor(find('crotalus-21')).map((s) => s.id).sort())
+      .toEqual(['anvilfall20', 'astraea01']);
+    expect(unmountableStoresFor(find('umbra-35')).map((s) => s.id)).toEqual(['astraea01']);
+    expect(unmountableStoresFor(find('acantha-15'))).toEqual([]);
+
+    const note = storeRestrictionNote('astraea01', definitions);
+    expect(note).toContain('超重型彈');
+    expect(note).toContain('13,000');
+    expect(note).toContain('可掛機型（10）');
+    expect(note).toContain(find('pallas-s').displayName);
+    expect(note).not.toContain(find('crotalus-21').displayName);
+    expect(storeRestrictionNote('emberwing54', definitions)).toContain('可掛機型（16）');
+    expect(storeRestrictionNote('bogus', definitions)).toContain('未知裝備');
+  });
+
+  it('old v2 saves stay legal and unchanged under the loosened rules', () => {
+    // A save written before batch A (preset stations only) parses identically.
+    for (const definition of definitions) {
+      const preset = defaultLoadout(definition);
+      expect(parseLoadoutSelection(serializeLoadoutSelection(preset), definition),
+        definition.key).toEqual(preset);
+    }
+    // Hand-written old-format save: stations, counts and active weapon kept.
+    const crotalus = find('crotalus-21');
+    const parsed = parseLoadoutSelection(JSON.stringify({
+      version: 2,
+      aircraftKey: 'crotalus-21',
+      stations: { 'wing-1': 'stellarine17', 'wing-2': 'bolide88', 'wing-3': 'bolide88', 'wing-4': 'stellarine17', 'pod-1': 'ew-pod' },
+      cannonRounds: 400, chaff: 30, flare: 30, activeWeaponId: 'bolide88',
+    }), crotalus)!;
+    expect(parsed.stations['wing-2']).toBe('bolide88');
+    expect(parsed.activeWeaponId).toBe('bolide88');
+    expect(summarizeLoadout(crotalus, parsed).ok).toBe(true);
+    // Newly-legal carriage (Emberwing-54 in the bay) is kept, not dropped.
+    const umbra = find('umbra-35');
+    const baySave = parseLoadoutSelection(JSON.stringify({
+      version: 2, aircraftKey: 'umbra-35',
+      stations: { 'internal-1': 'emberwing54' },
+      cannonRounds: 100, chaff: 10, flare: 10, activeWeaponId: 'emberwing54',
+    }), umbra)!;
+    expect(baySave.stations['internal-1']).toBe('emberwing54');
+    expect(summarizeLoadout(umbra, baySave).ok).toBe(true);
   });
 });

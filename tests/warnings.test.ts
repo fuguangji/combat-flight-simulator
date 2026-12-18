@@ -20,7 +20,7 @@ describe('warning table', () => {
   });
 });
 
-describe('snapshot v3 decoding', () => {
+describe('snapshot decoding (v8 layout)', () => {
   it('reads the warning / engine fields from their fixed offsets', () => {
     const b = new Float64Array(STATE_LEN);
     b[S.WARN_MASK] = 33;
@@ -36,5 +36,27 @@ describe('snapshot v3 decoding', () => {
     expect(s.fuel).toBe(1234);
     expect(s.afterburner).toBe(true);
     expect(s.gAvailable).toBe(7.5);
+  });
+
+  it('reads the v8 overspeed/damage tail and defaults it for a pre-v8 buffer', () => {
+    expect(STATE_LEN).toBe(46);
+    const b = new Float64Array(STATE_LEN);
+    b[S.OVERSPEED_RATIO] = 1.15;
+    b[S.STRUCTURAL_STRESS] = 0.3;
+    b[S.STRUCTURAL_DAMAGE] = 0.05;
+    b[S.BUFFET] = 0.42;
+    b[S.THRUST_FACTOR] = 0.9;
+    b[S.CONTROL_FACTOR] = 0.895;
+    const s = decodeSnapshot(b);
+    expect(s.overspeedRatio).toBe(1.15);
+    expect(s.structuralStress).toBe(0.3);
+    expect(s.structuralDamage).toBe(0.05);
+    expect(s.buffet).toBe(0.42);
+    expect(s.thrustFactor).toBe(0.9);
+    expect(s.controlFactor).toBe(0.895);
+    const old = decodeSnapshot(new Float64Array(40));
+    expect(old.overspeedRatio).toBe(0);
+    expect(old.thrustFactor).toBe(1);
+    expect(old.controlFactor).toBe(1);
   });
 });

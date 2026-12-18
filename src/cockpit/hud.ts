@@ -30,6 +30,16 @@ export class Hud {
   private lock: (LockState & { targetId?: string | null }) | null = null;
   private autolandStatus = '';
   private autolandText = '';
+  /** Hull integrity from the damage system (cfs:player-damage). */
+  private hullFraction = 1;
+  private hullTierLabel = '';
+  /** Incoming missile picture (cfs:incoming-threats). */
+  private threats: Array<{
+    seeker: string; rangeM: number; timeToImpactSec: number | null;
+    relativeBearingDeg: number | null; recommendedDecoy: string | null;
+    recommendedAction: string | null; timingWindow: string;
+    estimatedSeductionProbability: number | null;
+  }> = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -40,6 +50,15 @@ export class Hud {
     });
     window.addEventListener('cfs:radar-lock-state', (event) => {
       this.lock = (event as CustomEvent<LockState & { targetId?: string | null }>).detail;
+    });
+    window.addEventListener('cfs:player-damage', (event) => {
+      const d = (event as CustomEvent<{ fraction?: number; tierLabel?: string }>).detail;
+      if (typeof d?.fraction === 'number') this.hullFraction = d.fraction;
+      this.hullTierLabel = d?.tierLabel ?? '';
+    });
+    window.addEventListener('cfs:incoming-threats', (event) => {
+      const d = (event as CustomEvent<{ threats?: Hud['threats'] }>).detail;
+      this.threats = d?.threats ?? [];
     });
     window.addEventListener('cfs:autoland-state', (event) => {
       const d = (event as CustomEvent<{ status?: string; text?: string }>).detail;
@@ -244,8 +263,10 @@ export class Hud {
     this.compact = this.compact || layout.compactHud;
     const u = layout.hudScale; // shared responsive scale (ui/viewport.ts)
     this.u = u;
-    const cx = w / 2;
-    const cy = h / 2;
+    // Overspeed buffet shakes the whole symbology a touch (readability kept).
+    const buffetShake = Math.min(1, Math.max(0, s.buffet)) * 2.2 * this.u;
+    const cx = w / 2 + (buffetShake > 0.15 ? Math.sin(nowMs * 0.09) * buffetShake : 0);
+    const cy = h / 2 + (buffetShake > 0.15 ? Math.cos(nowMs * 0.113) * buffetShake : 0);
     const att = attitudeFromQuat(s.orientation);
     const pxPerUnit = h / 2 / Math.tan(fovY / 2); // pixels per tan(angle)
 
@@ -430,6 +451,29 @@ export class Hud {
     gauge.rect(bx, by + 70 * u, gaugeW, 5 * u);
     this.stroke(gauge);
     ctx.fillRect(bx, by + 70 * u, (gaugeW * Math.max(0, Math.min(100, fuelPct))) / 100, 5 * u);
+    // Hull integrity + structural stress (damage / overspeed systems).
+    const hullPct = Math.round(this.hullFraction * 100);
+    ctx.fillStyle = hullPct > 75 ? GREEN : hullPct > 50 ? CAUTION : WARN;
+    this.text(`HULL ${hullPct}%${this.hullTierLabel ? ' ' + this.hullTierLabel.split(' ')[0] : ''}`, bx, by + 92 * u);
+    ctx.strokeStyle = ctx.fillStyle;
+    const hullGauge = new Path2D();
+    hullGauge.rect(bx, by + 102 * u, gaugeW, 5 * u);
+    this.stroke(hullGauge);
+    ctx.fillRect(bx, by + 102 * u, (gaugeW * Math.max(0, Math.min(100, hullPct))) / 100, 5 * u);
+    if (s.overspeedRatio > 0.95 || s.structuralStress > 0.03) {
+      ctx.fillStyle = s.structuralStress > 0.55 ? WARN : CAUTION;
+      this.text(
+        `OVERSPEED ×${s.overspeedRatio.toFixed(2)}  STRESS ${Math.round(s.structuralStress * 100)}%`
+        + (s.structuralDamage > 0.01 ? `  DMG ${Math.round(s.structuralDamage * 100)}%` : ''),
+        bx, by + 124 * u);
+      ctx.strokeStyle = ctx.fillStyle;
+      const stressGauge = new Path2D();
+      stressGauge.rect(bx, by + 134 * u, gaugeW, 5 * u);
+      this.stroke(stressGauge);
+      ctx.fillRect(bx, by + 134 * u, gaugeW * Math.min(1, s.structuralStress), 5 * u);
+      // 55% damage-onset tick
+      ctx.fillRect(bx + gaugeW * 0.55, by + 131 * u, 2 * u, 11 * u);
+    }
     ctx.fillStyle = GREEN;
     ctx.strokeStyle = GREEN;
 
@@ -473,9 +517,48 @@ export class Hud {
     }
     if (!s.crashed && !s.landed) {
       this.drawLockState(cx, 74 * u);
+      this.drawThreats(cx, (this.lock && this.lock.phase !== 'search' ? 118 : 96) * u, nowMs);
       this.drawLandingGuidance(cx, this.lock && this.lock.phase !== 'search' ? 96 * u : 82 * u, w);
     }
     ctx.fillStyle = GREEN;
+  }
+
+  /**
+   * Incoming-missile picture: clock direction, range, time to impact and the
+   * recommended decoy + timing window. Information, not a guarantee — the
+   * pilot still has to time the dispense and manoeuvre across the beam.
+   */
+  private drawThreats(cx: number, y: number, nowMs: number): void {
+    if (this.threats.length === 0) return;
+    const { ctx, u } = this;
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${15 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    const blink = Math.floor(nowMs / 300) % 2 === 0;
+    this.threats.slice(0, 2).forEach((t, i) => {
+      const rel = t.relativeBearingDeg ?? 0;
+      const clock = ((Math.round(rel / 30) % 12) + 12) % 12 || 12;
+      const decoy = t.recommendedAction === 'radar-off' ? '關雷達 RADAR OFF'
+        : t.recommendedDecoy === 'chaff' ? 'X 干擾絲'
+        : t.recommendedDecoy === 'flare' ? 'Z 熱焰彈'
+        : t.recommendedDecoy === 'both' ? 'X+Z 成對'
+        : '機動';
+      const timing = t.timingWindow === 'optimal' ? '時機窗 NOW'
+        : t.timingWindow === 'too-early' ? '太早 WAIT'
+        : t.timingWindow === 'too-late' ? '太晚 LATE'
+        : t.timingWindow === 'opening' ? '接近中'
+        : '可施放';
+      const tti = t.timeToImpactSec !== null ? ` TTI ${t.timeToImpactSec.toFixed(1)}s` : '';
+      const prob = t.estimatedSeductionProbability !== null
+        ? ` 誘偏≈${Math.round(t.estimatedSeductionProbability * 100)}%` : '';
+      ctx.fillStyle = t.timingWindow === 'optimal' ? CAUTION : WARN;
+      if (i > 0 || blink || t.timingWindow === 'optimal') {
+        this.text(
+          `⚠ ${clock}點鐘 ${(t.rangeM / 1000).toFixed(1)}km${tti} · ${decoy}＋切向機動 · ${timing}${prob}`,
+          cx, y + i * 20 * u);
+      }
+    });
+    ctx.fillStyle = GREEN;
+    ctx.font = `${14 * u}px ui-monospace, Menlo, Consolas, monospace`;
   }
 
   /** Bright flash at the moment of impact, then a darkening vignette. */

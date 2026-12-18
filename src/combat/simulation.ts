@@ -1,10 +1,17 @@
 import { quatRotate, type Quat, type Vec3 } from '../core/math';
-import { decoyKindFor, getMissileDefinition, resolveWeaponId, type MissileDefinition } from './missileCatalog';
+import {
+  decoyKindFor, getMissileDefinition, resolveWeaponId,
+  type MissileDefinition, type SeekerType,
+} from './missileCatalog';
 import { guideMissileFor, type MissileGuidanceConfig } from './missileGuidance';
 import {
-  checkLaunchLock, effectiveDecoyResistance, heatSignature, initialSeekerState, stepSeeker,
+  checkLaunchLock, heatSignature, initialSeekerState, stepSeeker,
   type AimSource, type GuidancePhase, type SeekerState,
 } from './guidance/seekerState';
+import {
+  DECOY_COOLDOWN_SEC, RECENT_DISPENSE_WINDOW_SEC, decoySeductionProbability,
+  decoyTimingWindow, timeToImpactSec, type DecoyTimingWindow,
+} from './defense';
 import { DEFAULT_CANNON, type CannonDefinition } from './cannonCatalog';
 import { getAircraftTraits } from '../aircraft/traits';
 import { resolveAircraftEffects } from '../aircraft/pods';
@@ -121,6 +128,52 @@ export interface CombatDecoy {
   velocity: Vec3;
   age: number;
   life: number;
+  /** Simulation elapsed seconds when dispensed (saturation accounting). */
+  dispensedAtSec: number;
+}
+
+/**
+ * One missile homing on the player, shaped for the incoming-warning HUD.
+ * Bearings use the world convention of `reset` heading: 0° = -Z (north),
+ * 90° = +X (east), clockwise seen from above.
+ */
+export interface IncomingThreat {
+  missileId: number;
+  equipmentId: string;
+  seeker: SeekerType;
+  guidancePhase: GuidancePhase;
+  lockQuality: number;
+  rangeM: number;
+  /** Closing speed (m/s); positive when the range is shrinking. */
+  closureMps: number;
+  /** rangeM / closureMps, or null when not closing. */
+  timeToImpactSec: number | null;
+  /**
+   * Bearing of the missile from the player: relative to the player's nose
+   * (-180…180, positive = to the right) when a heading was passed to
+   * `incomingThreats`, otherwise the world azimuth (0…360). Prefer the
+   * explicit `worldBearingDeg` / `relativeBearingDeg` fields.
+   */
+  bearingDeg: number;
+  /** World azimuth of the missile as seen from the player, 0…360. */
+  worldBearingDeg: number;
+  /** Bearing relative to the player's nose, -180…180; null without a heading. */
+  relativeBearingDeg: number | null;
+  /** Decoy kind that can seduce this seeker; null = decoys do not work. */
+  recommendedDecoy: 'chaff' | 'flare' | 'both' | null;
+  /** What to do about it: dispense that decoy, shut the radar down, or nothing. */
+  recommendedAction: 'chaff' | 'flare' | 'both' | 'radar-off' | null;
+  /** Timing classification of a dispense right now. */
+  timingWindow: DecoyTimingWindow;
+  /** The seeker is in a phase where a decoy can seduce it at all. */
+  susceptibleToDecoy: boolean;
+  /**
+   * Estimated seduction probability of one correct decoy (a complete pair
+   * for dual seekers) dispensed *now* with the player's current geometry.
+   * Null when no decoy works on this seeker. Only meaningful together with
+   * `susceptibleToDecoy` / `timingWindow`.
+   */
+  estimatedSeductionProbability: number | null;
 }
 
 export interface CountermeasureState {
@@ -134,6 +187,9 @@ export interface CountermeasureState {
 export interface CombatProjectileHit {
   targetId: string;
   weapon: 'missile' | 'cannon';
+  /** Raw weapon damage before resistance (player damage model applies it). */
+  damage: number;
+  equipmentId?: string;
 }
 
 export interface CombatImpact {
@@ -206,6 +262,10 @@ export class CombatSimulation {
   private nextDecoyId = 1;
   private readonly dispensers = new Map<string, CountermeasureState>();
   private readonly aiDispenseTimer = new Map<string, number>();
+  /** Dispense timestamps per owner, for saturation (diminishing returns). */
+  private readonly dispenseHistory = new Map<string, { atSec: number; kind: DecoyKind }[]>();
+  /** Recent velocity samples per owner, for lateral-g (maneuver) estimation. */
+  private readonly velocityHistory = new Map<string, { atSec: number; velocity: Vec3 }[]>();
   private playerPosition: Vec3 = [0, 0, 0];
   private playerVelocity: Vec3 = [0, 0, 0];
   private playerPreviousPosition: Vec3 = [0, 0, 0];
@@ -215,7 +275,12 @@ export class CombatSimulation {
   private readonly radarOffUntil = new Map<string, number>();
   private elapsedSeconds = 0;
 
-  /** `rng` is injectable so decoy seduction is deterministic in tests. */
+  /**
+   * `rng` is injectable so decoy seduction is deterministic in tests.
+   * Seduction uses the legacy resistance-roll convention: a decoy with
+   * probability p seduces when `rng() >= 1 - p`, so rng = 0 never seduces
+   * and rng close to 1 almost always does.
+   */
   constructor(private readonly rng: () => number = Math.random) {}
 
   /** Clear all combat state without spawning the free-flight training set. */
@@ -229,6 +294,8 @@ export class CombatSimulation {
     this.projectileHits.length = 0;
     this.dispensers.clear();
     this.aiDispenseTimer.clear();
+    this.dispenseHistory.clear();
+    this.velocityHistory.clear();
     this.cannonRounds = this.cannonDefinition.ammoCapacity;
     this.defenseProfiles.clear();
     this.radarOffUntil.clear();
@@ -330,6 +397,7 @@ export class CombatSimulation {
     contact.previousPosition = [...contact.position];
     contact.position = [...position];
     contact.velocity = [...velocity];
+    this.recordVelocity(id, velocity);
     if (state.throttle !== undefined || state.afterburner !== undefined) {
       contact.heatSignature = heatSignature({
         throttle: state.throttle ?? 0.5,
@@ -398,6 +466,8 @@ export class CombatSimulation {
     contact.health = contact.maxHealth;
     contact.alive = true;
     contact.radarEmitting = true;
+    this.velocityHistory.delete(id);
+    this.dispenseHistory.delete(id);
     this.configureCountermeasures(id, 30, 30);
   }
 
@@ -409,6 +479,7 @@ export class CombatSimulation {
     this.playerPreviousPosition = [...this.playerPosition];
     this.playerPosition = [...position];
     this.playerVelocity = [...velocity];
+    this.recordVelocity(PLAYER_TARGET_ID, velocity);
     if (state.throttle !== undefined || state.afterburner !== undefined) {
       this.playerHeat = heatSignature({
         throttle: state.throttle ?? 0.5,
@@ -429,6 +500,67 @@ export class CombatSimulation {
     return this.missiles.filter((m) => m.targetId === PLAYER_TARGET_ID && m.seducedDecoyId === null);
   }
 
+  /**
+   * Incoming-threat readout for the warning HUD, most urgent first.
+   * `playerHeadingRad` uses the world convention of `reset` (0 = -Z,
+   * forward = [sin h, 0, -cos h]); pass it to get nose-relative bearings.
+   */
+  incomingThreats(playerHeadingRad?: number): IncomingThreat[] {
+    const threats = this.incomingMissiles().map((missile): IncomingThreat => {
+      const definition = getMissileDefinition(missile.equipmentId);
+      const rangeM = distanceBetween(missile.position, this.playerPosition);
+      const closureMps = this.closureMps(missile, this.playerPosition, this.playerVelocity);
+      const tti = timeToImpactSec(rangeM, closureMps);
+      const dx = missile.position[0] - this.playerPosition[0];
+      const dz = missile.position[2] - this.playerPosition[2];
+      const worldBearingDeg = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+      const relativeBearingDeg = playerHeadingRad === undefined
+        ? null
+        : ((worldBearingDeg - (playerHeadingRad * 180) / Math.PI + 540) % 360) - 180;
+      const recommendedDecoy = decoyKindFor(definition.seeker);
+      const susceptibleToDecoy = recommendedDecoy !== null && missile.guidancePhase === 'terminal';
+      return {
+        missileId: missile.id,
+        equipmentId: missile.equipmentId,
+        seeker: definition.seeker,
+        guidancePhase: missile.guidancePhase,
+        lockQuality: missile.lockQuality,
+        rangeM,
+        closureMps,
+        timeToImpactSec: tti,
+        bearingDeg: relativeBearingDeg ?? worldBearingDeg,
+        worldBearingDeg,
+        relativeBearingDeg,
+        recommendedDecoy,
+        recommendedAction: recommendedDecoy
+          ?? (definition.seeker === 'anti-radiation' ? 'radar-off' : null),
+        timingWindow: decoyTimingWindow(tti),
+        susceptibleToDecoy,
+        estimatedSeductionProbability: recommendedDecoy === null
+          ? null
+          : decoySeductionProbability(definition, {
+            rangeM,
+            closureMps,
+            targetSpeedMps: length(this.playerVelocity),
+            lateralAccelG: this.lateralAccelG(PLAYER_TARGET_ID, this.playerVelocity),
+            aspectDeg: this.aspectDeg(this.playerPosition, this.playerVelocity, missile.position),
+            decoyAgeSec: 0,
+            recentDispenses: this.recentDispensesBefore(
+              PLAYER_TARGET_ID, this.elapsedSeconds,
+              recommendedDecoy === 'both' ? null : recommendedDecoy, true,
+            ),
+            targetHeat: this.playerHeat,
+            breakLockBonus: this.defenseProfile(PLAYER_TARGET_ID).radarBreakLockBonus,
+            dualDecoyComplete: true,
+          }).probability,
+      };
+    });
+    threats.sort((a, b) =>
+      (a.timeToImpactSec ?? Number.POSITIVE_INFINITY)
+      - (b.timeToImpactSec ?? Number.POSITIVE_INFINITY));
+    return threats;
+  }
+
   configureCountermeasures(ownerId: string, chaff: number, flare: number): void {
     this.dispensers.set(ownerId, { chaff, flare, chaffCooldown: 0, flareCooldown: 0 });
   }
@@ -447,8 +579,16 @@ export class CombatSimulation {
     if (kind === 'chaff' ? state.chaff <= 0 || state.chaffCooldown > 0 : state.flare <= 0 || state.flareCooldown > 0) {
       return false;
     }
-    if (kind === 'chaff') { state.chaff -= 1; state.chaffCooldown = 0.35; }
-    else { state.flare -= 1; state.flareCooldown = 0.35; }
+    if (kind === 'chaff') { state.chaff -= 1; state.chaffCooldown = DECOY_COOLDOWN_SEC; }
+    else { state.flare -= 1; state.flareCooldown = DECOY_COOLDOWN_SEC; }
+    const history = this.dispenseHistory.get(ownerId) ?? [];
+    history.push({ atSec: this.elapsedSeconds, kind });
+    // Keep a little beyond the saturation window: a decoy rolled late
+    // (missile only just entered seeker range) still needs its own history.
+    this.dispenseHistory.set(
+      ownerId,
+      history.filter((entry) => entry.atSec >= this.elapsedSeconds - RECENT_DISPENSE_WINDOW_SEC - 9),
+    );
     // Ejected down and slightly back relative to the aircraft.
     const eject: Vec3 = [-velocity[0] * 0.08, -6, -velocity[2] * 0.08];
     this.decoys.push({
@@ -459,6 +599,7 @@ export class CombatSimulation {
       velocity: [velocity[0] + eject[0], velocity[1] + eject[1], velocity[2] + eject[2]],
       age: 0,
       life: kind === 'chaff' ? 6 : 4,
+      dispensedAtSec: this.elapsedSeconds,
     });
     return true;
   }
@@ -589,8 +730,11 @@ export class CombatSimulation {
     }
 
     for (const state of this.dispensers.values()) {
+      // Snap float residue so an exact 0.5 s cooldown really ends at 0.5 s.
       state.chaffCooldown = Math.max(0, state.chaffCooldown - step);
+      if (state.chaffCooldown < 1e-9) state.chaffCooldown = 0;
       state.flareCooldown = Math.max(0, state.flareCooldown - step);
+      if (state.flareCooldown < 1e-9) state.flareCooldown = 0;
     }
     this.updateDecoys(step);
     this.aiDispense(step);
@@ -711,11 +855,11 @@ export class CombatSimulation {
             kind: 'missile', color: missile.color, radius: 26, life: missile.life,
             effect: missile.effect, equipmentId: missile.equipmentId,
           });
-          this.projectileHits.push({ targetId: PLAYER_TARGET_ID, weapon: 'missile' });
+          this.projectileHits.push({ targetId: PLAYER_TARGET_ID, weapon: 'missile', damage: definition.damage, equipmentId: missile.equipmentId });
         } else {
           const contact = this.getContact(missile.targetId)!;
           contact.health -= definition.damage * (1 - contact.damageResistance);
-          this.projectileHits.push({ targetId: contact.id, weapon: 'missile' });
+          this.projectileHits.push({ targetId: contact.id, weapon: 'missile', damage: definition.damage, equipmentId: missile.equipmentId });
           if (contact.health <= 0) {
             this.destroy(contact, hitPoint, {
               kind: 'missile', color: missile.color,
@@ -756,7 +900,7 @@ export class CombatSimulation {
       }
       if (hit) {
         hit.health -= bullet.damage * (1 - hit.damageResistance);
-        this.projectileHits.push({ targetId: hit.id, weapon: 'cannon' });
+        this.projectileHits.push({ targetId: hit.id, weapon: 'cannon', damage: bullet.damage });
         if (hit.health <= 0) {
           this.destroy(hit, hitPoint!, {
             kind: 'cannon', color: '#ffe7a3',
@@ -804,32 +948,171 @@ export class CombatSimulation {
     return contact;
   }
 
+  /** Sample an owner's velocity for lateral-g estimation (elapsed-time based). */
+  private recordVelocity(ownerId: string, velocity: Vec3): void {
+    const history = this.velocityHistory.get(ownerId) ?? [];
+    const last = history[history.length - 1];
+    if (last && Math.abs(last.atSec - this.elapsedSeconds) < 1e-9) {
+      last.velocity = [...velocity]; // same instant: keep the freshest sample
+    } else {
+      history.push({ atSec: this.elapsedSeconds, velocity: [...velocity] });
+    }
+    this.velocityHistory.set(
+      ownerId,
+      history.filter((sample) => sample.atSec >= this.elapsedSeconds - 1.5).slice(-90),
+    );
+  }
+
+  /**
+   * Lateral acceleration (g) from the velocity change over the last
+   * ~0.8 s: the component perpendicular to the current velocity, so pure
+   * acceleration/braking does not count as maneuvering. 0 when there is
+   * not enough history (spawn, teleport, stationary test fixtures).
+   */
+  private lateralAccelG(ownerId: string, currentVelocity: Vec3): number {
+    const history = this.velocityHistory.get(ownerId);
+    if (!history || history.length < 2) return 0;
+    const newest = history[history.length - 1];
+    const oldest = history.find((sample) => sample.atSec >= this.elapsedSeconds - 0.8) ?? history[0];
+    const dt = newest.atSec - oldest.atSec;
+    if (dt < 0.1) return 0;
+    const speed = length(currentVelocity);
+    if (speed < 20) return 0;
+    const direction = normalize(currentVelocity);
+    const accel = subtract(newest.velocity, oldest.velocity).map((v) => v / dt) as Vec3;
+    const along = dot(accel, direction);
+    const lateral: Vec3 = [
+      accel[0] - direction[0] * along,
+      accel[1] - direction[1] * along,
+      accel[2] - direction[2] * along,
+    ];
+    return clamp(length(lateral) / G, 0, 12);
+  }
+
+  /** Closing speed (m/s) of a missile against a target; positive = closing. */
+  private closureMps(missile: CombatMissile, targetPosition: Vec3, targetVelocity: Vec3): number {
+    const los = normalize(subtract(targetPosition, missile.position));
+    return dot(subtract(missile.velocity, targetVelocity), los);
+  }
+
+  /**
+   * Aspect angle (deg): target velocity vs the line of sight from the
+   * target toward the missile. 0 = head-on, 90 = beam, 180 = tail chase.
+   * A near-stationary target has no beam geometry and reports 0.
+   */
+  private aspectDeg(targetPosition: Vec3, targetVelocity: Vec3, missilePosition: Vec3): number {
+    if (length(targetVelocity) < 20) return 0;
+    const toMissile = normalize(subtract(missilePosition, targetPosition));
+    const cos = clamp(dot(normalize(targetVelocity), toMissile), -1, 1);
+    return (Math.acos(cos) * 180) / Math.PI;
+  }
+
+  /**
+   * Dispenses by this owner in the saturation window before `atSec`.
+   * The opposite-kind half of a chaff+flare pair (dispensed within 1 s)
+   * does not count: pairing against a dual seeker is correct play, not spam.
+   */
+  private recentDispensesBefore(
+    ownerId: string,
+    atSec: number,
+    kind: DecoyKind | null,
+    inclusive: boolean,
+  ): number {
+    const history = this.dispenseHistory.get(ownerId) ?? [];
+    let count = 0;
+    for (const entry of history) {
+      const ageSec = atSec - entry.atSec;
+      if (ageSec > RECENT_DISPENSE_WINDOW_SEC) continue;
+      if (inclusive ? ageSec < -1e-9 : ageSec <= 1e-9) continue;
+      if (kind !== null && entry.kind !== kind && ageSec <= 1) continue;
+      count += 1;
+    }
+    return count;
+  }
+
   private trySeduce(
     missile: CombatMissile,
     definition: MissileDefinition,
-    target: { position: Vec3; heatSignature: number },
+    target: { position: Vec3; velocity: Vec3; heatSignature: number },
   ): void {
-    const targetPosition = target.position;
     const kind = decoyKindFor(definition.seeker);
     if (!kind) return;
-    for (const decoy of this.decoys) {
-      if (decoy.ownerId !== missile.targetId) continue;
-      if (kind !== 'both' && decoy.kind !== kind) continue;
+    const nearTarget = (decoy: CombatDecoy): boolean =>
+      decoy.ownerId === missile.targetId
       // The decoy must be near the target and inside the seeker's view of it.
-      if (distanceBetween(decoy.position, targetPosition) > 450) continue;
-      if (distanceBetween(decoy.position, missile.position) > 3500) continue;
-      // One seduction roll per decoy per missile.
-      if (missile.checkedDecoyIds.has(decoy.id)) continue;
-      missile.checkedDecoyIds.add(decoy.id);
-      const resistance = effectiveDecoyResistance(definition, {
-        targetHeat: target.heatSignature,
-        breakLockBonus: this.defenseProfile(missile.targetId).radarBreakLockBonus,
+      && distanceBetween(decoy.position, target.position) <= 450
+      && distanceBetween(decoy.position, missile.position) <= 3500;
+    // One seduction roll per decoy per missile.
+    const eligible = this.decoys.filter((decoy) =>
+      nearTarget(decoy)
+      && (kind === 'both' || decoy.kind === kind)
+      && !missile.checkedDecoyIds.has(decoy.id));
+    if (eligible.length === 0) return;
+
+    const rangeM = distanceBetween(missile.position, target.position);
+    const closureMps = this.closureMps(missile, target.position, target.velocity);
+    const context = {
+      rangeM,
+      closureMps,
+      targetSpeedMps: length(target.velocity),
+      lateralAccelG: this.lateralAccelG(missile.targetId, target.velocity),
+      aspectDeg: this.aspectDeg(target.position, target.velocity, missile.position),
+      targetHeat: target.heatSignature,
+      breakLockBonus: this.defenseProfile(missile.targetId).radarBreakLockBonus,
+    };
+    const roll = (
+      representative: CombatDecoy,
+      decoyAgeSec: number,
+      recentDispenses: number,
+      dualDecoyComplete: boolean,
+    ): boolean => {
+      const { probability } = decoySeductionProbability(definition, {
+        ...context, decoyAgeSec, recentDispenses, dualDecoyComplete,
       });
-      if (this.rng() > resistance) {
-        missile.seducedDecoyId = decoy.id;
+      // Legacy resistance-roll convention (see constructor): high roll seduces.
+      if (this.rng() >= 1 - probability) {
+        missile.seducedDecoyId = representative.id;
         this.seducedCount += 1;
-        return;
+        return true;
       }
+      return false;
+    };
+    const recentFor = (decoy: CombatDecoy): number =>
+      this.recentDispensesBefore(missile.targetId, decoy.dispensedAtSec, decoy.kind, false);
+
+    if (kind !== 'both') {
+      for (const decoy of eligible) {
+        missile.checkedDecoyIds.add(decoy.id);
+        if (roll(decoy, decoy.age, recentFor(decoy), true)) return;
+      }
+      return;
+    }
+
+    // Dual seeker (Rimefang-12 / Maelstrom-33): full effect needs chaff AND
+    // flare near the target at the same time. A lone decoy is held for up
+    // to 1 s waiting for its pair (unless impact is imminent), then rolled
+    // at the single-kind discount. A pair gets exactly one combined roll.
+    const tti = timeToImpactSec(rangeM, closureMps);
+    for (const decoy of eligible) {
+      if (missile.checkedDecoyIds.has(decoy.id)) continue; // consumed as a pair half
+      const complement = this.decoys.find((other) =>
+        other.id !== decoy.id && other.kind !== decoy.kind && nearTarget(other));
+      if (complement) {
+        missile.checkedDecoyIds.add(decoy.id);
+        missile.checkedDecoyIds.add(complement.id);
+        const representative = decoy.dispensedAtSec >= complement.dispensedAtSec ? decoy : complement;
+        const earlier = representative === decoy ? complement : decoy;
+        if (roll(
+          representative,
+          Math.max(decoy.age, complement.age),
+          recentFor(earlier),
+          true,
+        )) return;
+      } else if (decoy.age >= 1 || (tti !== null && tti <= 1.8)) {
+        missile.checkedDecoyIds.add(decoy.id);
+        if (roll(decoy, decoy.age, recentFor(decoy), false)) return;
+      }
+      // Otherwise: wait for the complementary kind before rolling.
     }
   }
 
@@ -840,9 +1123,16 @@ export class CombatSimulation {
       const timer = (this.aiDispenseTimer.get(contact.id) ?? 0) - step;
       this.aiDispenseTimer.set(contact.id, timer);
       if (timer > 0) continue;
-      const threat = this.missiles.find((m) =>
-        m.targetId === contact.id && m.seducedDecoyId === null && m.age > 0.8
-        && distanceBetween(m.position, contact.position) < 2600);
+      // Wait for a useful dispense window instead of dumping decoys the
+      // moment a missile exists: too early and the decoy burns out / drifts
+      // off before the seeker commits (see defense.ts timing window).
+      const threat = this.missiles.find((m) => {
+        if (m.targetId !== contact.id || m.seducedDecoyId !== null || m.age <= 0.8) return false;
+        const rangeM = distanceBetween(m.position, contact.position);
+        if (getMissileDefinition(m.equipmentId).seeker === 'anti-radiation') return rangeM < 2600;
+        const tti = timeToImpactSec(rangeM, this.closureMps(m, contact.position, contact.velocity));
+        return tti !== null && tti <= 3.8;
+      });
       if (!threat) continue;
       const threatDefinition = getMissileDefinition(threat.equipmentId);
       if (threatDefinition.seeker === 'anti-radiation') {

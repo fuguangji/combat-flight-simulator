@@ -18,12 +18,26 @@ export interface ControlInput {
   yaw: number; // -1..1, +1 = right rudder
 }
 
+/**
+ * External (battle-damage) multipliers fed into the physics core. All factors are 0..1
+ * (1 = undamaged); the core multiplies them with its own overspeed/stress effects.
+ * `fuelLeakKgS` is an additional fuel drain in kg/s. Reset restores the defaults
+ * (1, 1, 1, 0) inside the core, so re-apply after a reset if damage should persist.
+ */
+export interface PhysicsDamageInput {
+  thrustFactor: number;
+  controlFactor: number;
+  gLimitFactor: number;
+  fuelLeakKgS: number;
+}
+
 export type WorkerIn =
   | { type: 'init'; wasmUrl: string; params: number[]; initialState?: PhysicsInitialState; groundLevel?: number }
   | { type: 'aircraft'; params: number[] }
   | { type: 'controls'; c: [number, number, number, number] }
   | { type: 'pulse'; axis: 1 | 2 | 3; value: number; durationMs: number }
   | { type: 'canopy'; open: boolean }
+  | { type: 'damage'; thrustFactor: number; controlFactor: number; gLimitFactor: number; fuelLeakKgS: number }
   | { type: 'reset'; initialState?: PhysicsInitialState; groundLevel?: number }
   | { type: 'pause' }
   | { type: 'resume' };
@@ -113,6 +127,36 @@ export class PhysicsClient {
   /** Canopy state is an aircraft-system input, not a pilot control axis. */
   setCanopy(open: boolean): void {
     this.post({ type: 'canopy', open });
+  }
+
+  /**
+   * Feed external damage multipliers into the physics core (see PhysicsDamageInput).
+   * Accepts either one object or the four values positionally, mirroring `sim_set_damage`.
+   */
+  setDamage(damage: PhysicsDamageInput): void;
+  setDamage(thrustFactor: number, controlFactor: number, gLimitFactor: number, fuelLeakKgS: number): void;
+  setDamage(
+    damageOrThrustFactor: PhysicsDamageInput | number,
+    controlFactor?: number,
+    gLimitFactor?: number,
+    fuelLeakKgS?: number,
+  ): void {
+    const d: PhysicsDamageInput =
+      typeof damageOrThrustFactor === 'number'
+        ? {
+            thrustFactor: damageOrThrustFactor,
+            controlFactor: controlFactor ?? 1,
+            gLimitFactor: gLimitFactor ?? 1,
+            fuelLeakKgS: fuelLeakKgS ?? 0,
+          }
+        : damageOrThrustFactor;
+    this.post({
+      type: 'damage',
+      thrustFactor: d.thrustFactor,
+      controlFactor: d.controlFactor,
+      gLimitFactor: d.gLimitFactor,
+      fuelLeakKgS: d.fuelLeakKgS,
+    });
   }
 
   reset(options: { initialState?: PhysicsInitialState; groundLevel?: number } = {}): void {

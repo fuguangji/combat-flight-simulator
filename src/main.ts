@@ -396,7 +396,7 @@ async function boot(): Promise<void> {
   let missionResultShown = false;
   let missionResultPending = false;
   let missionPlayerDown = false;
-  const missionStats = { hits: 0, kills: 0, missilesFired: 0 };
+  const missionStats = { hits: 0, kills: 0, missilesFired: 0, damageTaken: 0, hullPercent: 100, hullTier: '完整 INTACT' };
   interface CombatContactState {
     id: string; kind: string; faction: string; alive: boolean; position: Vec3;
   }
@@ -830,7 +830,18 @@ async function boot(): Promise<void> {
   aircraftView.setVisible(false);
   let visualGear = 0;
   let visualCanopy = 0;
+  /** Battle damage: gear actuator / autopilot health (cfs:player-damage). */
+  let damageGearOk = true;
+  let damageAutopilotOk = true;
   window.addEventListener('cfs:gear-toggle', () => {
+    if (!damageGearOk && mode === 'flying') {
+      // Actuator dead: gear stays where it is. Message goes through the
+      // combat message channel via a synthetic denied sound + dataset flag.
+      document.body.dataset.gearFault = 'true';
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      window.dispatchEvent(new CustomEvent('cfs:gear-fault', { detail: { down: visualGear > 0.5 } }));
+      return;
+    }
     visualGear = visualGear < 0.5 ? 1 : 0;
     document.body.dataset.gearDown = String(visualGear > 0.5);
     window.dispatchEvent(new CustomEvent('cfs:gear-state', { detail: { down: visualGear > 0.5 } }));
@@ -1055,6 +1066,11 @@ async function boot(): Promise<void> {
   touch.onManualInput = noteManualStickInput;
   window.addEventListener('cfs:autopilot-toggle', () => {
     if (!lastSnap || mode !== 'flying') return;
+    if (!autopilot.enabled && !damageAutopilotOk) {
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      window.dispatchEvent(new Event('cfs:autopilot-fault'));
+      return;
+    }
     if (autopilot.enabled) {
       autopilot.enabled = false;
       autopilot.mode = 'hold';
@@ -1088,6 +1104,55 @@ async function boot(): Promise<void> {
       autopilot.throttleManual = false;
     }
     publishAutopilotState();
+  });
+
+  // ---- battle damage / overspeed structural state -------------------------------------
+  window.addEventListener('cfs:player-damage', (event) => {
+    const detail = (event as CustomEvent<{
+      fraction?: number; tierLabel?: string; source?: string;
+      effects?: {
+        thrustFactor: number; controlFactor: number; rollFactor: number;
+        maxGFactor: number; fuelLeakKgMin: number; gearOk: boolean; autopilotOk: boolean;
+      };
+    }>).detail;
+    const fx = detail?.effects;
+    if (!fx) return;
+    physics.setDamage({
+      thrustFactor: fx.thrustFactor,
+      controlFactor: Math.min(fx.controlFactor, 0.35 + 0.65 * fx.rollFactor),
+      gLimitFactor: fx.maxGFactor,
+      fuelLeakKgS: fx.fuelLeakKgMin / 60,
+    });
+    damageGearOk = fx.gearOk;
+    damageAutopilotOk = fx.autopilotOk;
+    if (!fx.gearOk) document.body.dataset.gearFault = 'true';
+    else delete document.body.dataset.gearFault;
+    if (!fx.autopilotOk && autopilot.enabled) {
+      disengageAutopilot();
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      window.dispatchEvent(new Event('cfs:autopilot-fault'));
+    }
+    missionStats.hullPercent = Math.round((detail?.fraction ?? 1) * 100);
+    missionStats.hullTier = detail?.tierLabel ?? missionStats.hullTier;
+    if (detail?.source === 'missile') missionStats.damageTaken++;
+  });
+  window.addEventListener('cfs:player-destroyed', (event) => {
+    if (mode !== 'flying') return;
+    const source = (event as CustomEvent<{ source?: string }>).detail?.source;
+    if (activeMission) missionPlayerDown = true;
+    physics.pause();
+    audio.silence();
+    autopilot.enabled = false;
+    publishAutopilotState();
+    setMode('crashed');
+    crashedAtMs = performance.now();
+    crashTitleEl.textContent = source === 'overspeed' ? '結構失效' : '本機被擊毀';
+    crashStatsEl.innerHTML =
+      `<dt>事故</dt><dd>${source === 'overspeed' ? '持續超速撕裂機體結構' : '導彈命中，機體完整度歸零'}</dd>` +
+      `<dt>飛行時間</dt><dd>${lastSnap?.time.toFixed(1) ?? '—'} s</dd>` +
+      `<dt>最大速度</dt><dd>${stats.maxKt.toFixed(0)} KT</dd>` +
+      `<dt>最大過載</dt><dd>${stats.maxG.toFixed(1)} G</dd>`;
+    if (!activeMission) showOverlay('crash');
   });
 
   /** "Next page" on a reading step, or "next chapter" once the chapter is finished. */
@@ -1308,6 +1373,9 @@ async function boot(): Promise<void> {
     missionStats.hits = 0;
     missionStats.kills = 0;
     missionStats.missilesFired = 0;
+    missionStats.damageTaken = 0;
+    missionStats.hullPercent = 100;
+    missionStats.hullTier = '完整 INTACT';
     combatContacts = [];
     escortDestination = null;
     missionPanelSignature = '';
@@ -1604,7 +1672,8 @@ async function boot(): Promise<void> {
         row('任務時間', formatMissionTime(missionElapsedSec)) +
         row('命中', `${missionStats.hits} 次`) +
         row('擊落／摧毀', `${missionStats.kills}`) +
-        row('發射飛彈', `${missionStats.missilesFired} 枚`);
+        row('發射飛彈', `${missionStats.missilesFired} 枚`) +
+        row('本機受損', `${missionStats.damageTaken} 次命中 · 機身 ${missionStats.hullPercent}%（${missionStats.hullTier}）`);
       const nextBtn = $<HTMLButtonElement>('btn-mission-next');
       nextBtn.hidden = !(succeeded && next);
       if (next) nextBtn.textContent = `下一關：${next.title} / NEXT`;

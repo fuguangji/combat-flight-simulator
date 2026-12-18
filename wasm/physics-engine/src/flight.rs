@@ -29,6 +29,157 @@ const IMPACT_LOOKAHEAD: f64 = 8.0; // s
 const IMPACT_STEP: f64 = 0.25; // s
 pub const IMPACT_CLEARANCE: f64 = 4.0; // m, extra margin for warnings only
 
+// --- Overspeed / structural-stress model -------------------------------------------------
+// KEEP IN SYNC with src/physics/overspeed.ts (same constants and formulas; this side is
+// authoritative). ratio = max(q/max_q, mach/max_mach); 1.0 = at the structural limit.
+// Stress (0..1) builds above ratio 1 (1.1 -> high stress in ~8 s, 1.3 -> saturated in
+// ~2.6 s), recovers at 0.04/s below 0.95 and only marginally in the 0.95..1.0 band.
+// Damage (0..1, irreversible until reset) accumulates while stress > 0.55 or
+// ratio > 1.25: sustained 1.3 needs ~40 s to reach 0.5, ratio >= 1.75 is far faster.
+// Above ratio 1.08 the intake surges (thrust loss + deterministic ~3.7 Hz dip).
+pub const STRESS_RATE_LINEAR: f64 = 0.75;
+pub const STRESS_RATE_QUADRATIC: f64 = 1.8;
+pub const STRESS_RECOVERY_RATIO: f64 = 0.95;
+pub const STRESS_RECOVERY_RATE: f64 = 0.04;
+pub const STRESS_MICRO_RECOVERY_RATE: f64 = 0.01;
+pub const DAMAGE_STRESS_THRESHOLD: f64 = 0.55;
+pub const DAMAGE_RATIO_THRESHOLD: f64 = 1.25;
+pub const DAMAGE_STRESS_COEFF: f64 = 0.012;
+pub const DAMAGE_RATIO_COEFF: f64 = 0.12;
+pub const DAMAGE_EXTREME_RATIO: f64 = 1.5;
+pub const DAMAGE_EXTREME_COEFF: f64 = 0.35;
+pub const BUFFET_RATIO_ONSET: f64 = 0.95;
+pub const BUFFET_RATIO_FULL: f64 = 1.3;
+pub const BUFFET_RATIO_WEIGHT: f64 = 0.7;
+pub const BUFFET_STRESS_WEIGHT: f64 = 0.5;
+pub const SURGE_ONSET_RATIO: f64 = 1.08;
+pub const SURGE_DEPTH: f64 = 0.45;
+pub const SURGE_SCALE: f64 = 0.25;
+pub const SURGE_DIP: f64 = 0.1;
+pub const SURGE_DIP_FULL_EXCESS: f64 = 0.25;
+pub const SURGE_ANGULAR_FREQUENCY: f64 = 23.0; // rad/s, deterministic (no randomness)
+pub const THRUST_FACTOR_FLOOR: f64 = 0.25;
+pub const CONTROL_STRESS_LOSS: f64 = 0.35;
+pub const G_LIMIT_STRESS_LOSS: f64 = 0.3;
+
+fn clamp01(v: f64) -> f64 {
+    if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// Overspeed ratio: 1.0 = exactly at the structural q or Mach limit, whichever binds first.
+pub fn overspeed_ratio(q: f64, mach: f64, max_q: f64, max_mach: f64) -> f64 {
+    let q_ratio = if max_q > 0.0 && q.is_finite() { q / max_q } else { 0.0 };
+    let mach_ratio = if max_mach > 0.0 && mach.is_finite() { mach / max_mach } else { 0.0 };
+    q_ratio.max(mach_ratio).max(0.0)
+}
+
+/// Advance structural stress (0..1) by `dt` seconds at a constant overspeed ratio.
+pub fn step_structural_stress(stress: f64, ratio: f64, dt: f64) -> f64 {
+    let s = clamp01(stress);
+    if !(dt.is_finite() && dt > 0.0) {
+        return s;
+    }
+    let r = if ratio.is_finite() { ratio.max(0.0) } else { 0.0 };
+    let rate = if r > 1.0 {
+        let e = r - 1.0;
+        STRESS_RATE_LINEAR * e + STRESS_RATE_QUADRATIC * e * e
+    } else if r < STRESS_RECOVERY_RATIO {
+        -STRESS_RECOVERY_RATE
+    } else {
+        -STRESS_MICRO_RECOVERY_RATE * (1.0 - r) / (1.0 - STRESS_RECOVERY_RATIO)
+    };
+    clamp01(s + rate * dt)
+}
+
+/// Structural damage accumulation rate (per second); zero unless stress or ratio is high.
+pub fn structural_damage_rate(stress: f64, ratio: f64) -> f64 {
+    let s = clamp01(stress);
+    let r = if ratio.is_finite() { ratio.max(0.0) } else { 0.0 };
+    if s <= DAMAGE_STRESS_THRESHOLD && r <= DAMAGE_RATIO_THRESHOLD {
+        return 0.0;
+    }
+    let stress_term = (s - DAMAGE_STRESS_THRESHOLD).max(0.0) / (1.0 - DAMAGE_STRESS_THRESHOLD);
+    let ratio_excess = (r - DAMAGE_RATIO_THRESHOLD).max(0.0);
+    let extreme_excess = (r - DAMAGE_EXTREME_RATIO).max(0.0);
+    DAMAGE_STRESS_COEFF * stress_term * stress_term
+        + DAMAGE_RATIO_COEFF * ratio_excess * ratio_excess
+        + DAMAGE_EXTREME_COEFF * extreme_excess * extreme_excess
+}
+
+/// Buffet / airframe shake intensity 0..1 from the current ratio and accumulated stress.
+pub fn buffet_level(ratio: f64, stress: f64) -> f64 {
+    let r = if ratio.is_finite() { ratio.max(0.0) } else { 0.0 };
+    clamp01(
+        BUFFET_RATIO_WEIGHT * smoothstep(BUFFET_RATIO_ONSET, BUFFET_RATIO_FULL, r)
+            + BUFFET_STRESS_WEIGHT * clamp01(stress),
+    )
+}
+
+/// Intake-surge thrust factor (before the external damage factor) at an overspeed ratio.
+/// 1.0 up to ratio 1.08; `time` is simulated seconds and the oscillation is deterministic.
+pub fn overspeed_thrust_factor(ratio: f64, time: f64) -> f64 {
+    let r = if ratio.is_finite() { ratio.max(0.0) } else { 0.0 };
+    let excess = r - SURGE_ONSET_RATIO;
+    if excess <= 0.0 {
+        return 1.0;
+    }
+    let base = 1.0 - SURGE_DEPTH * (1.0 - (-excess / SURGE_SCALE).exp());
+    let dip_amplitude = SURGE_DIP * clamp01(excess / SURGE_DIP_FULL_EXCESS);
+    let t = if time.is_finite() { time } else { 0.0 };
+    let dip = dip_amplitude * (0.5 + 0.5 * (SURGE_ANGULAR_FREQUENCY * t).sin());
+    (base - dip).max(THRUST_FACTOR_FLOOR)
+}
+
+fn sanitize_factor(v: f64) -> f64 {
+    if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 }
+}
+
+/// Effective thrust factor: external (battle-damage) factor x overspeed surge factor.
+pub fn thrust_factor_for(ratio: f64, time: f64, damage_thrust_factor: f64) -> f64 {
+    sanitize_factor(damage_thrust_factor) * overspeed_thrust_factor(ratio, time)
+}
+
+/// Effective control-authority factor: external damage factor degraded by structural stress.
+pub fn control_factor_for(stress: f64, damage_control_factor: f64) -> f64 {
+    sanitize_factor(damage_control_factor) * (1.0 - CONTROL_STRESS_LOSS * clamp01(stress))
+}
+
+/// Effective G-limit factor: external damage factor degraded by structural stress.
+pub fn g_limit_factor_for(stress: f64, damage_g_limit_factor: f64) -> f64 {
+    sanitize_factor(damage_g_limit_factor) * (1.0 - G_LIMIT_STRESS_LOSS * clamp01(stress))
+}
+
+/// External (battle-damage) multipliers fed in through `Sim::set_damage`.
+/// Factors are 0..1 (1 = undamaged); `fuel_leak_kg_s` is an extra fuel drain.
+#[derive(Clone, Copy, Debug)]
+pub struct DamageInput {
+    pub thrust_factor: f64,
+    pub control_factor: f64,
+    pub g_limit_factor: f64,
+    pub fuel_leak_kg_s: f64,
+}
+
+impl Default for DamageInput {
+    fn default() -> Self {
+        DamageInput { thrust_factor: 1.0, control_factor: 1.0, g_limit_factor: 1.0, fuel_leak_kg_s: 0.0 }
+    }
+}
+
+impl DamageInput {
+    pub fn sanitized(self) -> DamageInput {
+        DamageInput {
+            thrust_factor: sanitize_factor(self.thrust_factor),
+            control_factor: sanitize_factor(self.control_factor),
+            g_limit_factor: sanitize_factor(self.g_limit_factor),
+            fuel_leak_kg_s: if self.fuel_leak_kg_s.is_finite() {
+                self.fuel_leak_kg_s.clamp(0.0, 100.0)
+            } else {
+                0.0
+            },
+        }
+    }
+}
+
 /// Pilot commands. throttle 0..1; pitch/roll/yaw -1..1.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Controls {
@@ -74,7 +225,7 @@ pub struct BodyState {
     pub rudder: f64,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Derived {
     pub airspeed: f64,
     pub mach: f64,
@@ -93,6 +244,43 @@ pub struct Derived {
     pub warn_mask: u32,
     pub warn_level: u8,
     pub warn_primary: i32, // lowest set bit = highest priority, -1 when none
+    /// max(q/max_q, mach/max_mach); > 1 = beyond the structural limit.
+    pub overspeed_ratio: f64,
+    pub structural_stress: f64, // 0..1
+    pub structural_damage: f64, // 0..1, irreversible until reset
+    pub buffet: f64,            // 0..1 shake intensity
+    /// Effective multipliers actually applied this step (damage input x overspeed/stress).
+    pub thrust_factor: f64,
+    pub control_factor: f64,
+}
+
+impl Default for Derived {
+    fn default() -> Self {
+        Derived {
+            airspeed: 0.0,
+            mach: 0.0,
+            alpha: 0.0,
+            beta: 0.0,
+            dynamic_pressure: 0.0,
+            load_factor: 0.0,
+            density: 0.0,
+            stall_warning: false,
+            impact_time: 0.0,
+            thrust: 0.0,
+            afterburner: false,
+            g_limiting: false,
+            g_avail: 0.0,
+            warn_mask: 0,
+            warn_level: 0,
+            warn_primary: 0,
+            overspeed_ratio: 0.0,
+            structural_stress: 0.0,
+            structural_damage: 0.0,
+            buffet: 0.0,
+            thrust_factor: 1.0,
+            control_factor: 1.0,
+        }
+    }
 }
 
 pub struct Sim {
@@ -101,6 +289,12 @@ pub struct Sim {
     pub controls: Controls,
     /// Open canopy adds parasite drag; reset always closes it.
     pub canopy_open: bool,
+    /// Structural stress 0..1 from overspeeding; recovers inside the limit.
+    pub structural_stress: f64,
+    /// Accumulated structural damage 0..1; irreversible, cleared only by `reset`.
+    pub structural_damage: f64,
+    /// External damage multipliers (battle damage); reset restores the defaults.
+    pub damage_input: DamageInput,
     pub derived: Derived,
     pub world: World,
     /// Constant wind (world frame, m/s) and turbulence intensity (0 = none, 1 = light-moderate).
@@ -214,6 +408,9 @@ impl Sim {
             },
             controls: Controls::default(),
             canopy_open: false,
+            structural_stress: 0.0,
+            structural_damage: 0.0,
+            damage_input: DamageInput::default(),
             derived: Derived::default(),
             world: World::empty(),
             wind: Vec3::ZERO,
@@ -230,6 +427,8 @@ impl Sim {
         self.refresh_derived();
     }
 
+    /// Reposition the aircraft. Deliberately keeps structural stress/damage and the damage
+    /// input (AI entities spawn through here); only `reset` starts a clean airframe.
     pub fn set_initial_state(&mut self, position: Vec3, velocity: Vec3, orientation: Quat) -> bool {
         if !(position.is_finite() && velocity.is_finite() && orientation.is_finite() && orientation.norm() > 1e-12) {
             return false;
@@ -294,6 +493,9 @@ impl Sim {
         };
         self.controls = Controls { throttle: p.start_throttle, ..Controls::default() };
         self.canopy_open = false;
+        self.structural_stress = 0.0;
+        self.structural_damage = 0.0;
+        self.damage_input = DamageInput::default();
         self.ground_roll = false;
         self.ground_level = 0.0;
         self.refresh_derived();
@@ -307,6 +509,27 @@ impl Sim {
     pub fn set_canopy_open(&mut self, open: bool) {
         self.canopy_open = open;
         self.refresh_derived();
+    }
+
+    /// Feed external damage multipliers into the core (battle damage channel).
+    /// Factors clamp to 0..1 (non-finite = undamaged), the leak to 0..100 kg/s.
+    pub fn set_damage(&mut self, thrust_factor: f64, control_factor: f64, g_limit_factor: f64, fuel_leak_kg_s: f64) {
+        self.damage_input = DamageInput { thrust_factor, control_factor, g_limit_factor, fuel_leak_kg_s }.sanitized();
+        self.refresh_derived();
+    }
+
+    /// Overspeed ratio of a state: max(q/max_q, mach/max_mach).
+    pub fn overspeed_ratio_for(&self, st: &BodyState) -> f64 {
+        let atmo = isa(st.position.y);
+        let speed = (st.velocity - self.wind_at(st.position, st.time)).length();
+        let q = 0.5 * atmo.density * speed * speed;
+        overspeed_ratio(q, speed / atmo.speed_of_sound, self.params.max_q, self.params.max_mach)
+    }
+
+    /// Effective positive/negative G limits after damage input and structural stress.
+    pub fn effective_g_limits(&self) -> (f64, f64) {
+        let f = g_limit_factor_for(self.structural_stress, self.damage_input.g_limit_factor);
+        (self.params.g_limit_pos * f, self.params.g_limit_neg * f)
     }
 
     /// Smooth, deterministic turbulence (sum of incommensurate sines) plus the steady wind.
@@ -333,7 +556,8 @@ impl Sim {
         }
         let atmo = isa(st.position.y);
         let air = st.velocity - self.wind_at(st.position, st.time);
-        let mach = air.length() / atmo.speed_of_sound;
+        let speed = air.length();
+        let mach = speed / atmo.speed_of_sound;
         let dens = (atmo.density / RHO0).powf(0.8);
         let ram = 1.0 + 0.4 * mach.min(1.2) - 0.25 * (mach - 1.2).max(0.0);
         let dry = (0.05 + 0.95 * st.power / 0.85).min(1.0);
@@ -341,8 +565,13 @@ impl Sim {
         let t_mil_full = p.max_thrust_sl * dens * ram;
         let t_ab_full = p.ab_thrust_sl * dens * ram;
         let dry_thrust = t_mil_full * dry;
-        let thrust = dry_thrust + ab * (t_ab_full - t_mil_full);
-        let flow = dry_thrust * p.tsfc_mil + (thrust - dry_thrust) * p.tsfc_ab;
+        let raw_thrust = dry_thrust + ab * (t_ab_full - t_mil_full);
+        // Fuel flow follows the commanded (un-factored) thrust: a surging or damaged
+        // engine still burns fuel, it just delivers less of it as thrust.
+        let flow = dry_thrust * p.tsfc_mil + (raw_thrust - dry_thrust) * p.tsfc_ab;
+        let q = 0.5 * atmo.density * speed * speed;
+        let ratio = overspeed_ratio(q, mach, p.max_q, p.max_mach);
+        let thrust = raw_thrust * thrust_factor_for(ratio, st.time, self.damage_input.thrust_factor);
         Propulsion { thrust, afterburner: ab > 0.0 && p.ab_thrust_sl > p.max_thrust_sl * 1.001, fuel_flow: flow }
     }
 
@@ -358,6 +587,7 @@ impl Sim {
 
         let mut force = Vec3::new(prop.thrust, 0.0, 0.0);
         let mut moment = Vec3::ZERO;
+        let ratio = overspeed_ratio(0.5 * atmo.density * v * v, v / atmo.speed_of_sound, p.max_q, p.max_mach);
         let mut d = Derived {
             airspeed: v,
             mach: v / atmo.speed_of_sound,
@@ -365,7 +595,13 @@ impl Sim {
             impact_time: IMPACT_NONE,
             thrust: prop.thrust,
             afterburner: prop.afterburner,
-            g_avail: p.g_limit_pos,
+            g_avail: self.effective_g_limits().0,
+            overspeed_ratio: ratio,
+            structural_stress: self.structural_stress,
+            structural_damage: self.structural_damage,
+            buffet: buffet_level(ratio, self.structural_stress),
+            thrust_factor: thrust_factor_for(ratio, st.time, self.damage_input.thrust_factor),
+            control_factor: control_factor_for(self.structural_stress, self.damage_input.control_factor),
             ..Derived::default()
         };
         if v < 1.0 {
@@ -410,7 +646,7 @@ impl Sim {
         d.load_factor = force.y / (mass * G0);
         d.stall_warning = v > 30.0 && alpha.abs() > 0.93 * p.alpha_stall;
         let cl_max = lift_coefficient_m(p, p.alpha_stall, m);
-        d.g_avail = p.g_limit_pos.min(qs * cl_max / (mass * G0));
+        d.g_avail = self.effective_g_limits().0.min(qs * cl_max / (mass * G0));
         (force, moment, d)
     }
 
@@ -429,6 +665,7 @@ impl Sim {
     /// Returns (limited command, whether the limiter is currently reducing the command).
     pub fn pitch_limit(&self, cmd: f64) -> (f64, bool) {
         let p = &self.params;
+        let (g_pos, g_neg) = self.effective_g_limits();
         // Predicted load factor ~0.2 s ahead: the pitch rate keeps adding lift after the stick is
         // released, so the limiter has to lead the measured value.
         let nz = self.derived.load_factor
@@ -437,16 +674,16 @@ impl Sim {
         let a_pred = self.derived.alpha + 0.3 * self.state.angular_velocity.z;
         let a_lim = 0.95 * p.alpha_stall;
         let s = if cmd > 0.0 {
-            let g = ((p.g_limit_pos - nz) / 1.5).clamp(-0.6, 1.0);
+            let g = ((g_pos - nz) / 1.5).clamp(-0.6, 1.0);
             let a = ((a_lim - a_pred) / 0.06).clamp(-0.6, 1.0);
             g.min(a)
         } else if cmd < 0.0 {
-            let g = ((nz - p.g_limit_neg) / 1.0).clamp(-0.6, 1.0);
+            let g = ((nz - g_neg) / 1.0).clamp(-0.6, 1.0);
             let a = ((a_pred + a_lim) / 0.06).clamp(-0.6, 1.0);
             g.min(a)
-        } else if nz > p.g_limit_pos {
+        } else if nz > g_pos {
             // stick centred but still over the limit: push the nose down a little
-            return (((p.g_limit_pos - nz) / 1.5).clamp(-0.6, 0.0), true);
+            return (((g_pos - nz) / 1.5).clamp(-0.6, 0.0), true);
         } else {
             1.0
         };
@@ -547,12 +784,22 @@ impl Sim {
         let p = self.params;
         let mut st = self.state;
 
-        // Actuators and engine (exact first-order lags)
+        // Structural stress/damage from the current overspeed ratio. Damage is
+        // irreversible and keeps accumulating while stress stays above the threshold,
+        // even after the speed comes back inside the limit.
+        let ratio = self.overspeed_ratio_for(&st);
+        self.structural_stress = step_structural_stress(self.structural_stress, ratio, h);
+        self.structural_damage =
+            clamp01(self.structural_damage + structural_damage_rate(self.structural_stress, ratio) * h);
+        let control_factor = control_factor_for(self.structural_stress, self.damage_input.control_factor);
+
+        // Actuators and engine (exact first-order lags). Stress/damage scale the surface
+        // targets, so a stressed airframe answers the stick with less authority.
         let (pitch_cmd, _) = self.pitch_limit(self.controls.pitch);
         let ka = 1.0 - (-h / p.actuator_tau).exp();
-        st.elevator += (pitch_cmd - st.elevator) * ka;
-        st.aileron += (self.controls.roll - st.aileron) * ka;
-        st.rudder += (self.controls.yaw - st.rudder) * ka;
+        st.elevator += (pitch_cmd * control_factor - st.elevator) * ka;
+        st.aileron += (self.controls.roll * control_factor - st.aileron) * ka;
+        st.rudder += (self.controls.yaw * control_factor - st.rudder) * ka;
         let target = if st.fuel > 0.0 { self.controls.throttle } else { 0.0 };
         let tau = if target > st.power { p.spool_up } else { p.spool_down };
         st.power += (target - st.power) * (1.0 - (-h / tau).exp());
@@ -579,7 +826,7 @@ impl Sim {
         }
         .normalized();
 
-        let fuel = (st.fuel - prop.fuel_flow * h).max(0.0);
+        let fuel = (st.fuel - (prop.fuel_flow + self.damage_input.fuel_leak_kg_s) * h).max(0.0);
         let mut next = BodyState { position, velocity, orientation, angular_velocity, fuel, ..st };
 
         if self.ground_roll {
@@ -1087,6 +1334,155 @@ mod tests {
         run(&mut s, 20.0);
         assert!((s.state.orientation.norm() - 1.0).abs() < 1e-9);
         assert!(s.state.position.is_finite());
+    }
+
+
+    #[test]
+    fn overspeed_stress_grading_and_recovery() {
+        // ratio 1.1: high stress in roughly 6-10 s, not saturated instantly
+        let mut stress = 0.0;
+        for _ in 0..(8.0 / DT) as usize {
+            stress = step_structural_stress(stress, 1.1, DT);
+        }
+        assert!(stress > 0.65 && stress < 0.85, "stress at 1.1 for 8 s = {stress}");
+        // brief excursion only nudges stress
+        let brief = step_structural_stress(0.0, 1.1, 1.0);
+        assert!(brief > 0.05 && brief < 0.15, "brief stress = {brief}");
+        // ratio 1.3: saturated within about 2-3 s
+        let mut stress = 0.0;
+        for _ in 0..(2.6 / DT) as usize {
+            stress = step_structural_stress(stress, 1.3, DT);
+        }
+        assert!(stress > 0.95, "stress at 1.3 for 2.6 s = {stress}");
+        // back inside the limit stress recovers at ~0.04/s; in the 0.95..1.0 band barely
+        let recovered = step_structural_stress(0.8, 0.8, 10.0);
+        assert!((recovered - 0.4).abs() < 0.01, "recovered = {recovered}");
+        let band = step_structural_stress(0.8, 0.98, 10.0);
+        assert!(band < 0.8 && band > 0.75, "band recovery = {band}");
+        assert_eq!(step_structural_stress(0.5, 1.0, 10.0), 0.5);
+    }
+
+    #[test]
+    fn structural_damage_needs_sustained_overstress_and_is_irreversible() {
+        assert_eq!(structural_damage_rate(0.5, 1.1), 0.0);
+        assert_eq!(structural_damage_rate(0.0, 1.25), 0.0);
+        assert!(structural_damage_rate(1.0, 1.3) > 0.0);
+        // extreme ratios damage far faster than a mild sustained exceedance
+        assert!(structural_damage_rate(1.0, 1.75) > 4.0 * structural_damage_rate(1.0, 1.3));
+        // sustained ratio 1.3: tens of seconds to heavy damage, not a few seconds
+        let (mut stress, mut damage) = (0.0, 0.0);
+        for _ in 0..(10.0 / DT) as usize {
+            stress = step_structural_stress(stress, 1.3, DT);
+            damage = clamp01(damage + structural_damage_rate(stress, 1.3) * DT);
+        }
+        assert!(damage > 0.03 && damage < 0.2, "damage after 10 s at 1.3 = {damage}");
+        for _ in 0..(40.0 / DT) as usize {
+            stress = step_structural_stress(stress, 1.3, DT);
+            damage = clamp01(damage + structural_damage_rate(stress, 1.3) * DT);
+        }
+        assert!(damage > 0.5, "damage after 50 s at 1.3 = {damage}");
+        // back inside the limit with stress below the threshold: damage stays put
+        let held = damage;
+        let mut stress = 0.5;
+        for _ in 0..(10.0 / DT) as usize {
+            stress = step_structural_stress(stress, 0.8, DT);
+            damage = clamp01(damage + structural_damage_rate(stress, 0.8) * DT);
+        }
+        assert!(stress < 0.15, "stress should recover, got {stress}");
+        assert_eq!(damage, held, "damage must not recover");
+    }
+
+    #[test]
+    fn buffet_surge_and_control_factors_are_monotonic() {
+        assert_eq!(buffet_level(0.5, 0.0), 0.0);
+        assert!(buffet_level(1.1, 0.0) > buffet_level(1.0, 0.0));
+        assert!(buffet_level(1.3, 0.5) > buffet_level(1.3, 0.0));
+        assert_eq!(overspeed_thrust_factor(1.08, 3.0), 1.0);
+        for t in [0.0, 0.37, 1.9] {
+            assert!(overspeed_thrust_factor(1.2, t) < overspeed_thrust_factor(1.1, t));
+            assert!(overspeed_thrust_factor(1.4, t) < overspeed_thrust_factor(1.2, t));
+        }
+        // deterministic surge oscillation at a fixed ratio
+        let samples: Vec<f64> = (0..40).map(|i| overspeed_thrust_factor(1.3, i as f64 * 0.05)).collect();
+        let spread = samples.iter().cloned().fold(0.0_f64, f64::max)
+            - samples.iter().cloned().fold(1.0_f64, f64::min);
+        assert!(spread > 0.03, "surge oscillation spread = {spread}");
+        assert_eq!(overspeed_thrust_factor(1.3, 0.37), overspeed_thrust_factor(1.3, 0.37));
+        assert!(control_factor_for(1.0, 1.0) < control_factor_for(0.0, 1.0));
+        assert!((control_factor_for(0.0, 0.5) - 0.5).abs() < 1e-12);
+        assert!(g_limit_factor_for(1.0, 1.0) < g_limit_factor_for(0.0, 1.0));
+    }
+
+    #[test]
+    fn overspeeding_in_flight_builds_stress_damage_buffet_and_surge() {
+        let mut s = fighter();
+        s.state.position.y = 1000.0;
+        s.state.velocity = Vec3::new(0.0, 0.0, -420.0); // q ratio ~1.58
+        s.set_controls(Controls { throttle: 1.0, ..Controls::default() });
+        s.step(DT);
+        assert!(s.derived.overspeed_ratio > 1.4, "ratio = {}", s.derived.overspeed_ratio);
+        assert!(s.derived.buffet > 0.5, "buffet = {}", s.derived.buffet);
+        assert!(s.derived.thrust_factor < 0.85, "thrust factor = {}", s.derived.thrust_factor);
+        run(&mut s, 2.0);
+        assert!(s.structural_stress > 0.5, "stress = {}", s.structural_stress);
+        assert!(s.structural_damage > 0.0, "damage = {}", s.structural_damage);
+        assert!(s.derived.control_factor < 0.9, "control factor = {}", s.derived.control_factor);
+        assert!(!s.state.crashed);
+        // reset starts a clean airframe
+        s.reset();
+        assert_eq!(s.structural_stress, 0.0);
+        assert_eq!(s.structural_damage, 0.0);
+        assert_eq!(s.derived.thrust_factor, 1.0);
+        assert_eq!(s.derived.control_factor, 1.0);
+    }
+
+    #[test]
+    fn set_damage_scales_thrust_control_g_limit_and_leaks_fuel() {
+        let mut base = fighter();
+        let mut hurt = fighter();
+        hurt.set_damage(0.5, 0.5, 0.5, 0.0);
+        assert!((hurt.derived.thrust - 0.5 * base.derived.thrust).abs() < 1.0,
+            "thrust {} vs base {}", hurt.derived.thrust, base.derived.thrust);
+        assert!((hurt.derived.thrust_factor - 0.5).abs() < 1e-9);
+        assert!((hurt.derived.control_factor - 0.5).abs() < 1e-9);
+        assert!(hurt.derived.g_avail <= 0.5 * hurt.params.g_limit_pos + 1e-9,
+            "g_avail = {}", hurt.derived.g_avail);
+        assert!(base.derived.g_avail > hurt.derived.g_avail);
+        // the pitch limiter respects the damaged G limit
+        for sim in [&mut base, &mut hurt] {
+            sim.derived.load_factor = 6.0;
+            sim.derived.alpha = 0.0;
+            sim.state.angular_velocity = Vec3::ZERO;
+        }
+        assert!(base.pitch_limit(1.0).0 > 0.9);
+        assert!(hurt.pitch_limit(1.0).0 < 0.0, "damaged limiter = {}", hurt.pitch_limit(1.0).0);
+        // control authority: same roll command, half the aileron travel
+        let (mut a, mut b) = (fighter(), fighter());
+        b.set_damage(1.0, 0.5, 1.0, 0.0);
+        a.set_controls(Controls { throttle: 0.5, roll: 1.0, ..Controls::default() });
+        b.set_controls(Controls { throttle: 0.5, roll: 1.0, ..Controls::default() });
+        run(&mut a, 0.3);
+        run(&mut b, 0.3);
+        assert!(b.state.aileron > 0.0 && b.state.aileron < 0.65 * a.state.aileron,
+            "aileron {} vs {}", b.state.aileron, a.state.aileron);
+        // fuel leak drains on top of engine burn; reset clears the damage input
+        let (mut dry, mut leaking) = (fighter(), fighter());
+        leaking.set_damage(1.0, 1.0, 1.0, 10.0);
+        dry.set_controls(Controls { throttle: 0.5, ..Controls::default() });
+        leaking.set_controls(Controls { throttle: 0.5, ..Controls::default() });
+        run(&mut dry, 2.0);
+        run(&mut leaking, 2.0);
+        let extra = dry.state.fuel - leaking.state.fuel;
+        assert!(extra > 15.0 && extra < 25.0, "leak drained {extra} kg in 2 s");
+        leaking.reset();
+        assert_eq!(leaking.damage_input.fuel_leak_kg_s, 0.0);
+        assert_eq!(leaking.damage_input.thrust_factor, 1.0);
+        // non-finite damage inputs are neutralised, not propagated
+        leaking.set_damage(f64::NAN, f64::INFINITY, -1.0, f64::NAN);
+        assert_eq!(leaking.damage_input.thrust_factor, 1.0);
+        assert_eq!(leaking.damage_input.control_factor, 1.0);
+        assert_eq!(leaking.damage_input.g_limit_factor, 0.0);
+        assert_eq!(leaking.damage_input.fuel_leak_kg_s, 0.0);
     }
 
     #[test]

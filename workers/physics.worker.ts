@@ -20,6 +20,8 @@ interface PhysicsExports {
   sim_reset(): void;
   sim_set_controls(throttle: number, pitch: number, roll: number, yaw: number): void;
   sim_set_canopy(open: number): void;
+  /** API v8 damage channel; optional so an older cached binary degrades instead of crashing. */
+  sim_set_damage?(thrustFactor: number, controlFactor: number, gLimitFactor: number, fuelLeakKgS: number): void;
   sim_step(dt: number): void;
   sim_snapshot(): number;
   sim_snapshot_len(): number;
@@ -182,6 +184,9 @@ ctx.onmessage = (e) => {
       break;
     case 'canopy':
       wasm?.sim_set_canopy(m.open ? 1 : 0);
+      break;
+    case 'damage':
+      wasm?.sim_set_damage?.(m.thrustFactor, m.controlFactor, m.gLimitFactor, m.fuelLeakKgS);
       break;
     case 'reset':
       if (wasm) {

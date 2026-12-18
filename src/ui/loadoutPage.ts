@@ -1,7 +1,7 @@
-import type { AircraftDefinition } from '../aircraft/registry';
+import { aircraftRegistry, type AircraftDefinition } from '../aircraft/registry';
 import {
-  STORE_CATALOG, stationsFor, storeStationProblem, summarizeLoadout,
-  type LoadoutSelection,
+  STORE_CATALOG, stationsFor, storeRestrictionNote, storeStationProblem,
+  summarizeLoadout, unmountableStoresFor, type LoadoutSelection,
 } from '../aircraft/loadoutSelection';
 import { getCannonDefinition } from '../combat/cannonCatalog';
 import { getAircraftTraits } from '../aircraft/traits';
@@ -150,6 +150,27 @@ export function renderLoadoutPage(
   }
   root.append(stationList);
 
+  // ---- stores this airframe cannot mount, and who can ---------------------
+  // A disabled option alone reads as "this missile cannot go on any
+  // aircraft"; spell out the restriction and the alternative airframes.
+  const unmountable = unmountableStoresFor(definition);
+  const compatEl = document.createElement('section');
+  compatEl.className = 'loadout-summary';
+  compatEl.setAttribute('aria-label', '本機掛不了的彈種與可掛機型');
+  const compatTitle = document.createElement('p');
+  compatTitle.className = 'loadout-perf';
+  compatTitle.textContent = unmountable.length > 0
+    ? '本機掛不了的彈種與可掛機型（換機型即可掛載）：'
+    : '本機可掛全部飛彈彈種（重型彈限內側掛點，掛載後留意容量與總重上限）。';
+  compatEl.append(compatTitle);
+  for (const store of unmountable) {
+    const line = document.createElement('p');
+    line.className = 'loadout-note';
+    line.textContent = storeRestrictionNote(store.id, aircraftRegistry.list());
+    compatEl.append(line);
+  }
+  root.append(compatEl);
+
   // ---- cannon + countermeasures ------------------------------------------
   const extras = document.createElement('div');
   extras.className = 'loadout-extras';
@@ -190,6 +211,8 @@ export function renderLoadoutPage(
 
   const note = document.createElement('p');
   note.className = 'loadout-note';
-  note.textContent = '飛行中按 Q 切換已掛載彈種，F 發射。內彈艙掛載不增加阻力；翼下／莢艙掛載增加重量與阻力並影響物理。選配依機型自動保存。';
+  note.textContent = '飛行中按 Q 切換已掛載彈種，F 發射。內彈艙掛載不增加阻力；翼下／莢艙掛載增加重量與阻力並影響物理。'
+    + (traits.stealth ? '匿蹤機翼下內側可外掛重載（上限 1,000 kg），外側掛點僅限輕型空對空。' : '')
+    + '選配依機型自動保存。';
   root.append(note);
 }

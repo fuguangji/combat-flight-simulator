@@ -97,11 +97,11 @@ describe('combat simulation', () => {
     expect(target.alive).toBe(false);
     expect(sim.cannonRounds).toBe(595);
     expect(sim.drainProjectileHits()).toEqual([
-      { targetId: target.id, weapon: 'cannon' },
-      { targetId: target.id, weapon: 'cannon' },
-      { targetId: target.id, weapon: 'cannon' },
-      { targetId: target.id, weapon: 'cannon' },
-      { targetId: target.id, weapon: 'cannon' },
+      { targetId: target.id, weapon: 'cannon', damage: 1 },
+      { targetId: target.id, weapon: 'cannon', damage: 1 },
+      { targetId: target.id, weapon: 'cannon', damage: 1 },
+      { targetId: target.id, weapon: 'cannon', damage: 1 },
+      { targetId: target.id, weapon: 'cannon', damage: 1 },
     ]);
     expect(sim.fireCannon(aircraft)).toBe(true);
   });

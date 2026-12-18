@@ -250,6 +250,19 @@ describe('recommended loadout', () => {
       expect(selection.activeWeaponId).not.toBeNull();
     }
   });
+
+  it('is legal on every airframe, not just the suggested one', () => {
+    // The player may bring any aircraft; the one-click recommended loadout
+    // must never produce an unflyable selection (batch A matrix guard).
+    for (const mission of ALL_MISSIONS) {
+      for (const definition of aircraftRegistry.list()) {
+        const summary = summarizeLoadout(definition, recommendedLoadout(definition, mission));
+        expect(summary.ok, `${mission.id}/${definition.key}: ${summary.problems.join('; ')}`)
+          .toBe(true);
+        expect(summary.missileCount, `${mission.id}/${definition.key}`).toBeGreaterThan(0);
+      }
+    }
+  });
 });
 
 describe('mission contacts in the combat simulation', () => {

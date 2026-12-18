@@ -24,14 +24,11 @@ describe('countermeasures', () => {
     sim.configureCountermeasures(PLAYER_TARGET_ID, 2, 1);
     expect(sim.dispense(PLAYER_TARGET_ID, 'chaff', aircraft.position, aircraft.velocity)).toBe(true);
     expect(sim.dispense(PLAYER_TARGET_ID, 'chaff', aircraft.position, aircraft.velocity)).toBe(false);
+    // Cooldown is 0.5 s (batch A: slightly slower spam than the old 0.35 s).
+    for (let i = 0; i < 8; i++) sim.update(0.05); // 0.40 s: still cooling down
+    expect(sim.dispense(PLAYER_TARGET_ID, 'chaff', aircraft.position, aircraft.velocity)).toBe(false);
     sim.update(0.05);
-    sim.update(0.05);
-    sim.update(0.05);
-    sim.update(0.05);
-    sim.update(0.05);
-    sim.update(0.05);
-    sim.update(0.05);
-    sim.update(0.05);
+    sim.update(0.05); // 0.50 s total
     expect(sim.dispense(PLAYER_TARGET_ID, 'chaff', aircraft.position, aircraft.velocity)).toBe(true);
     expect(sim.countermeasures(PLAYER_TARGET_ID).chaff).toBe(0);
     expect(sim.decoys.length).toBeGreaterThan(0);
@@ -102,7 +99,7 @@ describe('countermeasures', () => {
       sim.update(0.05);
     }
     expect(sim.playerHits).toBe(1);
-    expect(sim.drainProjectileHits()).toContainEqual({ targetId: PLAYER_TARGET_ID, weapon: 'missile' });
+    expect(sim.drainProjectileHits()).toContainEqual({ targetId: PLAYER_TARGET_ID, weapon: 'missile', damage: 1, equipmentId: 'thornsting05' });
   });
 });
 

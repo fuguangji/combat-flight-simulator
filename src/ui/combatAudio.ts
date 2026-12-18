@@ -75,6 +75,7 @@ export class CombatAudio {
   private lastRadarLockAt = -Infinity;
   private belowDecisionHeight = false;
   private thermalWarning = false;
+  private lastDamageTierRank = 0;
   private voices = 0;
   private duckUntil = 0;
   private duckTimer = 0;
@@ -119,6 +120,23 @@ export class CombatAudio {
       this.thermalWarning = warning;
     });
     on('cfs:gear-state', () => this.gear());
+    on('cfs:weapon-fault', () => {
+      this.tone(220, 0.12, 0.09, 'square', 0, 160, 'warnings');
+      this.tone(220, 0.12, 0.09, 'square', 0.18, 160, 'warnings');
+    });
+    on('cfs:player-damage', (d: { tier?: string; source?: string }) => {
+      // Tier worsening alarm (missile hits already thud via cfs:player-hit).
+      if (d?.source === 'reset' || !d?.tier) return;
+      const rank: Record<string, number> = { intact: 0, light: 1, moderate: 2, heavy: 3, critical: 4, destroyed: 5 };
+      const r = rank[d.tier] ?? 0;
+      if (r > this.lastDamageTierRank && r >= 2) {
+        for (let i = 0; i < Math.min(4, r); i++) {
+          this.tone(880, 0.11, 0.08, 'square', i * 0.17, undefined, 'warnings');
+        }
+        if (r >= 3) this.burst(0.5, 0.25, 700, 150, 0, 'warnings'); // structure groan
+      }
+      this.lastDamageTierRank = r;
+    });
     on('cfs:canopy-state', () => { this.burst(0.18, 0.7, 5000, 1500); this.tone(900, 0.03, 0.1, 'square', 0.68); });
     on('cfs:equipment-select', () => {
       if (!this.throttle.tryAcquire('select', performance.now())) return;

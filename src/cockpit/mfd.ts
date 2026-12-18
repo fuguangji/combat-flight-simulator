@@ -87,6 +87,7 @@ export class CockpitMfd {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('cfs:flight-start', this.onFlightStart);
     window.addEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
+    window.addEventListener('cfs:player-damage', this.onPlayerDamage);
   }
 
   private addScreen(name: string, texture: THREE.CanvasTexture, lateral: number): THREE.Mesh {
@@ -200,6 +201,19 @@ export class CockpitMfd {
     this.frame();
   };
 
+  private damage: {
+    fraction: number; tierLabel: string;
+    effects: {
+      thrustFactor: number; controlFactor: number; maxGFactor: number;
+      radarRangeFactor: number; weaponFailureChance: number; fuelLeakKgMin: number;
+      gearOk: boolean; autopilotOk: boolean; smokeLevel: number;
+      subsystems: Array<{ label: string; health: number; status: string }>;
+    };
+  } | null = null;
+  private onPlayerDamage = (event: Event): void => {
+    const d = (event as CustomEvent<typeof this.damage>).detail;
+    if (d?.effects) this.damage = d;
+  };
   private autolandText = '';
   private autolandUntil = 0;
   private onAutoland = (event: Event): void => {
@@ -501,19 +515,66 @@ export class CockpitMfd {
     }
   }
 
-  /** System status page: airframe + panel/radar configuration state. */
+  /** System status page: hull/subsystem damage + configuration state. */
   private drawSysPage(ctx: CanvasRenderingContext2D): void {
-    this.drawFrame(ctx, 'SYSTEMS', 'STATUS');
+    this.drawFrame(ctx, 'SYSTEMS', 'HULL / SUBSYSTEMS');
     const s = this.snapshot;
+    const dmg = this.damage;
+    const fx = dmg?.effects;
+    const hullPct = Math.round((dmg?.fraction ?? 1) * 100);
+    // Hull bar
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 15px ui-monospace, monospace';
+    ctx.fillStyle = hullPct > 75 ? '#8dffb8' : hullPct > 50 ? '#ffc56b' : '#ff7d75';
+    ctx.fillText(`機身 HULL ${hullPct}% ${dmg?.tierLabel ?? '完整 INTACT'}`, 26, 74);
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(26, 82, 300, 10);
+    ctx.fillRect(26, 82, 300 * Math.max(0, Math.min(1, hullPct / 100)), 10);
+    if (s && (s.structuralStress > 0.03 || s.structuralDamage > 0.01)) {
+      ctx.fillStyle = s.structuralStress > 0.55 ? '#ff7d75' : '#ffc56b';
+      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.fillText(
+        `結構應力 STRESS ${Math.round(s.structuralStress * 100)}% · 結構損傷 ${Math.round(s.structuralDamage * 100)}%`,
+        26, 112);
+    }
+    // Subsystem bars (two columns)
+    const subs = fx?.subsystems ?? [];
+    ctx.font = '12px ui-monospace, monospace';
+    subs.forEach((sub, i) => {
+      const x = 26 + (i % 2) * 238;
+      const y = 138 + Math.floor(i / 2) * 34;
+      ctx.fillStyle = sub.status === 'OK' ? '#8dffb8' : sub.status === 'DEGRADED' ? '#ffc56b' : '#ff7d75';
+      ctx.fillText(`${sub.label} ${sub.status}`, x, y);
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y + 5, 200, 7);
+      ctx.fillRect(x, y + 5, 200 * Math.max(0, Math.min(1, sub.health)), 7);
+    });
     const range = document.querySelector<HTMLInputElement>('#lock-range')?.value;
     const sens = document.querySelector<HTMLInputElement>('#lock-sens')?.value;
-    this.drawLines(ctx, [
-      ['ENGINE / FUEL 引擎燃油', s ? `${Math.round(s.power * 100)}% · ${Math.round(s.fuel).toLocaleString()} kg${s.afterburner ? ' · BOOST' : ''}` : '—'],
-      ['GEAR / CANOPY 起落架座艙罩', `GEAR ${document.body.dataset.gearDown === 'true' ? 'DOWN' : 'UP'} · CANOPY ${document.body.dataset.canopyOpen === 'true' ? 'OPEN' : 'CLOSED'}`],
-      ['AUTOPILOT 自動駕駛', document.body.dataset.autopilot === 'true' ? 'ON' : 'OFF'],
-      ['RADAR 雷達', `${range ?? '—'} km · SENS ${sens ?? '—'}%`],
-      ['DISPLAYS 顯示', `MAP ${document.body.dataset.showMap === '1' ? 'ON' : 'OFF'} · NAV ${document.body.dataset.showNav === '1' ? 'ON' : 'OFF'} · RADAR ${document.body.dataset.showRadar === '1' ? 'ON' : 'OFF'}`],
-    ], 76);
+    const perf = fx
+      ? `推力 ${Math.round(fx.thrustFactor * 100)}% · 操縱 ${Math.round(fx.controlFactor * 100)}% · G上限 ${Math.round(fx.maxGFactor * 100)}% · 雷達 ${Math.round(fx.radarRangeFactor * 100)}%`
+      : '推力 100% · 操縱 100% · G上限 100% · 雷達 100%';
+    const faults = fx
+      ? [
+          fx.fuelLeakKgMin > 0 ? `燃油洩漏 ${fx.fuelLeakKgMin.toFixed(0)} kg/min` : '',
+          fx.weaponFailureChance > 0 ? `武器故障率 ${Math.round(fx.weaponFailureChance * 100)}%` : '',
+          !fx.gearOk ? '起落架失效' : '',
+          !fx.autopilotOk ? '自動駕駛失效' : '',
+          fx.smokeLevel >= 3 ? '起火 FIRE' : fx.smokeLevel >= 1 ? '冒煙 SMOKE' : '',
+        ].filter(Boolean).join(' · ') || '無故障'
+      : '無故障';
+    ctx.font = 'bold 13px ui-monospace, monospace';
+    ctx.fillStyle = '#e0ffeb';
+    const baseY = subs.length ? 266 : 160;
+    ctx.fillText(perf.slice(0, 58), 26, baseY);
+    ctx.fillStyle = faults === '無故障' ? '#8dffb8' : '#ffc56b';
+    ctx.fillText(faults.slice(0, 58), 26, baseY + 20);
+    ctx.fillStyle = '#a8ffc9';
+    ctx.fillText(
+      `ENG ${s ? Math.round(s.power * 100) : '—'}% · FUEL ${s ? Math.round(s.fuel).toLocaleString() : '—'} kg · GEAR ${document.body.dataset.gearDown === 'true' ? 'DOWN' : 'UP'} · AP ${document.body.dataset.autopilot === 'true' ? 'ON' : 'OFF'} · RADAR ${range ?? '—'}km/${sens ?? '—'}%`,
+      26, baseY + 40);
   }
 
   private drawRadarPage(ctx: CanvasRenderingContext2D, now: number): void {
@@ -578,6 +639,7 @@ export class CockpitMfd {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('cfs:flight-start', this.onFlightStart);
     window.removeEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
+    window.removeEventListener('cfs:player-damage', this.onPlayerDamage);
     this.leftTexture.dispose();
     this.rightTexture.dispose();
     this.group.traverse((object) => {

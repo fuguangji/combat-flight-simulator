@@ -38,6 +38,16 @@
 //! | 37    | landed (0/1)                              |
 //! | 38    | landing kind (0 none, 1 runway, 2 deck)   |
 //! | 39    | sink rate at touchdown (m/s)              |
+//! | 40    | overspeed ratio max(q/max_q, mach/max_mach)|
+//! | 41    | structural stress 0..1                    |
+//! | 42    | structural damage 0..1 (irreversible)     |
+//! | 43    | buffet intensity 0..1                     |
+//! | 44    | effective thrust factor                   |
+//! | 45    | effective control factor                  |
+//!
+//! Damage channel (API v8): `sim_set_damage(thrust, control, g_limit, fuel_leak_kg_s)`
+//! feeds external battle-damage multipliers into the core; `sim_reset` clears them
+//! together with structural stress/damage. Model: see flight.rs / overspeed.ts.
 //!
 //! Scene upload (API v2): the host calls `sim_scene_alloc(4 * n)`, writes `n` instances
 //! (x, z, width, height as f32) at the returned address, then `sim_scene_commit(n)`.
@@ -54,8 +64,8 @@ use aircraft::AircraftParams;
 use collision::World;
 use flight::{Controls, Sim};
 
-pub const STATE_LEN: usize = 40;
-pub const API_VERSION: u32 = 7;
+pub const STATE_LEN: usize = 46;
+pub const API_VERSION: u32 = 8;
 
 static mut SIM: Option<Sim> = None;
 static mut OUT: [f64; STATE_LEN] = [0.0; STATE_LEN];
@@ -115,6 +125,12 @@ pub fn write_snapshot(sim: &Sim, out: &mut [f64; STATE_LEN]) {
     out[37] = if s.landed { 1.0 } else { 0.0 };
     out[38] = s.landing_kind as f64;
     out[39] = s.landing_sink;
+    out[40] = d.overspeed_ratio;
+    out[41] = d.structural_stress;
+    out[42] = d.structural_damage;
+    out[43] = d.buffet;
+    out[44] = d.thrust_factor;
+    out[45] = d.control_factor;
 }
 
 #[no_mangle]
@@ -244,6 +260,13 @@ pub extern "C" fn sim_set_controls(throttle: f64, pitch: f64, roll: f64, yaw: f6
     sim().set_controls(Controls { throttle, pitch, roll, yaw });
 }
 
+/// External battle-damage channel: thrust/control/G-limit multipliers (0..1) and a
+/// fuel leak (kg/s). Combined inside the core with overspeed surge/stress effects.
+#[no_mangle]
+pub extern "C" fn sim_set_damage(thrust_factor: f64, control_factor: f64, g_limit_factor: f64, fuel_leak_kg_s: f64) {
+    sim().set_damage(thrust_factor, control_factor, g_limit_factor, fuel_leak_kg_s);
+}
+
 #[no_mangle]
 pub extern "C" fn sim_set_canopy(open: f64) {
     sim().set_canopy_open(open.is_finite() && open >= 0.5);
@@ -287,6 +310,15 @@ mod tests {
         assert_eq!(out[25], flight::IMPACT_NONE);
         let q = (out[3] * out[3] + out[4] * out[4] + out[5] * out[5] + out[6] * out[6]).sqrt();
         assert!((q - 1.0).abs() < 1e-9);
+        // API v8 overspeed/damage tail: calm start state, undamaged factors
+        assert_eq!(STATE_LEN, 46);
+        assert_eq!(API_VERSION, 8);
+        assert!(out[40] > 0.0 && out[40] < 1.0, "overspeed ratio = {}", out[40]);
+        assert_eq!(out[41], 0.0);
+        assert_eq!(out[42], 0.0);
+        assert_eq!(out[43], 0.0);
+        assert_eq!(out[44], 1.0);
+        assert_eq!(out[45], 1.0);
     }
 
     #[test]

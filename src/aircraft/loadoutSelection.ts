@@ -45,8 +45,13 @@ const weaponCategory = (category: string): WeaponCategory =>
     : category.includes('空對艦') || category.includes('SURFACE') ? 'anti-ship'
       : 'air-to-ground';
 
-/** Capacity units for a missile: one unit per started 250 kg. */
-export const weaponCapacityUnits = (massKg: number): number => Math.max(1, Math.ceil(massKg / 250));
+/**
+ * Capacity units for a missile: one unit per started 400 kg. (Was 250 kg,
+ * which made a 1,350 kg store cost 6 of a typical 8-unit wing capacity, so
+ * swapping it into a preset almost always tripped the capacity limit and
+ * blocked takeoff even on airframes structurally cleared for it.)
+ */
+export const weaponCapacityUnits = (massKg: number): number => Math.max(1, Math.ceil(massKg / 400));
 
 /** External-store drag estimate from store mass (game tuning, labelled as estimate in UI). */
 export const weaponDragCd0 = (massKg: number): number => 0.0015 + massKg / 100_000;
@@ -98,11 +103,24 @@ export interface LoadoutStation {
   acceptsPods: boolean;
 }
 
-/** Internal-bay slots for the stealth airframes (external stores stay light). */
+/** Internal-bay slots for the stealth airframes. */
 export const INTERNAL_BAY_SLOTS: Readonly<Record<string, number>> = {
   'umbra-35': 4,
   'aquila-22': 6,
 };
+
+/**
+ * Internal-bay station limit, kg. 500 kg (roughly a 1,000 lb-class weapon per
+ * bay station) so the 465 kg Emberwing-54 and the 360 kg Stormlance-66 fit
+ * internally; anti-ship / heavy glide weapons still need external carriage.
+ */
+export const INTERNAL_BAY_MAX_MASS_KG = 500;
+
+/** Heavy-store structural gates: store mass -> minimum airframe empty mass. */
+export const HEAVY_STORE_MASS_KG = 900;
+export const HEAVY_STORE_MIN_EMPTY_MASS_KG = 11_000;
+export const SUPER_HEAVY_STORE_MASS_KG = 1300;
+export const SUPER_HEAVY_STORE_MIN_EMPTY_MASS_KG = 13_000;
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
 
@@ -116,7 +134,7 @@ export function stationsFor(definition: AircraftDefinition): LoadoutStation[] {
       id: `internal-${i + 1}`,
       label: `內彈艙 ${i + 1}`,
       kind: 'internal',
-      maxMassKg: 220,
+      maxMassKg: INTERNAL_BAY_MAX_MASS_KG,
       allowedCategories: ['air-to-air', 'air-to-ground'],
       acceptsPods: false,
     });
@@ -125,9 +143,12 @@ export function stationsFor(definition: AircraftDefinition): LoadoutStation[] {
   const wing = definition.loadout.wing;
   if (wing.enabled && wing.slotLimit > 0) {
     const payload = definition.specs.payloadKg;
-    // Stealth shaping: external wing stations are limited to light air-to-air
-    // stores; the bay is the primary carriage.
-    const innerMax = traits.stealth ? 500 : clamp(Math.round(payload * 0.2), 1600, 2600) // floor fits a full drop tank;
+    // Stealth airframes: the bay is the primary carriage, but the inner wing
+    // stations accept external "beast mode" stores up to 1,000 kg of any
+    // category (drag applies; the outer stations stay light air-to-air).
+    // Without this, anti-ship / heavy air-to-ground weapons could not be
+    // carried by the stealth pair at all.
+    const innerMax = traits.stealth ? 1000 : clamp(Math.round(payload * 0.2), 1600, 2600) // floor fits a full drop tank;
     const midMax = traits.stealth ? 500 : clamp(Math.round(payload * 0.1), 450, 1200);
     const layouts: Record<number, Array<{ kind: StationKind; label: string; maxMassKg: number }>> = {
       2: [
@@ -160,7 +181,7 @@ export function stationsFor(definition: AircraftDefinition): LoadoutStation[] {
         label: entry.label,
         kind: entry.kind,
         maxMassKg: entry.maxMassKg,
-        allowedCategories: entry.kind === 'wing-outer' || traits.stealth
+        allowedCategories: entry.kind === 'wing-outer'
           ? ['air-to-air']
           : ['air-to-air', 'air-to-ground', 'anti-ship'],
         acceptsPods: true,
@@ -186,8 +207,10 @@ export function stationsFor(definition: AircraftDefinition): LoadoutStation[] {
 
 /**
  * Why a store cannot go on a station, or null when it fits. Heavy stores
- * (>= 900 kg) additionally need a structurally heavy airframe, so a light
- * fighter cannot hang a 1,350 kg glide weapon on a nominally strong pylon.
+ * additionally need a structurally heavy airframe, so a light fighter cannot
+ * hang a 1,350 kg glide weapon on a nominally strong pylon: >= 900 kg needs
+ * empty mass >= 11,000 kg, >= 1,300 kg needs >= 13,000 kg (Tornado / Hornet
+ * class and up; the two light fighters stay excluded from both).
  */
 export function storeStationProblem(
   definition: AircraftDefinition,
@@ -207,8 +230,12 @@ export function storeStationProblem(
     if (!station.allowedCategories.includes(store.category as WeaponCategory)) {
       return store.category === 'air-to-air' ? '此掛點不支援空對空' : '此掛點僅限空對空';
     }
-    if (store.massKg >= 900 && definition.specs.emptyMassKg < 11_000) return '機體結構不支援重型掛載';
-    if (store.massKg >= 1300 && definition.specs.emptyMassKg < 15_000) return '機體結構不支援超重型掛載';
+    if (store.massKg >= HEAVY_STORE_MASS_KG && definition.specs.emptyMassKg < HEAVY_STORE_MIN_EMPTY_MASS_KG) {
+      return `機體結構不支援重型掛載（需空重 ≥${HEAVY_STORE_MIN_EMPTY_MASS_KG.toLocaleString('en-US')} kg）`;
+    }
+    if (store.massKg >= SUPER_HEAVY_STORE_MASS_KG && definition.specs.emptyMassKg < SUPER_HEAVY_STORE_MIN_EMPTY_MASS_KG) {
+      return `機體結構不支援超重型掛載（需空重 ≥${SUPER_HEAVY_STORE_MIN_EMPTY_MASS_KG.toLocaleString('en-US')} kg）`;
+    }
   }
   if (store.massKg > station.maxMassKg) return `超過掛點上限 ${station.maxMassKg} kg`;
   return null;
@@ -484,6 +511,85 @@ export function defaultLoadout(definition: AircraftDefinition): LoadoutSelection
 /** Clean aircraft: no stores, full cannon and countermeasures. */
 export function clearedLoadout(definition: AircraftDefinition): LoadoutSelection {
   return emptySelection(definition);
+}
+
+// ---------------------------------------------------------------------------
+// Compatibility audit API (loadout page hints + matrix tests)
+// ---------------------------------------------------------------------------
+
+/**
+ * Stations where this store can legally be carried on its own: cleared
+ * loadout + this one store, full cannon ammunition and countermeasures, and
+ * the whole summary (station rules, capacity, payload, MTOW) is legal.
+ * Empty means the store cannot be mounted on this airframe at all.
+ */
+export function compatibleStationsForStore(
+  definition: AircraftDefinition,
+  storeId: string,
+): LoadoutStation[] {
+  if (!STORE_CATALOG[storeId]) return [];
+  return stationsFor(definition).filter((station) => {
+    if (storeStationProblem(definition, station, storeId)) return false;
+    const selection = clearedLoadout(definition);
+    selection.stations[station.id] = storeId;
+    return summarizeLoadout(definition, selection).ok;
+  });
+}
+
+/** Keys of the airframes that can legally carry this store (single mount). */
+export function aircraftKeysForStore(
+  storeId: string,
+  definitions: readonly AircraftDefinition[],
+): string[] {
+  return definitions
+    .filter((definition) => compatibleStationsForStore(definition, storeId).length > 0)
+    .map((definition) => definition.key);
+}
+
+/** Weapon stores this airframe cannot mount on any station. */
+export function unmountableStoresFor(
+  definition: AircraftDefinition,
+): StoreDefinition[] {
+  return Object.values(STORE_CATALOG).filter(
+    (store) => store.kind === 'weapon'
+      && compatibleStationsForStore(definition, store.id).length === 0,
+  );
+}
+
+/**
+ * Traditional-Chinese restriction note for one store, naming the airframes
+ * that can carry it. The loadout page shows this for stores the current
+ * airframe cannot mount, so a disabled option never reads as a dead end.
+ */
+export function storeRestrictionNote(
+  storeId: string,
+  definitions: readonly AircraftDefinition[],
+): string {
+  const store = STORE_CATALOG[storeId];
+  if (!store) return `未知裝備 ${storeId}`;
+  const mass = `${store.massKg.toLocaleString('en-US')} kg`;
+  let restriction: string;
+  if (store.kind === 'pod') {
+    restriction = '莢艙／副油箱，限莢艙掛點或相容的翼下掛點';
+  } else if (store.massKg >= SUPER_HEAVY_STORE_MASS_KG) {
+    restriction = `超重型彈，限空重 ≥${SUPER_HEAVY_STORE_MIN_EMPTY_MASS_KG.toLocaleString('en-US')} kg 機型的翼下內側掛點`;
+  } else if (store.massKg >= HEAVY_STORE_MASS_KG) {
+    restriction = `重型彈，限空重 ≥${HEAVY_STORE_MIN_EMPTY_MASS_KG.toLocaleString('en-US')} kg 機型的內側掛點`;
+  } else if (store.category === 'anti-ship') {
+    restriction = '反艦彈，限翼下內側／中段掛點（內彈艙與外側掛點不支援）';
+  } else if (store.category === 'air-to-ground') {
+    restriction = `空對地彈，限內彈艙（≤${INTERNAL_BAY_MAX_MASS_KG} kg）或翼下內側／中段掛點`;
+  } else if (store.massKg > 300) {
+    restriction = `重型空對空彈，限內彈艙（≤${INTERNAL_BAY_MAX_MASS_KG} kg）或翼下內側／中段掛點（外側掛點上限 300 kg）`;
+  } else {
+    restriction = '內彈艙與各翼下掛點皆可掛';
+  }
+  const carriers = aircraftKeysForStore(storeId, definitions)
+    .map((key) => definitions.find((d) => d.key === key)?.displayName ?? key);
+  const carrierText = carriers.length > 0
+    ? `可掛機型（${carriers.length}）：${carriers.join('、')}`
+    : '目前沒有機型可掛';
+  return `${store.name}（${mass}）：${restriction}。${carrierText}。`;
 }
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number): number => {

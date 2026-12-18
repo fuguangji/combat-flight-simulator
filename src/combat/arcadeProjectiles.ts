@@ -17,6 +17,10 @@ import {
   parseLoadoutSelection, summarizeLoadout, type LoadoutSelection,
 } from '../aircraft/loadoutSelection';
 import { CombatAircraftEntity, type AIFlightBehavior } from './aircraftEntity';
+import {
+  aiDamageFactors, damageEffects, playerMaxHealth,
+  type DamageEffects, type DamageTier,
+} from './damage';
 import { collectAiTrafficVisuals, createAiCrashVisual, type AiCrashVisual } from './aiAircraftVisuals';
 import { CombatProjectileScene } from './projectileScene';
 import { SITE_MARKERS, RUNWAYS, airportBuildings } from '../world/sites';
@@ -100,6 +104,18 @@ export class ArcadeProjectileSystem {
   private aiActive = false;
   private hostileTimer = 20;
   private hostileLaunches = 0;
+  /** Queued follow-up shots (salvo second angle / re-attack), seconds left. */
+  private readonly pendingHostileShots: Array<{ delay: number; equipmentId: string }> = [];
+  /** Player airframe health (damage system); max from armour hit points. */
+  private playerHealth = 6;
+  private playerMaxHealthValue = 6;
+  private playerDamageTier: DamageTier = 'intact';
+  private playerDestroyed = false;
+  /** Structural (overspeed) damage already converted into health loss. */
+  private structuralDamageApplied = 0;
+  private lastDamagePublishSignature = '';
+  private lastThreatPublishAt = 0;
+  private readonly aiDamageApplied = new Map<string, number>();
   private thermalWarningActive = false;
   private lastSweepDeg = -1;
   /** Active campaign mission (dataset.mission), null in free flight. */
@@ -218,6 +234,13 @@ export class ArcadeProjectileSystem {
       this.updatePanel(true);
     });
     window.addEventListener('cfs:missile-launch', () => this.launch());
+    window.addEventListener('cfs:gear-fault', (event) => {
+      const down = Boolean((event as CustomEvent<{ down?: boolean }>).detail?.down);
+      this.setMessage(down ? '⚠ 起落架作動器失效 · 保持放下（阻力增加）' : '⚠ 起落架作動器失效 · 無法放下，準備機腹著陸', 3000);
+    });
+    window.addEventListener('cfs:autopilot-fault', () => {
+      this.setMessage('⚠ 自動駕駛失效（受損）· 改手動飛行', 3000);
+    });
     window.addEventListener('cfs:cycle-target', () => this.cycleContact());
     window.addEventListener('cfs:countermeasure-request', (event) => {
       const kind = (event as CustomEvent<{ kind?: string }>).detail?.kind;
@@ -389,9 +412,68 @@ export class ArcadeProjectileSystem {
       || [...this.airEntities.values()].some((entity) => entity.behavior === 'formation');
   }
 
+  /** Current player damage effects (continuous degradation curves). */
+  playerDamageEffects(): DamageEffects {
+    return damageEffects(this.playerMaxHealthValue > 0
+      ? this.playerHealth / this.playerMaxHealthValue : 0);
+  }
+
+  private resetPlayerDamage(): void {
+    const traits = getAircraftTraits(this.playerAircraft().key);
+    this.playerMaxHealthValue = playerMaxHealth(traits.armor.hitPoints);
+    this.playerHealth = this.playerMaxHealthValue;
+    this.playerDamageTier = 'intact';
+    this.playerDestroyed = false;
+    this.structuralDamageApplied = 0;
+    this.lastDamagePublishSignature = '';
+    this.pendingHostileShots.length = 0;
+    this.aiDamageApplied.clear();
+    this.publishPlayerDamage('reset');
+  }
+
+  /** Broadcast hull/subsystem state for HUD, MFD SYS, main physics and audio. */
+  private publishPlayerDamage(source: string): void {
+    const effects = this.playerDamageEffects();
+    const signature = [Math.round(this.playerHealth * 20), effects.tier, source].join('|');
+    if (signature === this.lastDamagePublishSignature && source === 'tick') return;
+    this.lastDamagePublishSignature = signature;
+    window.dispatchEvent(new CustomEvent('cfs:player-damage', {
+      detail: {
+        health: this.playerHealth,
+        maxHealth: this.playerMaxHealthValue,
+        fraction: effects.healthFraction,
+        tier: effects.tier,
+        tierLabel: effects.tierLabel,
+        effects,
+        source,
+        destroyed: this.playerDestroyed,
+      },
+    }));
+  }
+
+  /** Apply raw damage to the player airframe (resistance already in traits). */
+  private damagePlayer(rawDamage: number, source: string): void {
+    if (this.playerDestroyed || rawDamage <= 0) return;
+    const resistance = getAircraftTraits(this.playerAircraft().key).armor.damageResistance;
+    this.playerHealth = Math.max(0, this.playerHealth - rawDamage * (1 - resistance));
+    const effects = this.playerDamageEffects();
+    const tierChanged = effects.tier !== this.playerDamageTier;
+    this.playerDamageTier = effects.tier;
+    this.publishPlayerDamage(source);
+    if (this.playerHealth <= 0) {
+      this.playerDestroyed = true;
+      this.setMessage('💥 本機被擊毀 · 機體結構失效', 4000);
+      window.dispatchEvent(new CustomEvent('cfs:player-destroyed', { detail: { source } }));
+    } else if (tierChanged) {
+      this.setMessage(`⚠ 機體受損 ${effects.tierLabel} · 機身完整度 ${Math.round(effects.healthFraction * 100)}%（MFD SYS 查看子系統）`, 3200);
+    }
+    this.lastUiSignature = '';
+  }
+
   /** Own radar range after airframe sensor, DAS and recon-pod factors. */
   private effectiveRadarRange(): number {
-    return this.radarRange * (0.65 + this.radarSensitivity * 0.7) * this.playerEffects().radarRangeFactor;
+    return this.radarRange * (0.65 + this.radarSensitivity * 0.7) * this.playerEffects().radarRangeFactor
+      * this.playerDamageEffects().radarRangeFactor;
   }
 
   private resetFlight(): void {
@@ -423,6 +505,7 @@ export class ArcadeProjectileSystem {
     });
     this.thermalWarningActive = false;
     this.lastSweepDeg = -1;
+    this.resetPlayerDamage();
     this.notifiedDestroyed.clear();
     this.pendingAiRespawns.clear();
     this.lastContactsSignature = '';
@@ -448,6 +531,7 @@ export class ArcadeProjectileSystem {
         radarBreakLockBonus: effects.radarBreakLockBonus,
         damageResistance: getAircraftTraits(playerAircraft.key).armor.damageResistance,
       });
+      this.resetPlayerDamage();
       if (mode === 'flying') this.startAirEntities(snapshot);
       this.initialized = true;
       this.lastSimTime = snapshot.time;
@@ -469,12 +553,21 @@ export class ArcadeProjectileSystem {
       this.refreshLockState(dt);
       this.updateMissileSupport();
       this.updateTraitState(snapshot);
+      this.updateStructuralDamage(snapshot);
       this.simulation.update(dt);
+      this.syncAiDamage();
+      this.publishIncomingThreats(snapshot);
       this.updateHostileLaunches(dt, snapshot);
       for (const hit of this.simulation.drainProjectileHits()) {
         if (hit.targetId === PLAYER_TARGET_ID) {
-          this.setMessage('訓練導彈命中本機 · 用 X 干擾絲 / Z 熱焰彈反制', 2600);
-          window.dispatchEvent(new Event('cfs:player-hit'));
+          this.damagePlayer(hit.damage, 'missile');
+          if (!this.playerDestroyed) {
+            const fx = this.playerDamageEffects();
+            this.setMessage(`💥 導彈命中本機 · 機身 ${Math.round(fx.healthFraction * 100)}%（${fx.tierLabel}）`, 3000);
+          }
+          window.dispatchEvent(new CustomEvent('cfs:player-hit', {
+            detail: { damage: hit.damage, equipmentId: hit.equipmentId ?? null },
+          }));
           continue;
         }
         const contact = this.simulation.getContact(hit.targetId);
@@ -702,6 +795,7 @@ export class ArcadeProjectileSystem {
       landed: false,
       landingKind: 0,
       landingSink: 0,
+      overspeedRatio: 0, structuralStress: 0, structuralDamage: 0, buffet: 0, thrustFactor: 1, controlFactor: 1,
     };
   }
 
@@ -991,7 +1085,7 @@ export class ArcadeProjectileSystem {
     const offBoresightDeg = (Math.acos(clamp(
       (forward[0] * los[0] + forward[1] * los[1] + forward[2] * los[2]) / losLength, -1, 1,
     )) * 180) / Math.PI;
-    let radarRangeM = this.effectiveRadarRange();
+    let radarRangeM = this.effectiveRadarRange() * this.playerDamageEffects().lockRangeFactor;
     if (contact.kind === 'ground') radarRangeM *= this.playerEffects().groundLockRangeFactor;
     else radarRangeM *= contact.enemyRadarLockRangeFactor;
     return {
@@ -1149,6 +1243,13 @@ export class ArcadeProjectileSystem {
       window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
+    const weaponFault = this.playerDamageEffects().weaponFailureChance;
+    if (weaponFault > 0 && Math.random() < weaponFault) {
+      this.cooldowns[this.equipment] = Math.max(this.cooldowns[this.equipment], 2.5);
+      this.setMessage('⚠ 武器系統故障 · 掛點無回應（受損），稍後再試或切換彈種', 2200);
+      window.dispatchEvent(new Event('cfs:weapon-fault'));
+      return;
+    }
     const forward = quatRotate(this.latestSnapshot.orientation, [1, 0, 0]);
     const los = relative(contact.position, this.latestSnapshot.position);
     const losLength = Math.hypot(los[0], los[1], los[2]) || 1;
@@ -1224,14 +1325,93 @@ export class ArcadeProjectileSystem {
   }
 
   /**
+   * Overspeed structural damage (physics snapshot, irreversible 0..1) eats
+   * into the same hull pool as battle damage: full structural failure is
+   * worth ~80% of the airframe, so a long overspeed can cripple the jet.
+   */
+  private updateStructuralDamage(snapshot: AircraftSnapshot): void {
+    const structural = Math.max(0, Math.min(1, snapshot.structuralDamage));
+    if (structural <= this.structuralDamageApplied) return;
+    const delta = structural - this.structuralDamageApplied;
+    this.structuralDamageApplied = structural;
+    // Bypass armour resistance: this is the airframe tearing itself apart.
+    const before = this.playerHealth;
+    this.playerHealth = Math.max(0, this.playerHealth - delta * this.playerMaxHealthValue * 0.8);
+    if (this.playerHealth < before) {
+      const effects = this.playerDamageEffects();
+      this.playerDamageTier = effects.tier;
+      this.publishPlayerDamage('overspeed');
+      if (this.playerHealth <= 0 && !this.playerDestroyed) {
+        this.playerDestroyed = true;
+        this.setMessage('💥 結構失效 · 超速撕裂機體', 4000);
+        window.dispatchEvent(new CustomEvent('cfs:player-destroyed', { detail: { source: 'overspeed' } }));
+      } else {
+        this.setMessage(`⚠ 結構損傷累積 · 機身 ${Math.round(effects.healthFraction * 100)}%（${effects.tierLabel}）`, 2600);
+      }
+      this.lastUiSignature = '';
+    }
+  }
+
+  /** Push each AI contact's damage weakening into its physics entity. */
+  private syncAiDamage(): void {
+    for (const [id, entity] of this.airEntities) {
+      const contact = this.simulation.getContact(id);
+      if (!contact) continue;
+      const fraction = contact.maxHealth > 0
+        ? Math.max(0, contact.health / contact.maxHealth) : 1;
+      const applied = this.aiDamageApplied.get(id) ?? 1;
+      if (Math.abs(fraction - applied) < 0.02) continue;
+      this.aiDamageApplied.set(id, fraction);
+      const ai = aiDamageFactors(fraction);
+      const fx = damageEffects(fraction);
+      entity.setDamage({
+        thrustFactor: fx.thrustFactor,
+        controlFactor: fx.controlFactor,
+        gLimitFactor: fx.maxGFactor,
+        fuelLeakKgS: fx.fuelLeakKgMin / 60,
+        maneuverFactor: ai.maneuverFactor,
+      });
+    }
+  }
+
+  /** Threat picture for the HUD: direction/range/tti/recommended decoy. */
+  private publishIncomingThreats(snapshot: AircraftSnapshot): void {
+    const now = performance.now();
+    if (now - this.lastThreatPublishAt < 120) return;
+    this.lastThreatPublishAt = now;
+    const forward = quatRotate(snapshot.orientation, [1, 0, 0]);
+    const heading = Math.atan2(forward[0], -forward[2]);
+    const threats = this.simulation.incomingThreats(heading);
+    window.dispatchEvent(new CustomEvent('cfs:incoming-threats', { detail: { threats } }));
+  }
+
+  /**
    * Training threat: periodically an AI contact launches a practice missile at
    * the player (alternating IR / radar seekers) so chaff/flare use is exercised.
    */
   private updateHostileLaunches(dt: number, snapshot: AircraftSnapshot): void {
+    // Queued follow-up shots fire even while a missile is inbound: that is
+    // the point of a salvo (second angle while you are busy defending).
+    for (let i = this.pendingHostileShots.length - 1; i >= 0; i--) {
+      const shot = this.pendingHostileShots[i];
+      shot.delay -= dt;
+      if (shot.delay <= 0) {
+        this.pendingHostileShots.splice(i, 1);
+        this.fireHostileShot(shot.equipmentId, snapshot, true);
+      }
+    }
     if (this.simulation.incomingMissiles().length > 0) return;
     this.hostileTimer -= dt;
     if (this.hostileTimer > 0) return;
-    this.hostileTimer = this.activeMission ? 16 : 30;
+    // Damaged hostiles shoot less often; healthy ones keep the pressure up.
+    const healthyHostiles = this.simulation.contacts.filter(
+      (c) => c.kind === 'air' && c.alive && c.faction === 'hostile');
+    const avgHealth = healthyHostiles.length
+      ? healthyHostiles.reduce((sum, c) => sum + Math.max(0, c.health / Math.max(1, c.maxHealth)), 0)
+        / healthyHostiles.length
+      : 1;
+    this.hostileTimer = (this.activeMission ? 16 : 30)
+      * aiDamageFactors(avgHealth).launchIntervalFactor;
     const equipmentId = this.hostileLaunches % 2 === 0 ? 'thornsting05' : 'bolide88';
     // In escort missions every other hostile launch targets the escort, so
     // protecting it is a real job; otherwise hostiles shoot at the player.
@@ -1271,9 +1451,52 @@ export class ArcadeProjectileSystem {
       const seeker = getMissileDefinition(equipmentId).seeker;
       this.setMessage(targetEscort
         ? '⚠ 敵導彈鎖定護送對象 · 攔截發射者'
-        : `⚠ 來襲導彈（${seeker === 'infrared' ? '紅外線 · 按 Z 熱焰彈' : '雷達 · 按 X 干擾絲'}）`,
+        : `⚠ 來襲導彈（${seeker === 'infrared' ? '紅外線 · Z 熱焰彈' : '雷達 · X 干擾絲'}＋切向機動，單按鍵不夠）`,
         3200);
       window.dispatchEvent(new CustomEvent('cfs:incoming-missile', { detail: { equipmentId, seeker, targetId: targetEscort ? escort!.id : PLAYER_TARGET_ID } }));
+      this.lastUiSignature = '';
+      this.updatePanel(true);
+      // Salvo pressure: from the second engagement on, sometimes a second
+      // missile follows a few seconds later from another angle/seeker, and
+      // a re-attack comes sooner after a successful defence. Tutorial-paced
+      // first shot stays single.
+      if (!targetEscort && this.hostileLaunches >= 2 && Math.random() < 0.45) {
+        const followUp = equipmentId === 'thornsting05' ? 'bolide88' : 'thornsting05';
+        this.pendingHostileShots.push({ delay: 3.5 + Math.random() * 3, equipmentId: followUp });
+      }
+    }
+  }
+
+  /** Fire one queued follow-up shot at the player from a fresh shooter. */
+  private fireHostileShot(equipmentId: string, snapshot: AircraftSnapshot, followUp: boolean): void {
+    const lockFactor = this.playerEffects().enemyRadarLockRangeFactor;
+    const targetHeat = this.simulation.playerHeatSignature;
+    const maxLaunchRange = equipmentId === 'thornsting05'
+      ? Math.max(900, irLockRangeM(getMissileDefinition(equipmentId), targetHeat))
+      : 7000 * lockFactor;
+    const shooters = this.simulation.contacts.filter((contact) =>
+      contact.kind === 'air' && contact.alive && contact.faction === 'hostile'
+      && distanceBetween(contact.position, snapshot.position) < maxLaunchRange
+      && distanceBetween(contact.position, snapshot.position) > Math.min(1200, maxLaunchRange * 0.5));
+    if (shooters.length === 0) return;
+    // Prefer a different bearing than the first shot: farthest shooter wins.
+    const shooter = shooters.reduce((best, c) =>
+      distanceBetween(c.position, snapshot.position) > distanceBetween(best.position, snapshot.position) ? c : best);
+    const toTarget = relative(snapshot.position, shooter.position);
+    const heading = Math.atan2(toTarget[0], -toTarget[2]);
+    const theta = Math.PI / 2 - heading;
+    const orientation: [number, number, number, number] = [0, Math.sin(theta / 2), 0, Math.cos(theta / 2)];
+    const fired = this.simulation.fireMissileAtPlayer(
+      { position: shooter.position, velocity: shooter.velocity, orientation },
+      '#ff7d75', { id: equipmentId, effect: 'COMET TRAIL', life: 1.2 });
+    if (fired) {
+      const seeker = getMissileDefinition(equipmentId).seeker;
+      this.setMessage(followUp
+        ? `⚠ 第二枚來襲（${seeker === 'infrared' ? '紅外線 · Z' : '雷達 · X'}）· 換方向機動`
+        : '⚠ 來襲導彈', 3200);
+      window.dispatchEvent(new CustomEvent('cfs:incoming-missile', {
+        detail: { equipmentId, seeker, targetId: PLAYER_TARGET_ID, followUp },
+      }));
       this.lastUiSignature = '';
       this.updatePanel(true);
     }
@@ -1284,6 +1507,14 @@ export class ArcadeProjectileSystem {
   }
 
   private fireCannon(snapshot: AircraftSnapshot): void {
+    const jamChance = this.playerDamageEffects().weaponFailureChance * 0.35;
+    if (jamChance > 0 && Math.random() < jamChance) {
+      this.cannonHeld = false;
+      this.cannonBurstUntil = 0;
+      this.setMessage('⚠ 機砲卡彈 · 武器系統受損', 1600);
+      window.dispatchEvent(new Event('cfs:weapon-fault'));
+      return;
+    }
     const fired = this.simulation.fireCannon({
       position: snapshot.position,
       velocity: snapshot.velocity,

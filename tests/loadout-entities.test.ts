@@ -35,7 +35,7 @@ const snapshot = (position: [number, number, number], orientation: [number, numb
   elevator: 0,
   landed: false,
   landingKind: 0,
-  landingSink: 0,
+  landingSink: 0, overspeedRatio: 0, structuralStress: 0, structuralDamage: 0, buffet: 0, thrustFactor: 1, controlFactor: 1,
 });
 
 describe('aircraft equipment world entities', () => {
