@@ -4,7 +4,9 @@ import { CRASH_BUILDING, LAND_DECK, type AircraftSnapshot } from '../physics/sta
 import { activeWarnings } from '../physics/warnings';
 import { attitudeFromQuat, bodyDirToView } from './camera';
 import { BANK_MARKS, severity, tapeTicks, wrapDeg, type Severity } from './hudMath';
-import { landingAdvice, type LandingGuidance } from '../navigation/landingGuidance';
+import type { LandingGuidance } from '../navigation/landingGuidance';
+import { classifyViewport } from '../ui/viewport';
+import type { LockState } from '../combat/radarLock';
 
 const GREEN = '#7dff9a';
 const WARN = '#ff5a4d';
@@ -25,6 +27,9 @@ export class Hud {
   /** UI scale of the frame being drawn (used by the text / stroke helpers). */
   private u = 1;
   private landingGuidance: LandingGuidance | null = null;
+  private lock: (LockState & { targetId?: string | null }) | null = null;
+  private autolandStatus = '';
+  private autolandText = '';
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -32,6 +37,14 @@ export class Hud {
     this.ctx = ctx;
     window.addEventListener('cfs:landing-guidance', (event) => {
       this.landingGuidance = (event as CustomEvent<LandingGuidance | null>).detail;
+    });
+    window.addEventListener('cfs:radar-lock-state', (event) => {
+      this.lock = (event as CustomEvent<LockState & { targetId?: string | null }>).detail;
+    });
+    window.addEventListener('cfs:autoland-state', (event) => {
+      const d = (event as CustomEvent<{ status?: string; text?: string }>).detail;
+      this.autolandStatus = d?.status ?? '';
+      this.autolandText = d?.text ?? '';
     });
   }
 
@@ -142,31 +155,78 @@ export class Hud {
     const guidance = this.landingGuidance;
     if (!guidance) return;
     const { ctx, u } = this;
-    const width = Math.min(w - 24 * u, 460 * u);
-    const height = 48 * u;
+    const ils = guidance.ils;
+    const width = Math.min(w - 16 * u, 500 * u);
+    const height = 64 * u;
     const x = cx - width / 2;
     const course = String((Math.round(guidance.course * 180 / Math.PI) + 360) % 360).padStart(3, '0');
-    const loc = Math.abs(guidance.lateralError) <= 35
-      ? 'LOC CENTER'
-      : `LOC ${guidance.lateralError > 0 ? 'LEFT' : 'RIGHT'} ${Math.round(Math.abs(guidance.lateralError))}m`;
-    const glide = Math.abs(guidance.glideError) <= 25
-      ? 'G/S ON'
-      : `G/S ${guidance.glideError > 0 ? 'HIGH' : 'LOW'} ${Math.round(Math.abs(guidance.glideError))}m`;
+    const goAround = ils.goAroundReasons.length > 0;
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 12, 8, 0.78)';
+    ctx.fillStyle = 'rgba(0, 12, 8, 0.8)';
     ctx.fillRect(x, y, width, height);
-    ctx.strokeStyle = guidance.phase === 'MISSED' ? WARN : GREEN;
-    ctx.lineWidth = 1 * u;
+    ctx.strokeStyle = goAround ? WARN : ils.stable ? GREEN : CAUTION;
+    ctx.lineWidth = 1.2 * u;
     ctx.strokeRect(x, y, width, height);
     ctx.textAlign = 'center';
     ctx.font = `bold ${10 * u}px ui-monospace, Menlo, Consolas, monospace`;
-    ctx.fillStyle = guidance.phase === 'MISSED' ? WARN : GREEN;
-    this.text(`${guidance.site.name.toUpperCase()} · ${guidance.phase} · THR ${(guidance.distanceToThreshold / 1000).toFixed(1)} KM`, cx, y + 12 * u);
+    ctx.fillStyle = goAround ? WARN : GREEN;
+    const phaseLabel = ils.phase.toUpperCase();
+    this.text(`${guidance.site.name.toUpperCase()} · ILS ${phaseLabel} · THR ${(guidance.distanceAlong / 1000).toFixed(1)} KM · DH ${ils.decisionHeightM}m`, cx, y + 11 * u);
     ctx.font = `${9 * u}px ui-monospace, Menlo, Consolas, monospace`;
     ctx.fillStyle = GREEN;
-    this.text(`CRS ${course}°  ${loc}  ${glide}  ${Math.round(guidance.speed * MS_TO_KT)} KT`, cx, y + 27 * u);
-    ctx.fillStyle = CAUTION;
-    this.text(landingAdvice(guidance), cx, y + 40 * u);
+    this.text(`CRS ${course}°  LOC ${ils.locDots >= 0 ? '+' : ''}${ils.locDots.toFixed(1)}◆  G/S ${ils.gsDots >= 0 ? '+' : ''}${ils.gsDots.toFixed(1)}◆  ${Math.round(guidance.speed * MS_TO_KT)} KT  VS ${guidance.verticalSpeed.toFixed(1)}`, cx, y + 24 * u);
+    // ILS needles: vertical bar = localizer (fly toward it), horizontal = glideslope.
+    const nx = cx;
+    const ny = y + 42 * u;
+    const span = 52 * u;
+    const dots = new Path2D();
+    for (const d of [-2, -1, 1, 2]) {
+      dots.moveTo(nx + (d / 2) * span, ny - 3 * u);
+      dots.lineTo(nx + (d / 2) * span, ny + 3 * u);
+      dots.moveTo(nx - 3 * u, ny + (d / 2) * span * 0.32);
+      dots.lineTo(nx + 3 * u, ny + (d / 2) * span * 0.32);
+    }
+    dots.moveTo(nx - span, ny);
+    dots.lineTo(nx + span, ny);
+    dots.moveTo(nx, ny - span * 0.32);
+    dots.lineTo(nx, ny + span * 0.32);
+    ctx.strokeStyle = 'rgba(125,255,154,0.55)';
+    ctx.lineWidth = 1 * u;
+    ctx.stroke(dots);
+    const locX = nx - (ils.locDots / 2) * span; // needle shows where the course is
+    const gsY = ny + (ils.gsDots / 2) * span * 0.32;
+    ctx.strokeStyle = Math.abs(ils.locDots) <= 1 ? GREEN : CAUTION;
+    ctx.lineWidth = 2.4 * u;
+    ctx.beginPath(); ctx.moveTo(locX, ny - 13 * u); ctx.lineTo(locX, ny + 13 * u); ctx.stroke();
+    ctx.strokeStyle = Math.abs(ils.gsDots) <= 1 ? GREEN : CAUTION;
+    ctx.beginPath(); ctx.moveTo(nx - 16 * u, gsY); ctx.lineTo(nx + 16 * u, gsY); ctx.stroke();
+    ctx.fillStyle = goAround ? WARN : CAUTION;
+    ctx.font = `bold ${9 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    const status = this.autolandStatus === 'engaged' || this.autolandStatus === 'captured'
+      ? `AUTOLAND ${this.autolandStatus.toUpperCase()} · ${ils.advice}`
+      : this.autolandText && (this.autolandStatus === 'locked' || this.autolandStatus === 'go-around')
+        ? this.autolandText
+        : ils.advice;
+    this.text(status, cx, y + height - 6 * u);
+    ctx.restore();
+  }
+
+  /** Radar lock readout: phase, quality bar, range and closure (shared state). */
+  private drawLockState(cx: number, y: number): void {
+    const lock = this.lock;
+    if (!lock || lock.phase === 'search' || !lock.targetId) return;
+    const { ctx, u } = this;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${10 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.fillStyle = lock.phase === 'locked' ? GREEN : lock.phase === 'lost' ? WARN : CAUTION;
+    const closure = `${lock.closureMps >= 0 ? '+' : ''}${Math.round(lock.closureMps)} m/s`;
+    this.text(`${lock.targetId} ${lock.phase.toUpperCase()} ${(lock.rangeM / 1000).toFixed(1)} KM · ${closure}`, cx, y);
+    const bw = 110 * u;
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 1 * u;
+    ctx.strokeRect(cx - bw / 2, y + 7 * u, bw, 4 * u);
+    ctx.fillRect(cx - bw / 2, y + 7 * u, bw * Math.max(0, Math.min(1, lock.quality)), 4 * u);
     ctx.restore();
   }
 
@@ -180,7 +240,9 @@ export class Hud {
 
     if (s.crashed) this.drawCrashOverlay(s);
 
-    const u = Math.max(this.compact ? 0.85 : 0.7, h / 800); // UI scale
+    const layout = classifyViewport(w, h);
+    this.compact = this.compact || layout.compactHud;
+    const u = layout.hudScale; // shared responsive scale (ui/viewport.ts)
     this.u = u;
     const cx = w / 2;
     const cy = h / 2;
@@ -205,7 +267,7 @@ export class Hud {
     };
 
     const tapeY = 36 * u;
-    const half = (this.compact ? 0.17 : 0.2) * h; // half-height of the speed / altitude tapes
+    const half = (layout.shortHeight ? 0.15 : this.compact ? 0.17 : 0.2) * h;
 
     // --- Pitch ladder (rotates with the world, clipped to a central window) + bank scale
     if (!lookAway) {
@@ -338,19 +400,19 @@ export class Hud {
     const vsFpm = s.velocity[1] * M_TO_FT * 60;
     const speedSev: Severity = (s.warnMask & (1 << 2)) !== 0 ? 2 : (s.warnMask & (1 << 8)) !== 0 ? 1 : 0; // OVERSPEED / SPEED
     this.tape({
-      x: 0.2 * w, cy, dir: -1, value: kt, pxPerUnit: 2.2 * u, half, minor: 10, major: 50,
+      x: cx - Math.min(0.3 * w, 0.42 * h + 90 * u), cy, dir: -1, value: kt, pxPerUnit: 2.2 * u, half, minor: 10, major: 50,
       boxText: kt.toFixed(0), sev: speedSev,
       top: 'KT', bottom: `M ${s.mach.toFixed(2)}`,
     });
     this.tape({
-      x: 0.8 * w, cy, dir: 1, value: ft, pxPerUnit: 0.14 * u, half, minor: 100, major: 500,
+      x: cx + Math.min(0.3 * w, 0.42 * h + 90 * u), cy, dir: 1, value: ft, pxPerUnit: 0.14 * u, half, minor: 100, major: 500,
       boxText: ft.toFixed(0), sev: severity(s.altitude, 150, 40),
       top: 'FT', bottom: `VS ${vsFpm.toFixed(0)}`,
     });
 
     // --- Lower-left status
     ctx.textAlign = 'left';
-    const bx = (this.compact ? 0.02 : 0.04) * w;
+    const bx = Math.max(10 * u, cx - Math.min(0.46 * w, 0.62 * h + 160 * u));
     const by = this.compact ? 0.3 * h : h - 130 * u;
     const g = s.loadFactor;
     this.text(`THR ${(s.throttle * 100).toFixed(0)}%${s.afterburner ? '  AB' : ''}`, bx, by);
@@ -409,7 +471,10 @@ export class Hud {
         ctx.lineWidth = 1.5 * u;
       }
     }
-    if (!s.crashed && !s.landed) this.drawLandingGuidance(cx, 82 * u, w);
+    if (!s.crashed && !s.landed) {
+      this.drawLockState(cx, 74 * u);
+      this.drawLandingGuidance(cx, this.lock && this.lock.phase !== 'search' ? 96 * u : 82 * u, w);
+    }
     ctx.fillStyle = GREEN;
   }
 

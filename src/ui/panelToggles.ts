@@ -43,10 +43,10 @@ export class PanelToggles {
     const style = document.createElement('style');
     style.textContent = `
       #panel-toggles { position:fixed; z-index:9; left:max(12px,env(safe-area-inset-left)); top:max(10px,env(safe-area-inset-top)); display:flex; gap:6px; pointer-events:auto; }
-      #panel-toggles button { min-height:30px; padding:4px 9px; border:1px solid rgba(125,255,154,.32); border-radius:4px; color:#9fc5ab; background:rgba(0,10,7,.62); font:600 10px ui-monospace,monospace; letter-spacing:.06em; cursor:pointer; touch-action:manipulation; }
+      #panel-toggles button { min-height:var(--touch-target,36px); padding:4px 9px; border:1px solid rgba(125,255,154,.32); border-radius:4px; color:#9fc5ab; background:rgba(0,10,7,.62); font:600 10px ui-monospace,monospace; letter-spacing:.06em; cursor:pointer; touch-action:manipulation; }
       #panel-toggles button kbd { margin-left:5px; padding:0 3px; border:1px solid rgba(125,255,154,.3); border-radius:2px; font:inherit; opacity:.7; }
       #panel-toggles button[aria-pressed="true"] { color:#06130a; background:#7dff9a; border-color:#7dff9a; }
-      body.touch #panel-toggles button { min-height:36px; padding:4px 12px; }
+      body.touch #panel-toggles button { min-height:44px; padding:4px 12px; }
       body.touch #panel-toggles kbd { display:none; }
       body[data-mode="menu"] #panel-toggles, body[data-mode="loading"] #panel-toggles, body[data-mode="paused"] #panel-toggles { display:none; }
       body[data-show-radar="0"] #contact-status { display:none; }

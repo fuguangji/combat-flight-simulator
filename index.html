@@ -13,7 +13,7 @@
     <canvas id="hud"></canvas>
     <pre id="status"></pre>
     <div id="help">
-      ↑/↓ 俯仰（↓ 拉桿抬頭） · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · F 導彈 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標 · V 飛行資料 / M 系統 / B 感測器 · 1 / 2 / 3 同功能 · 點擊鎖定滑鼠環顧 · 滾輪縮放 · C 回正 · Esc 暫停 · R 重新開始
+      ↑/↓ 俯仰（↓ 拉桿抬頭） · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · F 導彈 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標 · M 地圖 / V 導航 / B 雷達 · 1-4 MFD 頁 · 點擊鎖定滑鼠環顧 · 滾輪縮放 · C 回正 · Esc 暫停 · R 重新開始 · 手把亦可
     </div>
 
     <!-- 主頁 -->
@@ -61,7 +61,7 @@
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
         <section id="tutorial-page" class="selection-page" hidden>
-          <div class="page-heading"><p class="eyebrow">FLIGHT SCHOOL</p><h2>新手教學 / TUTORIAL</h2><p>三個章節循序漸進，可單獨挑選。每章都在飛行中進行，完成一個步驟才會進入下一個。</p></div>
+          <div class="page-heading"><p class="eyebrow">FLIGHT SCHOOL</p><h2>新手教學 / TUTORIAL</h2><p>五個章節：基本操作與設備、導航裝備任務、雷達鎖定與盲降實作、簡易計算、飛行知識。依裝置（鍵鼠／觸控／手把）顯示對應操作，可跳到指定步驟重看，進度保存在本機。</p></div>
           <div id="tutorial-grid" class="selection-grid"></div>
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
@@ -96,6 +96,10 @@
             <tr><th>Esc / P</th><td>暫停</td></tr>
             <tr><th>觸控</th><td>左下四個方向鈕＝▲ 壓機頭 / ▼ 拉機頭 / ◀ ▶ 左右滾轉（按住越久動作越大）、右側滑桿＝油門（頂端＝後燃器）、拖曳畫面＝環顧（放開保持）、右上 ❚❚＝暫停</td></tr>
             <tr><th>任務模式</th><td>主頁「任務」進入戰役：點關卡看簡報，以目前機型與裝備出擊，或一鍵套用建議配裝。飛行中左上任務面板顯示目標進度、最近目標距離與剩餘時間；完成解鎖下一關，墜毀／護送對象被擊落／超時判失敗，可重試。</td></tr>
+            <tr><th>手把 Gamepad</th><td>標準映射：左搖桿俯仰／滾轉、右搖桿方向舵與油門、A 發射、B 換彈、X 機炮（按住）、Y 鎖定、LB 干擾絲、RB 熱焰彈、L3 切目標、R3 自動駕駛、Back 回正、Start 暫停。與鍵鼠／觸控可同時使用。</td></tr>
+            <tr><th>雷達鎖定</th><td>選取目標後按「鎖定」，品質需時間建立（≥85% 為 LOCKED）；目標離開雷達範圍或離軸 &gt;70° 品質衰減。HUD／雷達面板顯示階段、品質、距離、接近率與交會時間；發射仍受類別、射程包絡與逐彈種條件限制。</td></tr>
+            <tr><th>盲降 ILS</th><td>選降落信標後 HUD 顯示定位道／下滑道針（dots）與階段（攔截→捕獲→穩定→決斷高度）。條件符合時扳 AUTO 啟用盲降；不符合會寫明原因。決斷高度（機場 60 m／航艦 45 m）以下未穩定必須重飛，系統會自動解除並提示。</td></tr>
+            <tr><th>座艙開關</th><td>AUTO 自動駕駛／盲降、GEAR 起落架、CANOPY 座艙罩、WPT 航點、FIELD 機場航艦、APP 降落引導；中央旋鈕調自動駕駛高度／航向／油門。襟翼與煞車無獨立操控，接地自動滑行減速。</td></tr>
             <tr><th>N</th><td>（教學模式）略過目前步驟</td></tr>
             <tr><th>R</th><td>重新開始</td></tr>
           </table>
@@ -123,6 +127,10 @@
       <strong id="tutorial-title"></strong>
       <p id="tutorial-hint"></p>
       <ul id="tutorial-body" hidden></ul>
+      <div id="tutorial-quiz" hidden></div>
+      <div id="tutorial-calc" hidden></div>
+      <p id="tutorial-feedback" hidden></p>
+      <p id="tutorial-correction" hidden></p>
       <div class="t-bar"><i id="tutorial-bar"></i></div>
       <p id="tutorial-caution" hidden></p>
       <button type="button" id="tutorial-next" class="primary" hidden>下一頁 ▶</button>

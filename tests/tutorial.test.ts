@@ -34,7 +34,7 @@ function feed(t: Tutorial, from: number, seconds: number, o: Parameters<typeof s
   return v;
 }
 
-const [CONTROLS, SETUP, KNOWLEDGE] = TUTORIAL_CHAPTERS;
+const [CONTROLS, SETUP, SENSORS, MATH, KNOWLEDGE] = TUTORIAL_CHAPTERS;
 const all = { afterburner: true, touch: false };
 const steps = (c: (typeof TUTORIAL_CHAPTERS)[number], o = all) => chapterSteps(c, o);
 /** A chapter-1 tutorial already past the overview page. */
@@ -46,9 +46,46 @@ const flying = (): Tutorial => {
 };
 
 describe('chapters', () => {
-  it('has three chapters in the intended order', () => {
-    expect(TUTORIAL_CHAPTERS.map((c) => c.id)).toEqual(['controls', 'setup', 'knowledge']);
+  it('has five chapters in the intended order (old ids kept for saved progress)', () => {
+    expect(TUTORIAL_CHAPTERS.map((c) => c.id)).toEqual(['controls', 'setup', 'sensors', 'math', 'knowledge']);
     for (const c of TUTORIAL_CHAPTERS) expect(c.steps.length).toBeGreaterThan(5);
+  });
+
+  it('covers every device, pod, missile mode and calculation topic', () => {
+    const text = TUTORIAL_CHAPTERS.flatMap((c) => [c.title, c.summary, ...c.steps.flatMap((s) => [
+      s.title, s.hint, s.touchHint ?? '', s.gamepadHint ?? '', ...(s.body ?? []), ...(s.touchBody ?? []),
+    ])]).join('\n');
+    for (const needle of [
+      '鍵盤', '滑鼠', '觸控', '手把', 'Pointer Lock', '後燃器', '方向舵', '起落架', '座艙罩',
+      '襟翼', '煞車', 'MFD', '雷達範圍', '靈敏度', '鎖定品質', '接近率', '機炮',
+      'Stellarine-17', 'Thornsting-5', 'Bolide-88', 'Rimefang-12', 'Emberwing-54',
+      'Emberfall-9', 'Stormlance-66', 'Maelstrom-33', 'Astraea-1', 'Anvilfall-20',
+      '電戰莢艙', '標定莢艙', '偵照莢艙', '副油箱', '干擾絲', '熱焰彈',
+      '裝備頁', '任務', '航點', '信標', '盲降', '決斷高度', '重飛', '暫停', '重新開始',
+      'KT', 'MTOW', '下滑道', '進場速度', '轉彎', '射程',
+    ]) {
+      expect(text, needle).toContain(needle);
+    }
+  });
+
+  it('math chapter has interactive quizzes and calculators with feedback', () => {
+    const quizzes = steps(MATH).filter((s) => s.quiz);
+    expect(quizzes.length).toBeGreaterThanOrEqual(6);
+    expect(steps(MATH).some((s) => s.calculator === 'units')).toBe(true);
+    expect(steps(MATH).some((s) => s.calculator === 'glide')).toBe(true);
+    const t = new Tutorial(steps(MATH).filter((s) => s.id === 'units-quiz'));
+    t.update(snap(0));
+    expect(t.answerQuiz(50).correct).toBe(false);
+    expect(t.update(snap(0.1)).feedback).toContain('再想想');
+    expect(t.answerQuiz(100).correct).toBe(true);
+    expect(t.update(snap(0.2)).done).toBe(true);
+  });
+
+  it('jumpTo re-opens a named step for review', () => {
+    const t = new Tutorial(steps(CONTROLS));
+    expect(t.jumpTo('roll')).toBe(true);
+    expect(t.update(snap(0)).title).toContain('滾轉');
+    expect(t.jumpTo('no-such-step')).toBe(false);
   });
 
   it('filters steps by aircraft and input device', () => {
@@ -88,22 +125,25 @@ describe('Tutorial (chapter 1)', () => {
   });
 
   it('advances only after the condition has been held for the dwell time', () => {
-    const t = flying();
-    expect(feed(t, 0, 0.1, { pitch: 15 }).index).toBe(1);
-    expect(feed(t, 0.1, 0.6, { pitch: 15 }).index).toBe(2);
+    const t = flying(); // takeoff step (hold 0.5 s)
+    const climbing = { airspeed: 120, velocity: [0, 5, -120] as [number, number, number] };
+    expect(feed(t, 0, 0.1, climbing).index).toBe(1);
+    expect(feed(t, 0.1, 0.6, climbing).index).toBe(2);
   });
 
   it('resets the dwell timer when the condition breaks', () => {
     const t = flying();
-    feed(t, 0, 0.2, { pitch: 15 });
-    feed(t, 0.2, 0.1, { pitch: 0 });
-    expect(feed(t, 0.3, 0.15, { pitch: 15 }).index).toBe(1);
+    const climbing = { airspeed: 120, velocity: [0, 5, -120] as [number, number, number] };
+    feed(t, 0, 0.2, climbing);
+    feed(t, 0.2, 0.1, { airspeed: 30, velocity: [0, 0, -30] as [number, number, number] });
+    expect(feed(t, 0.3, 0.15, climbing).index).toBe(1);
   });
 
   it('walks through every step and reports done', () => {
     const list = steps(CONTROLS);
     const t = new Tutorial(list);
     const states: Record<string, Parameters<typeof snap>[1]> = {
+      takeoff: { airspeed: 120, altitude: 80, velocity: [0, 5, -120] as [number, number, number] },
       pitch: { pitch: 15 },
       level: { pitch: 0, roll: 0 },
       roll: { roll: 60 },
@@ -120,6 +160,9 @@ describe('Tutorial (chapter 1)', () => {
     for (const st of list.slice(1)) {
       if (st.id === 'look') t.note('look');
       if (st.id === 'recenter') t.note('recenter');
+      if (st.id === 'gear') t.note('gear');
+      if (st.id === 'mfd') t.note('mfd');
+      if (st.kind === 'read') t.acknowledge();
       v = feed(t, time, 2, states[st.id] ?? {});
       time += 3;
     }
@@ -184,13 +227,48 @@ describe('Tutorial (chapter 2)', () => {
     expect(bearingTo({ x: 0, z: 0 }, { x: 0, z: 5 })).toBeCloseTo(Math.PI);
   });
 
-  it('teaches selecting a landing beacon and waits for approach guidance to activate', () => {
-    const list = steps(SETUP).filter((x) => x.id === 'landing-site' || x.id === 'landing-guide');
-    const t = new Tutorial(list);
+  it('radar/ILS chapter judges lock and approach from real shared state', () => {
+    const lockStep = steps(SENSORS).filter((x) => x.id === 'lock-established');
+    const t = new Tutorial(lockStep);
     t.update(snap(0));
-    t.note('landing-site');
-    expect(t.update(snap(0.1)).title).toBe('跟隨進場導引');
-    t.setFlag('landingGuide', true);
+    t.setLockState({
+      phase: 'acquiring', quality: 0.4, established: false, inRange: true, inBasket: true,
+      rangeM: 6000, closureMps: 200, timeToInterceptSec: 30, advice: '鎖定建立中…',
+    });
+    let v = feed(t, 0, 2);
+    expect(v.done).toBe(false);
+    expect(v.correction).toContain('鎖定建立中');
+    t.setLockState({
+      phase: 'locked', quality: 0.95, established: true, inRange: true, inBasket: true,
+      rangeM: 5200, closureMps: 200, timeToInterceptSec: 26, advice: '已鎖定',
+    });
+    v = feed(t, 3, 2);
+    expect(v.done).toBe(true);
+
+    const ilsStep = steps(SENSORS).filter((x) => x.id === 'ils-intercept');
+    const t2 = new Tutorial(ilsStep);
+    t2.update(snap(0));
+    t2.setIlsState({
+      locDots: 1.8, gsDots: 0.4, locAngleDeg: 2.25, gsAngleDeg: 0.14,
+      captured: false, stable: false, phase: 'intercept', decisionHeightM: 60,
+      belowDecisionHeight: false, goAroundReasons: [], advice: '向左修正攔截定位道',
+    });
+    expect(feed(t2, 0, 2).done).toBe(false);
+    t2.setIlsState({
+      locDots: 0.2, gsDots: -0.1, locAngleDeg: 0.25, gsAngleDeg: -0.04,
+      captured: true, stable: true, phase: 'stable', decisionHeightM: 60,
+      belowDecisionHeight: false, goAroundReasons: [], advice: '穩定進場',
+    });
+    expect(feed(t2, 3, 2).done).toBe(true);
+  });
+
+  it('autoland step surfaces eligibility blockers as corrections', () => {
+    const t = new Tutorial(steps(SENSORS).filter((x) => x.id === 'autoland-engage'));
+    t.update(snap(0));
+    t.setAutolandBlockers(['太重（失速速度 95 m/s > 80）：先拋棄外掛或耗油']);
+    const v = t.update(snap(0.1));
+    expect(v.correction).toContain('太重');
+    t.setFlag('autoland', true);
     expect(feed(t, 0.2, 1).done).toBe(true);
   });
 

@@ -42,13 +42,22 @@ import { EncyclopediaViewer } from './encyclopedia/modelViewer';
 import * as THREE from 'three';
 import { CARRIER, RUNWAYS } from './world/sites';
 import {
-  CARRIER_AIM_DISTANCE, RUNWAY_AIM_DISTANCE, approachSpeed, autolandAdvice, autolandAvailable, autolandCommand,
+  CARRIER_AIM_DISTANCE, RUNWAY_AIM_DISTANCE, approachSpeed, autolandAdvice, autolandCommand,
   createAutolandState, stallSpeed,
 } from './navigation/autoland';
 import type { LandingGuidance } from './navigation/landingGuidance';
 import { sampleTerrain } from './terrain/procedural';
 import type { Vec3 } from './core/math';
 import { getFollowWaypoint } from './flight/followGuidance';
+import { installViewportLayout } from './ui/viewport';
+import { GamepadPoller, type GamepadAction } from './ui/gamepad';
+import { assessAutoland } from './navigation/ils';
+import { MAX_AUTOLAND_STALL_SPEED } from './navigation/autoland';
+import type { LockState } from './combat/radarLock';
+import {
+  fuelEnduranceMin, fuelRangeKm, glideHeightM, glideSinkMps, ktToMs,
+  missileGameRangeM, msToKmh, msToKt, turnLoadFactor, turnRadiusM,
+} from './ui/flightMath';
 
 type Mode = 'loading' | 'menu' | 'flying' | 'paused' | 'crashed';
 
@@ -100,6 +109,10 @@ const tutorialCautionEl = $<HTMLElement>('tutorial-caution');
 const tutorialChapterEl = $<HTMLElement>('tutorial-chapter');
 const tutorialBodyEl = $<HTMLElement>('tutorial-body');
 const tutorialNextBtn = $<HTMLButtonElement>('tutorial-next');
+const tutorialCorrectionEl = $<HTMLElement>('tutorial-correction');
+const tutorialQuizEl = $<HTMLElement>('tutorial-quiz');
+const tutorialCalcEl = $<HTMLElement>('tutorial-calc');
+const tutorialFeedbackEl = $<HTMLElement>('tutorial-feedback');
 
 function fail(message: string): void {
   errorEl.hidden = false;
@@ -109,6 +122,7 @@ function fail(message: string): void {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 async function boot(): Promise<void> {
+  installViewportLayout();
   const params = new URLSearchParams(location.search);
   const forced: Backend | undefined = params.get('backend') === 'webgl2' ? 'webgl2' : undefined;
   const lastKey = ((): string | null => {
@@ -701,7 +715,7 @@ async function boot(): Promise<void> {
       hangarGrid.replaceChildren(rosterPanel, detail);
 
       const style = document.createElement('style');
-      style.textContent = '.hangar-layout{display:grid;grid-template-columns:minmax(155px,.62fr) minmax(0,2fr);gap:14px;min-height:520px;margin:14px 0}.hangar-roster{min-height:0;display:flex;flex-direction:column;border:1px solid rgba(125,255,154,.2);background:rgba(5,17,12,.55)}.hangar-roster-heading,.hangar-section-label{margin:0;padding:11px 12px;color:#8db9a1;font:10px ui-monospace,monospace;letter-spacing:.14em;border-bottom:1px solid rgba(125,255,154,.14)}.hangar-roster-list{overflow:auto;max-height:570px;padding:6px;display:flex;flex-direction:column;gap:4px}.hangar-roster-list button{width:100%;padding:10px 9px;text-align:left;font:11px ui-monospace,monospace;background:rgba(18,39,30,.65);border-color:rgba(125,255,154,.12);white-space:normal}.hangar-roster-list button.selected{color:#e3ffed;border-color:#8affb1;background:rgba(82,145,107,.3)}.hangar-detail{min-width:0;display:flex;flex-direction:column;gap:9px}.hangar-detail-heading h3{margin:0;color:#e5fff0;font-size:23px}.hangar-eyebrow,.hangar-section-label{padding:0;border:0;margin:0;color:#8db9a1;font:9px ui-monospace,monospace;letter-spacing:.16em}.hangar-role{margin:4px 0 0;color:#b3d5c0;font-size:12px}.hangar-viewer{position:relative;height:clamp(210px,34vh,330px);overflow:hidden;border:1px solid rgba(125,255,154,.24);border-radius:5px;background:radial-gradient(ellipse at 50% 45%,#1a3029,#07110f 76%)}.hangar-model-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.hangar-model-canvas:active{cursor:grabbing}.hangar-viewer-hint{position:absolute;right:10px;bottom:8px;color:rgba(193,224,205,.58);font:8px ui-monospace,monospace;pointer-events:none}.hangar-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.hangar-fact{padding:9px 8px;background:rgba(125,255,154,.045);border:1px solid rgba(125,255,154,.13);display:flex;flex-direction:column;gap:4px;min-width:0}.hangar-fact span{color:#8db9a1;font:8px ui-monospace,monospace;letter-spacing:.08em}.hangar-fact strong{color:#e6fff0;font:600 12px ui-monospace,monospace;overflow-wrap:anywhere}.hangar-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.hangar-metric-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px;color:#a6cbb4;font:9px ui-monospace,monospace}.hangar-metric-head strong{color:#e6fff0;font-weight:600}.hangar-metric-track{height:5px;background:rgba(255,255,255,.1);overflow:hidden;border-radius:4px}.hangar-metric-track i{display:block;height:100%;background:linear-gradient(90deg,#39765b,#a0f4b5);box-shadow:0 0 9px rgba(125,255,154,.25)}.hangar-description{margin:0;color:rgba(225,242,230,.78);font-size:12px;line-height:1.65}.hangar-features{margin:0;color:#9cc8aa;font:10px/1.6 ui-monospace,monospace}.hangar-use{width:100%;padding:12px}.hangar-use:disabled{opacity:.65;cursor:default}@media(max-width:720px),(max-height:520px){.hangar-layout{grid-template-columns:minmax(100px,.58fr) minmax(0,1.6fr);gap:7px;min-height:0}.hangar-roster-list{max-height:400px;padding:4px}.hangar-roster-list button{padding:8px 5px;font-size:9px}.hangar-detail-heading h3{font-size:17px}.hangar-viewer{height:190px}.hangar-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.hangar-metrics{grid-template-columns:1fr;gap:7px}.hangar-fact strong{font-size:10px}.hangar-section-label{font-size:8px}}@media(max-width:430px){.hangar-layout{grid-template-columns:94px minmax(0,1fr)}.hangar-viewer{height:165px}.hangar-roster-list button{font-size:8px}.hangar-detail-heading h3{font-size:15px}}';
+      style.textContent = '.hangar-layout{display:grid;grid-template-columns:minmax(155px,.62fr) minmax(0,2fr);gap:14px;min-height:520px;margin:14px 0}.hangar-roster{min-height:0;display:flex;flex-direction:column;border:1px solid rgba(125,255,154,.2);background:rgba(5,17,12,.55)}.hangar-roster-heading,.hangar-section-label{margin:0;padding:11px 12px;color:#8db9a1;font:10px ui-monospace,monospace;letter-spacing:.14em;border-bottom:1px solid rgba(125,255,154,.14)}.hangar-roster-list{overflow:auto;max-height:570px;padding:6px;display:flex;flex-direction:column;gap:4px}.hangar-roster-list button{width:100%;padding:10px 9px;text-align:left;font:11px ui-monospace,monospace;background:rgba(18,39,30,.65);border-color:rgba(125,255,154,.12);white-space:normal}.hangar-roster-list button.selected{color:#e3ffed;border-color:#8affb1;background:rgba(82,145,107,.3)}.hangar-detail{min-width:0;display:flex;flex-direction:column;gap:9px}.hangar-detail-heading h3{margin:0;color:#e5fff0;font-size:23px}.hangar-eyebrow,.hangar-section-label{padding:0;border:0;margin:0;color:#8db9a1;font:9px ui-monospace,monospace;letter-spacing:.16em}.hangar-role{margin:4px 0 0;color:#b3d5c0;font-size:12px}.hangar-viewer{position:relative;height:clamp(210px,34vh,330px);overflow:hidden;border:1px solid rgba(125,255,154,.24);border-radius:5px;background:radial-gradient(ellipse at 50% 45%,#1a3029,#07110f 76%)}.hangar-model-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.hangar-model-canvas:active{cursor:grabbing}.hangar-viewer-hint{position:absolute;right:10px;bottom:8px;color:rgba(193,224,205,.58);font:8px ui-monospace,monospace;pointer-events:none}.hangar-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.hangar-fact{padding:9px 8px;background:rgba(125,255,154,.045);border:1px solid rgba(125,255,154,.13);display:flex;flex-direction:column;gap:4px;min-width:0}.hangar-fact span{color:#8db9a1;font:8px ui-monospace,monospace;letter-spacing:.08em}.hangar-fact strong{color:#e6fff0;font:600 12px ui-monospace,monospace;overflow-wrap:anywhere}.hangar-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.hangar-metric-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px;color:#a6cbb4;font:9px ui-monospace,monospace}.hangar-metric-head strong{color:#e6fff0;font-weight:600}.hangar-metric-track{height:5px;background:rgba(255,255,255,.1);overflow:hidden;border-radius:4px}.hangar-metric-track i{display:block;height:100%;background:linear-gradient(90deg,#39765b,#a0f4b5);box-shadow:0 0 9px rgba(125,255,154,.25)}.hangar-description{margin:0;color:rgba(225,242,230,.78);font-size:12px;line-height:1.65}.hangar-features{margin:0;color:#9cc8aa;font:10px/1.6 ui-monospace,monospace}.hangar-use{width:100%;padding:12px}.hangar-use:disabled{opacity:.65;cursor:default}@media(max-width:720px),(max-height:520px){.hangar-layout{grid-template-columns:minmax(100px,.58fr) minmax(0,1.6fr);gap:7px;min-height:0}.hangar-roster-list{max-height:400px;padding:4px}.hangar-roster-list button{padding:8px 5px;font-size:9px}.hangar-detail-heading h3{font-size:17px}.hangar-viewer{height:190px}.hangar-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.hangar-metrics{grid-template-columns:1fr;gap:7px}.hangar-fact strong{font-size:10px}.hangar-section-label{font-size:8px}}@media(max-width:560px) and (orientation:portrait){.hangar-layout{grid-template-columns:minmax(0,1fr)}.hangar-roster-list{flex-direction:row;overflow-x:auto;max-height:none}.hangar-roster-list button{flex:0 0 auto;width:auto}.hangar-viewer{height:190px}}@media(max-width:430px) and (orientation:landscape){.hangar-layout{grid-template-columns:94px minmax(0,1fr)}.hangar-viewer{height:165px}.hangar-roster-list button{font-size:8px}.hangar-detail-heading h3{font-size:15px}}';
       document.head.append(style);
       hangarRoster.replaceChildren();
       for (const item of aircraftRegistry.list()) {
@@ -839,6 +853,9 @@ async function boot(): Promise<void> {
   const touch = new TouchControls(document.body);
   touch.show(true); // visibility is driven by body[data-mode] in CSS
   hud.compact = touchMode;
+  window.addEventListener('cfs:viewport', (event) => {
+    hud.compact = touchMode || (event as CustomEvent<{ compactHud?: boolean }>).detail?.compactHud === true;
+  });
   if (touchMode) {
     input.touch = touch.axes;
     touch.onThrottle = (v) => { input.setThrottle(v); noteManualThrottleInput(); };
@@ -870,7 +887,11 @@ async function boot(): Promise<void> {
     radar: document.body.dataset.showRadar === '1',
     autopilot: false,
     landingGuide: false,
+    gearDown: true,
+    autoland: false,
   };
+  let gamepadConnected = false;
+  let pendingTutorialStep: string | null = null;
   const setTutorialFlag = (flag: TutorialFlag, on: boolean): void => {
     tutorialFlags[flag] = on;
     tutorial.setFlag(flag, on);
@@ -880,7 +901,7 @@ async function boot(): Promise<void> {
   })());
   let tutorialChapter = 0;
   const makeTutorial = (chapter: number): Tutorial => {
-    const t = new Tutorial(chapterSteps(TUTORIAL_CHAPTERS[chapter], { afterburner: aircraft.hasAfterburner, touch: touchMode }));
+    const t = new Tutorial(chapterSteps(TUTORIAL_CHAPTERS[chapter], { afterburner: aircraft.hasAfterburner, touch: touchMode, gamepad: gamepadConnected }));
     t.setWaypoint(lastWaypoint);
     for (const [flag, on] of Object.entries(tutorialFlags)) t.setFlag(flag as TutorialFlag, on);
     return t;
@@ -906,8 +927,27 @@ async function boot(): Promise<void> {
   window.addEventListener('cfs:landing-guidance', (event) => {
     landingGuidance = (event as CustomEvent<LandingGuidance | null>).detail ?? null;
   });
-  const publishAutoland = (status: 'off' | 'ready' | 'engaged' | 'locked' | 'go-around', text: string): void => {
+  type AutolandStatus = 'off' | 'armed' | 'engaged' | 'captured' | 'locked' | 'go-around';
+  let lastAutolandStatus: AutolandStatus = 'off';
+  const publishAutoland = (status: AutolandStatus, text: string): void => {
+    lastAutolandStatus = status;
     window.dispatchEvent(new CustomEvent('cfs:autoland-state', { detail: { status, text } }));
+  };
+  /** Shared autoland eligibility (ils.ts): same answer for toggle, HUD and tutorial. */
+  const autolandEligibility = () => {
+    const g = landingGuidance;
+    const vStall = currentStallSpeed();
+    return assessAutoland({
+      hasGuidance: Boolean(g),
+      ils: g?.ils ?? null,
+      distanceAlong: g?.distanceAlong ?? 0,
+      lateralError: g?.lateralError ?? 0,
+      glideError: g?.glideError ?? 0,
+      speed: g?.speed ?? lastSnap?.airspeed ?? 0,
+      stallSpeed: vStall,
+      maxStallSpeed: MAX_AUTOLAND_STALL_SPEED,
+      approachSpeed: approachSpeed(vStall),
+    });
   };
   const currentStallSpeed = (): number => (lastSnap ? stallSpeed(aircraft.physics, lastSnap.fuel) : Number.NaN);
   let followTarget: { id: string; kind: string; alive: boolean; position: Vec3; velocity: Vec3 } | null = null;
@@ -949,6 +989,7 @@ async function boot(): Promise<void> {
     publishAutopilotState();
   };
   const disengageAutopilot = (): void => {
+    setTutorialFlag('autoland', false);
     if (!autopilot.enabled) return;
     autopilot.enabled = false;
     autopilot.mode = 'hold';
@@ -968,11 +1009,13 @@ async function boot(): Promise<void> {
       autopilot.targetId = null;
       autopilot.stickOverride = false;
       autopilot.throttleManual = false;
-    } else if (landingGuidance && landingGuidance.phase !== 'MISSED') {
-      // LANDING GUIDE is on: the autopilot becomes the blind-landing system.
-      const vStall = currentStallSpeed();
-      if (!autolandAvailable(vStall)) {
-        publishAutoland('locked', autolandAdvice(vStall));
+    } else if (landingGuidance) {
+      // LANDING GUIDE is on: the autopilot becomes the blind-landing system,
+      // but only when the shared ILS eligibility says the approach can be flown.
+      const eligibility = autolandEligibility();
+      if (!eligibility.armed) {
+        publishAutoland('locked', `AUTOLAND 未就緒：${eligibility.blockers[0]}`);
+        tutorial.setAutolandBlockers(eligibility.blockers);
         return;
       }
       autopilot.enabled = true;
@@ -983,6 +1026,8 @@ async function boot(): Promise<void> {
       autolandState = createAutolandState();
       if (visualGear < 0.5) window.dispatchEvent(new Event('cfs:gear-toggle'));
       publishAutoland('engaged', `AUTOLAND ENGAGED · ${landingGuidance.site.name}`);
+      setTutorialFlag('autoland', true);
+      tutorial.note('autoland-engaged');
     } else {
       autopilot.enabled = true;
       autopilot.mode = followTarget?.alive && followTarget.kind === 'air' ? 'follow' : 'hold';
@@ -1003,31 +1048,143 @@ async function boot(): Promise<void> {
       tutorialView = null;
     }
   };
+  // Interactive calculator widgets for the flight-math chapter.
+  let calcKind = '';
+  const renderCalculator = (kind: TutorialView['calculator']): void => {
+    if (!kind) {
+      tutorialCalcEl.hidden = true;
+      calcKind = '';
+      return;
+    }
+    tutorialCalcEl.hidden = false;
+    if (calcKind === kind) return;
+    calcKind = kind;
+    const fields: Record<string, Array<[string, string, number]>> = {
+      units: [['速度 m/s', 'ms', 100]],
+      fuel: [['燃油 kg', 'fuel', 3000], ['油耗 kg/min', 'burn', 60], ['速度 m/s', 'speed', 250]],
+      glide: [['距跑道頭 m', 'dist', 5000], ['速度 m/s', 'speed', 80]],
+      turn: [['坡度 °', 'bank', 45], ['速度 m/s', 'speed', 200]],
+      missile: [['規格射程 km', 'spec', 110], ['平均速度 m/s', 'speed', 800]],
+    };
+    const inputs = new Map<string, HTMLInputElement>();
+    const out = document.createElement('output');
+    out.className = 'tutorial-calc-out';
+    const update = (): void => {
+      const get = (id: string): number => Number(inputs.get(id)?.value) || 0;
+      out.textContent = kind === 'units'
+        ? `${get('ms')} m/s ＝ ${msToKt(get('ms')).toFixed(0)} KT ＝ ${msToKmh(get('ms')).toFixed(0)} km/h（${ktToMs(msToKt(get('ms'))).toFixed(0)} m/s 回算）`
+        : kind === 'fuel'
+          ? `續航 ${fuelEnduranceMin(get('fuel'), get('burn')).toFixed(0)} 分鐘 · 航程約 ${fuelRangeKm(get('fuel'), get('burn'), get('speed')).toFixed(0)} km`
+          : kind === 'glide'
+            ? `下滑道高度 ${glideHeightM(get('dist')).toFixed(0)} m · 下降率 ${glideSinkMps(get('speed')).toFixed(1)} m/s（${(glideSinkMps(get('speed')) * 197).toFixed(0)} ft/min）`
+            : kind === 'turn'
+              ? `${turnLoadFactor(get('bank')).toFixed(2)} G · 半徑 ${turnRadiusM(get('speed'), get('bank')).toFixed(0)} m`
+              : `遊戲射程 ${(missileGameRangeM(get('spec')) / 1000).toFixed(1)} km · 飛行約 ${(missileGameRangeM(get('spec')) / Math.max(1, get('speed'))).toFixed(1)} 秒`;
+    };
+    const nodes: HTMLElement[] = [];
+    for (const [label, id, value] of fields[kind]) {
+      const wrap = document.createElement('label');
+      wrap.className = 'tutorial-calc-field';
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.inputMode = 'decimal';
+      input.value = String(value);
+      input.setAttribute('aria-label', label);
+      input.addEventListener('input', update);
+      inputs.set(id, input);
+      wrap.append(document.createTextNode(label), input);
+      nodes.push(wrap);
+    }
+    tutorialCalcEl.replaceChildren(...nodes, out);
+    update();
+  };
+
+  let quizSig = '';
+  const renderQuiz = (v: TutorialView): void => {
+    if (!v.quiz) {
+      tutorialQuizEl.hidden = true;
+      quizSig = '';
+      return;
+    }
+    tutorialQuizEl.hidden = false;
+    const sig = v.quiz.question;
+    if (quizSig === sig) return;
+    quizSig = sig;
+    const question = document.createElement('p');
+    question.className = 'tutorial-quiz-q';
+    question.textContent = v.quiz.question;
+    const nodes: HTMLElement[] = [question];
+    if (v.quiz.choices) {
+      v.quiz.choices.forEach((choice, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ghost tutorial-quiz-choice';
+        btn.textContent = choice;
+        btn.addEventListener('click', () => { tutorial.answerQuiz(i); });
+        nodes.push(btn);
+      });
+    } else {
+      const row = document.createElement('div');
+      row.className = 'tutorial-quiz-row';
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.inputMode = 'decimal';
+      input.placeholder = v.quiz.unit ? `答案（${v.quiz.unit}）` : '答案';
+      input.setAttribute('aria-label', '練習題答案');
+      const submit = document.createElement('button');
+      submit.type = 'button';
+      submit.className = 'primary';
+      submit.textContent = '作答';
+      const answer = (): void => { tutorial.answerQuiz(Number(input.value)); };
+      submit.addEventListener('click', answer);
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') answer();
+      });
+      row.append(input, submit);
+      nodes.push(row);
+    }
+    tutorialQuizEl.replaceChildren(...nodes);
+  };
+
   const renderTutorial = (v: TutorialView): void => {
     const chapter = TUTORIAL_CHAPTERS[tutorialChapter];
     tutorialView = v;
     tutorialChapterEl.textContent = `第 ${tutorialChapter + 1} 章 · ${chapter.title}`;
     tutorialStepEl.textContent = v.done ? '完成' : `${v.index + 1} / ${v.total}`;
     tutorialTitleEl.textContent = v.title;
-    tutorialHintEl.textContent = touchMode ? v.touchHint : v.hint;
-    tutorialBodyEl.hidden = v.body.length === 0;
-    const sig = v.body.join('|');
+    tutorialHintEl.textContent = touchMode ? v.touchHint : gamepadConnected ? v.gamepadHint : v.hint;
+    const bodyLines = touchMode ? v.touchBody : v.body;
+    tutorialBodyEl.hidden = bodyLines.length === 0;
+    const sig = bodyLines.join('|');
     if (tutorialBodyEl.dataset.sig !== sig) {
       tutorialBodyEl.dataset.sig = sig;
-      tutorialBodyEl.replaceChildren(...v.body.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+      tutorialBodyEl.replaceChildren(...bodyLines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
     }
     tutorialBarEl.style.width = `${(v.progress * 100).toFixed(0)}%`;
     tutorialCautionEl.hidden = v.caution === null;
     if (v.caution) tutorialCautionEl.textContent = v.caution;
+    tutorialCorrectionEl.hidden = !v.correction;
+    if (v.correction) tutorialCorrectionEl.textContent = `↳ ${v.correction}`;
+    tutorialFeedbackEl.hidden = !v.feedback;
+    if (v.feedback) tutorialFeedbackEl.textContent = v.feedback;
+    renderQuiz(v);
+    renderCalculator(v.calculator);
     const hasNext = tutorialChapter < TUTORIAL_CHAPTERS.length - 1;
     tutorialNextBtn.hidden = !(v.kind === 'read' || (v.done && hasNext));
     tutorialNextBtn.textContent = v.kind === 'read' ? '下一頁 ▶（Enter）' : `下一章：${TUTORIAL_CHAPTERS[tutorialChapter + 1]?.title ?? ''} ▶`;
+    // Persist where the pilot is so the chapter page can offer 繼續/重看.
+    try {
+      localStorage.setItem('cfs.tutorial.progress', JSON.stringify({
+        chapter: chapter.id, index: v.index, done: v.done,
+      }));
+    } catch { /* storage optional */ }
     if (v.done && !doneChapters.has(chapter.id)) {
       doneChapters.add(chapter.id);
       try { localStorage.setItem('cfs.tutorial.done', JSON.stringify([...doneChapters])); } catch { /* storage optional */ }
       renderTutorialPage();
     }
-    // reading pages run on autopilot so the aircraft stays safe while the pilot reads
+    // reading/quiz pages run on autopilot so the aircraft stays safe while the pilot reads
     if (lastSnap && v.wantsAutopilot && !autopilot.enabled) {
       const a = attitudeFromQuat(lastSnap.orientation);
       autopilot.targetAltitude = Math.max(1500, lastSnap.altitude);
@@ -1113,6 +1270,10 @@ async function boot(): Promise<void> {
     look.reset();
     touch.reset();
     tutorial = makeTutorial(tutorialChapter);
+    if (pendingTutorialStep) {
+      tutorial.jumpTo(pendingTutorialStep);
+      pendingTutorialStep = null;
+    }
     tutorialView = null;
     tutorialHoldsAutopilot = false;
     tutorialEl.hidden = !tutorialOn;
@@ -1145,7 +1306,8 @@ async function boot(): Promise<void> {
     void withFade(beginFlight);
   };
 
-  const startTutorial = (chapter = 0): void => {
+  const startTutorial = (chapter = 0, stepId: string | null = null): void => {
+    pendingTutorialStep = stepId;
     if (mode !== 'menu') return;
     if (!summarizeLoadout(aircraft, selection).ok) {
       openSubpage(equipmentPage);
@@ -1457,7 +1619,23 @@ async function boot(): Promise<void> {
         enterImmersive();
         startTutorial(i);
       });
-      card.append(title, desc, note, go);
+      const jump = document.createElement('details');
+      jump.className = 'tutorial-jump';
+      const jumpSummary = document.createElement('summary');
+      jumpSummary.textContent = '跳到指定步驟重看';
+      jump.append(jumpSummary);
+      for (const step of chapterSteps(chapter, { afterburner: aircraft.hasAfterburner, touch: touchMode, gamepad: gamepadConnected })) {
+        const stepBtn = document.createElement('button');
+        stepBtn.type = 'button';
+        stepBtn.className = 'ghost tutorial-jump-step';
+        stepBtn.textContent = step.title;
+        stepBtn.addEventListener('click', () => {
+          enterImmersive();
+          startTutorial(i, step.id);
+        });
+        jump.append(stepBtn);
+      }
+      card.append(title, desc, note, go, jump);
       tutorialGrid.append(card);
     });
   };
@@ -1568,6 +1746,59 @@ async function boot(): Promise<void> {
     else if (mode === 'paused') resumeFlight();
   };
 
+  // ---- gamepad (standard mapping) alongside keyboard/touch ------------------------------
+  let gamepadCannonHeld = false;
+  const gamepad = new GamepadPoller({
+    onConnected: () => {
+      gamepadConnected = true;
+      tutorial.note('gamepad');
+      statusEl.textContent = '手把已連接：左搖桿俯仰/滾轉、右搖桿方向舵/油門、A 發射、Y 鎖定';
+    },
+    onAxes: (axes, dt) => {
+      input.gamepad = { pitch: axes.pitch, roll: axes.roll, yaw: axes.yaw };
+      if (Math.abs(axes.pitch) > 0.05 || Math.abs(axes.roll) > 0.05 || Math.abs(axes.yaw) > 0.05) {
+        noteManualStickInput();
+      }
+      if (mode === 'flying' && axes.throttleDelta !== 0) {
+        input.setThrottle(input.state.throttle + axes.throttleDelta * dt);
+        noteManualThrottleInput();
+      }
+      if (gamepadCannonHeld && mode === 'flying') {
+        window.dispatchEvent(new Event('cfs:cannon-trigger'));
+      }
+    },
+    onAction: (action: GamepadAction, pressed: boolean) => {
+      if (action === 'cannon') {
+        gamepadCannonHeld = pressed;
+        if (pressed) window.dispatchEvent(new Event('cfs:cannon-trigger'));
+        return;
+      }
+      if (!pressed) return;
+      tutorial.note('gamepad');
+      switch (action) {
+        case 'fire': window.dispatchEvent(new Event('cfs:missile-launch')); break;
+        case 'cycle-weapon': window.dispatchEvent(new Event('cfs:weapon-cycle')); break;
+        case 'chaff': window.dispatchEvent(new CustomEvent('cfs:countermeasure-request', { detail: { kind: 'chaff' } })); break;
+        case 'flare': window.dispatchEvent(new CustomEvent('cfs:countermeasure-request', { detail: { kind: 'flare' } })); break;
+        case 'cycle-target': window.dispatchEvent(new Event('cfs:cycle-target')); break;
+        case 'lock': document.querySelector<HTMLButtonElement>('#focus-state')?.click(); break;
+        case 'pause':
+          if (mode === 'flying') pauseFlight();
+          else if (mode === 'paused') resumeFlight();
+          break;
+        case 'recenter': tutorial.note('recenter'); look.recenter(); break;
+        case 'autopilot': window.dispatchEvent(new Event('cfs:autopilot-toggle')); break;
+        default: break;
+      }
+    },
+  });
+  gamepad.start();
+  window.addEventListener('gamepadconnected', () => { gamepadConnected = true; });
+  window.addEventListener('gamepaddisconnected', () => {
+    gamepadConnected = false;
+    input.gamepad = null;
+  });
+
   // ---- tutorial feeds: UI events and switch states -------------------------------------------
   window.addEventListener('cfs:waypoint', (e) => {
     const d = (e as CustomEvent<{ x: number; z: number; changed: boolean }>).detail;
@@ -1586,7 +1817,34 @@ async function boot(): Promise<void> {
   window.addEventListener('cfs:contact-focus', (e) => {
     if ((e as CustomEvent<{ focused: boolean }>).detail?.focused) tutorial.note('focus');
   });
+  window.addEventListener('cfs:radar-lock-state', (e) => {
+    tutorial.setLockState((e as CustomEvent<LockState>).detail ?? null);
+  });
+  window.addEventListener('cfs:landing-guidance', (e) => {
+    const g = (e as CustomEvent<LandingGuidance | null>).detail;
+    tutorial.setIlsState(g?.ils ?? null);
+    tutorial.setAutolandBlockers(autolandEligibility().blockers);
+  });
   window.addEventListener('cfs:equipment-fire', () => tutorial.note('fire'));
+  window.addEventListener('cfs:countermeasure', () => tutorial.note('countermeasure'));
+  window.addEventListener('cfs:equipment-select', () => tutorial.note('weapon-cycle'));
+  window.addEventListener('cfs:cannon-fire', () => tutorial.note('cannon'));
+  window.addEventListener('cfs:mfd-switch', () => tutorial.note('mfd'));
+  window.addEventListener('cfs:gear-toggle', () => tutorial.note('gear'));
+  window.addEventListener('cfs:gear-state', (e) => {
+    setTutorialFlag('gearDown', Boolean((e as CustomEvent<{ down?: boolean }>).detail?.down));
+  });
+  window.addEventListener('cfs:canopy-toggle', () => tutorial.note('canopy'));
+  window.addEventListener('cfs:autoland-state', (e) => {
+    const status = (e as CustomEvent<{ status?: string }>).detail?.status;
+    if (status === 'engaged' || status === 'captured') {
+      setTutorialFlag('autoland', true);
+      tutorial.note('autoland-engaged');
+    } else if (status === 'go-around') {
+      setTutorialFlag('autoland', false);
+      tutorial.note('go-around');
+    }
+  });
   window.addEventListener('cfs:landing-site-select', () => tutorial.note('landing-site'));
   window.addEventListener('cfs:landing-approach-state', (e) => {
     setTutorialFlag('landingGuide', Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active));
@@ -1688,15 +1946,20 @@ async function boot(): Promise<void> {
         }
         if (autopilot.mode === 'autoland') {
           const g = landingGuidance;
-          if (!g || g.phase === 'MISSED') {
+          if (!g || g.phase === 'MISSED' || (g.ils.goAroundReasons.length > 0 && g.distanceAlong < 2500 && g.distanceAlong > 0)) {
             // approach cancelled or missed: hold level and climb away instead of flying on blindly
             autopilot.mode = 'hold';
             autopilot.targetAltitude = Math.max(lastSnap.altitude, 600) + 200;
             autopilot.targetHeading = g ? g.course : attitude.heading;
             autopilot.throttle = 0.9;
-            publishAutoland('go-around', 'AUTOLAND OFF · GO AROUND');
+            publishAutoland('go-around', `AUTOLAND OFF · GO AROUND${g?.ils.goAroundReasons[0] ? '：' + g.ils.goAroundReasons[0] : ''}`);
+            setTutorialFlag('autoland', false);
+            tutorial.note('go-around');
             publishAutopilotState();
           } else {
+            if (g.ils.stable && lastAutolandStatus === 'engaged') {
+              publishAutoland('captured', `AUTOLAND CAPTURED · 穩定進場 ${g.site.name}`);
+            }
             const carrier = g.site.kind === 'carrier';
             const dt = lastAutolandAt ? Math.min(0.1, (now - lastAutolandAt) / 1000) : 1 / 60;
             lastAutolandAt = now;
@@ -1782,6 +2045,17 @@ async function boot(): Promise<void> {
           publishAutopilotState();
           setMode('crashed');
           crashedAtMs = now;
+        }
+        if (mode === 'flying' && landingGuidance && !autopilot.enabled) {
+          const eligibility = autolandEligibility();
+          const want = eligibility.armed ? 'armed' : 'locked';
+          if (lastAutolandStatus !== want) {
+            publishAutoland(want, eligibility.armed
+              ? `AUTOLAND ARMED · ${autolandAdvice(currentStallSpeed())}`
+              : `AUTOLAND 未就緒：${eligibility.blockers[0]}`);
+          }
+        } else if (mode === 'flying' && !landingGuidance && (lastAutolandStatus === 'armed' || lastAutolandStatus === 'locked')) {
+          publishAutoland('off', '');
         }
         if (tutorialOn && mode === 'flying') {
           renderTutorial(tutorial.update(snap));

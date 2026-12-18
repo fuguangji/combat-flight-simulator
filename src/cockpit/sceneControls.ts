@@ -50,11 +50,10 @@ export class CockpitSceneControls {
     this.style.dataset.cfs3dControls = 'true';
     this.style.textContent = `
       /* Flight telemetry belongs on the aircraft MFDs. Only mobile flight controls stay floating. */
+      /* DOM panels (radar/nav/landing/panel toggles) stay available in flight:
+         their own show/hide state controls them, and the tutorial + touch
+         pilots need them. Only the legacy cockpit shell stays hidden. */
       body[data-mode="flying"] #cockpit-shell,
-      body[data-mode="flying"] #navigation-display,
-      body[data-mode="flying"] #contact-status,
-      body[data-mode="flying"] #landing-guidance-ui,
-      body[data-mode="flying"] #panel-toggles,
       body[data-mode="flying"] #status,
       body[data-mode="crashed"] #cockpit-shell,
       body[data-mode="crashed"] #navigation-display,
@@ -74,8 +73,6 @@ export class CockpitSceneControls {
       body.touch[data-mode="flying"] #touch { display:block !important; }
       body.touch[data-mode="crashed"] #touch,
       body.touch[data-mode="paused"] #touch { display:none !important; }
-      body[data-mode="flying"] #tutorial-next,
-      body[data-mode="crashed"] #tutorial-next { display:none !important; }
       body[data-mode="flying"][data-pointer-locked="true"] #help { opacity:.18; }
     `;
 

@@ -38,14 +38,14 @@ export class NavigationDisplay {
   constructor() {
     const style = document.createElement('style');
     style.textContent = `
-      #navigation-display { position:fixed; z-index:6; left:max(12px,env(safe-area-inset-left)); top:calc(max(10px,env(safe-area-inset-top)) + 40px); width:min(245px,32vw); padding:9px 11px; box-sizing:border-box; border:1px solid rgba(125,255,154,.38); border-radius:5px; color:#d9f7e1; background:rgba(0,10,7,.76); backdrop-filter:blur(7px); font:10px ui-monospace,monospace; pointer-events:auto; }
+      #navigation-display { position:fixed; z-index:6; left:max(12px,env(safe-area-inset-left)); top:calc(max(10px,env(safe-area-inset-top)) + 40px); width:min(var(--panel-width,245px),42vw); padding:9px 11px; box-sizing:border-box; border:1px solid rgba(125,255,154,.38); border-radius:5px; color:#d9f7e1; background:rgba(0,10,7,.76); backdrop-filter:blur(7px); font:10px ui-monospace,monospace; pointer-events:auto; }
       #navigation-display .nav-title { display:flex; justify-content:space-between; color:#8effae; letter-spacing:.1em; }
       #navigation-display canvas { display:block; width:100%; height:104px; margin:7px 0; border:1px solid rgba(125,255,154,.2); background:#07140f; }
       #navigation-display .nav-data { display:grid; grid-template-columns:1fr 1fr; gap:5px; color:#9fc5ab; }
       #navigation-display .nav-buttons { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
       #navigation-display button { margin-top:7px; width:100%; padding:6px; border:1px solid rgba(125,255,154,.3); border-radius:3px; background:#10241a; color:#c9f4d5; font:10px ui-monospace,monospace; cursor:pointer; }
       #navigation-display button[data-active="true"] { color:#06130a; border-color:#7dff9a; background:#7dff9a; }
-      #landing-guidance-ui { position:fixed; z-index:6; top:max(12px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:min(430px,calc(100vw - 32px)); box-sizing:border-box; padding:8px 12px; border:1px solid rgba(125,255,154,.52); border-radius:5px; color:#ddffe6; background:rgba(0,12,8,.82); backdrop-filter:blur(7px); font:10px ui-monospace,Menlo,Consolas,monospace; pointer-events:none; }
+      #landing-guidance-ui { position:fixed; z-index:6; top:max(12px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:min(460px,calc(100vw - 20px)); box-sizing:border-box; padding:8px 12px; border:1px solid rgba(125,255,154,.52); border-radius:5px; color:#ddffe6; background:rgba(0,12,8,.82); backdrop-filter:blur(7px); font:10px ui-monospace,Menlo,Consolas,monospace; pointer-events:none; }
       #landing-guidance-ui[hidden] { display:none; }
       #landing-guidance-ui .landing-title { display:flex; justify-content:space-between; gap:10px; color:#7dff9a; font-weight:700; letter-spacing:.08em; }
       #landing-guidance-ui .landing-readouts { display:grid; grid-template-columns:repeat(3,1fr); gap:5px 10px; margin-top:6px; }
@@ -184,21 +184,18 @@ export class NavigationDisplay {
       const el = this.landingGuideRoot.querySelector<HTMLElement>(`#${id}`);
       if (el && el.textContent !== value) el.textContent = value;
     };
-    const loc = Math.abs(guidance.lateralError) <= 35
-      ? 'LOC CENTER'
-      : `LOC ${guidance.lateralError > 0 ? 'LEFT' : 'RIGHT'} ${Math.round(Math.abs(guidance.lateralError))} m`;
-    const glide = Math.abs(guidance.glideError) <= 25
-      ? `G/S ON · ${Math.round(guidance.targetAltitude)} m`
-      : `G/S ${guidance.glideError > 0 ? 'HIGH' : 'LOW'} ${signed(guidance.glideError)}`;
+    const ils = guidance.ils;
+    const loc = `LOC ${ils.locDots >= 0 ? '+' : ''}${ils.locDots.toFixed(1)}◆ ${signed(guidance.lateralError)}`;
+    const glide = `G/S ${ils.gsDots >= 0 ? '+' : ''}${ils.gsDots.toFixed(1)}◆ ${signed(guidance.glideError)}`;
     set('landing-site-name', `APPROACH · ${approach.site.name}`);
-    set('landing-phase', guidance.phase);
+    set('landing-phase', `ILS ${ils.phase.toUpperCase()} · DH ${ils.decisionHeightM}m`);
     set('landing-range', `THR ${(guidance.distanceToThreshold / 1000).toFixed(1)} km`);
     set('landing-course', `COURSE ${heading(guidance.course)}`);
     set('landing-heading', `HDG ${heading(state.heading)} · Δ${headingDelta}`);
     set('landing-localizer', loc);
     set('landing-glideslope', glide);
     set('landing-speed', `${Math.round(guidance.speed * 1.943844)} KT · VS ${Math.round(guidance.verticalSpeed)} m/s`);
-    set('landing-advice', landingAdvice(guidance, getAircraftTraits(document.body.dataset.aircraft ?? '')));
+    set('landing-advice', `${ils.advice}（${landingAdvice(guidance, getAircraftTraits(document.body.dataset.aircraft ?? ''))}）`);
     this.landingGuideRoot.hidden = false;
     window.dispatchEvent(new CustomEvent<LandingGuidance>('cfs:landing-guidance', { detail: guidance }));
   }

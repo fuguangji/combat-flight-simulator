@@ -23,6 +23,8 @@ export class KeyboardControls {
   private readonly down = new Set<string>();
   /** Added to the keyboard axes (virtual stick / rudder on touch devices). */
   touch: { pitch: number; roll: number; yaw: number } | null = null;
+  /** Added to the keyboard axes (gamepad sticks, standard mapping). */
+  gamepad: { pitch: number; roll: number; yaw: number } | null = null;
   private readonly kb = { pitch: 0, roll: 0, yaw: 0 };
 
   constructor(startThrottle: number) {
@@ -73,9 +75,10 @@ export class KeyboardControls {
     kb.roll = this.axis(kb.roll, k.has('ArrowLeft'), k.has('ArrowRight'), dt);
     kb.yaw = this.axis(kb.yaw, k.has('KeyA'), k.has('KeyD'), dt);
     const t = this.touch;
-    s.pitch = clamp(kb.pitch + (t?.pitch ?? 0), -1, 1);
-    s.roll = clamp(kb.roll + (t?.roll ?? 0), -1, 1);
-    s.yaw = clamp(kb.yaw + (t?.yaw ?? 0), -1, 1);
+    const g = this.gamepad;
+    s.pitch = clamp(kb.pitch + (t?.pitch ?? 0) + (g?.pitch ?? 0), -1, 1);
+    s.roll = clamp(kb.roll + (t?.roll ?? 0) + (g?.roll ?? 0), -1, 1);
+    s.yaw = clamp(kb.yaw + (t?.yaw ?? 0) + (g?.yaw ?? 0), -1, 1);
     if (k.has('KeyW')) s.throttle = clamp(s.throttle + 0.4 * dt, 0, 1);
     if (k.has('KeyS')) s.throttle = clamp(s.throttle - 0.4 * dt, 0, 1);
   }

@@ -28,7 +28,8 @@ export class CockpitMfd {
   private rightMode: RightMode = 'RADAR';
   private snapshot: AircraftSnapshot | null = null;
   private heading = 0;
-  private landing: { phase?: string; distanceToThreshold?: number; targetAltitude?: number; speed?: number; verticalSpeed?: number; lateralError?: number; glideError?: number } | null = null;
+  private landing: { phase?: string; distanceToThreshold?: number; distanceAlong?: number; targetAltitude?: number; speed?: number; verticalSpeed?: number; lateralError?: number; glideError?: number; ils?: { locDots: number; gsDots: number; phase: string; stable: boolean; advice: string } } | null = null;
+  private lock: { phase?: string; quality?: number; rangeM?: number; closureMps?: number; targetId?: string | null } | null = null;
   private lastDraw = -Infinity;
   private sensorSweep = 0;
   private disposed = false;
@@ -77,6 +78,8 @@ export class CockpitMfd {
     window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
     window.addEventListener('cfs:landing-guidance', this.onLandingGuidance);
     window.addEventListener('cfs:autoland-state', this.onAutoland);
+    window.addEventListener('cfs:radar-lock-state', this.onLockState);
+    window.addEventListener('cfs:mfd-page', this.onMfdPage);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('cfs:flight-start', this.onFlightStart);
     window.addEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
@@ -107,11 +110,13 @@ export class CockpitMfd {
     if (hit.object === this.leftScreen) {
       if (y < 264) return false;
       this.leftMode = x < 256 ? 'MAP' : 'POD';
+      window.dispatchEvent(new Event('cfs:mfd-switch'));
       this.frame();
       return true;
     }
     if (y >= 250 && y < 278) {
       this.rightMode = x < 256 ? 'RADAR' : 'FLIGHT';
+      window.dispatchEvent(new Event('cfs:mfd-switch'));
       this.frame();
       return true;
     }
@@ -175,6 +180,21 @@ export class CockpitMfd {
     this.autolandUntil = performance.now() + 6000;
   };
 
+  private onLockState = (event: Event): void => {
+    this.lock = (event as CustomEvent<typeof this.lock>).detail;
+    this.frame();
+  };
+
+  private onMfdPage = (event: Event): void => {
+    const page = (event as CustomEvent<{ page?: string }>).detail?.page;
+    if (page === 'map') this.leftMode = 'MAP';
+    else if (page === 'pod') this.leftMode = 'POD';
+    else if (page === 'radar') this.rightMode = 'RADAR';
+    else if (page === 'flight') this.rightMode = 'FLIGHT';
+    else return;
+    this.frame();
+  };
+
   private onLandingGuidance = (event: Event): void => {
     this.landing = (event as CustomEvent<typeof this.landing>).detail;
     if (this.landing) {
@@ -192,6 +212,7 @@ export class CockpitMfd {
     else if (event.code === 'Digit3' || event.code === 'KeyB') this.rightMode = 'RADAR';
     else if (event.code === 'Digit4') this.rightMode = 'FLIGHT';
     else return;
+    window.dispatchEvent(new Event('cfs:mfd-switch'));
     this.frame();
   };
 
@@ -363,17 +384,17 @@ export class CockpitMfd {
     ctx.font = 'bold 14px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillText(s.stallWarning ? 'STALL WARNING' : s.afterburner ? 'ENGINE BOOST' : 'FLIGHT NORMAL', 26, 246);
-    if (this.landing) {
+    if (this.landing?.ils) {
+      const ils = this.landing.ils;
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#ffc56b';
-      ctx.font = '12px ui-monospace, monospace';
-      ctx.fillText(`APPROACH ${this.landing.phase ?? ''} · ${((this.landing.distanceToThreshold ?? 0) / 1000).toFixed(1)} KM`, 488, 246);
-    }
-    if (this.autolandText && performance.now() < this.autolandUntil) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = this.autolandText.includes('LOCKED') ? '#ff9a7a' : '#8dffb8';
-      ctx.font = 'bold 13px ui-monospace, monospace';
-      ctx.fillText(this.autolandText, 256, 266);
+      ctx.fillStyle = ils.stable ? '#8dffb8' : '#ffc56b';
+      ctx.font = 'bold 12px ui-monospace, monospace';
+      ctx.fillText(`ILS ${ils.phase.toUpperCase()} LOC ${ils.locDots.toFixed(1)}◆ G/S ${ils.gsDots.toFixed(1)}◆ · ${(((this.landing.distanceAlong ?? this.landing.distanceToThreshold) ?? 0) / 1000).toFixed(1)} KM`, 488, 246);
+    } else if (this.autolandText && performance.now() < this.autolandUntil) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = this.autolandText.includes('LOCKED') || this.autolandText.includes('未') ? '#ff9a7a' : '#8dffb8';
+      ctx.font = 'bold 12px ui-monospace, monospace';
+      ctx.fillText(this.autolandText.slice(0, 44), 488, 246);
     }
   }
 
@@ -405,10 +426,20 @@ export class CockpitMfd {
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, radius, -0.22, 0.22); ctx.closePath(); ctx.fill();
       ctx.restore();
     }
-    ctx.fillStyle = '#a8ffc9';
-    ctx.font = 'bold 14px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('RADAR FEED LINKED', 256, 244);
+    if (this.lock?.targetId && this.lock.phase !== 'search') {
+      ctx.fillStyle = this.lock.phase === 'locked' ? '#8dffb8' : '#ffc56b';
+      ctx.font = 'bold 14px ui-monospace, monospace';
+      ctx.fillText(`${this.lock.targetId} ${(this.lock.phase ?? '').toUpperCase()} ${Math.round((this.lock.quality ?? 0) * 100)}% · ${((this.lock.rangeM ?? 0) / 1000).toFixed(1)} KM · ${Math.round(this.lock.closureMps ?? 0)} m/s`, 256, 244);
+    } else if (this.landing?.ils) {
+      ctx.fillStyle = '#ffc56b';
+      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.fillText(`ILS ${this.landing.ils.phase.toUpperCase()} LOC ${this.landing.ils.locDots.toFixed(1)}◆ G/S ${this.landing.ils.gsDots.toFixed(1)}◆`, 256, 244);
+    } else {
+      ctx.fillStyle = '#a8ffc9';
+      ctx.font = 'bold 14px ui-monospace, monospace';
+      ctx.fillText('RADAR FEED LINKED', 256, 244);
+    }
   }
 
   dispose(): void {
@@ -416,6 +447,8 @@ export class CockpitMfd {
     window.removeEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
     window.removeEventListener('cfs:landing-guidance', this.onLandingGuidance);
     window.removeEventListener('cfs:autoland-state', this.onAutoland);
+    window.removeEventListener('cfs:radar-lock-state', this.onLockState);
+    window.removeEventListener('cfs:mfd-page', this.onMfdPage);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('cfs:flight-start', this.onFlightStart);
     window.removeEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);

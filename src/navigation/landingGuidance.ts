@@ -1,6 +1,9 @@
 import { CARRIER, LANDING, RUNWAYS, SITE_MARKERS, type SiteMarker } from '../world/sites';
 import type { Vec3 } from '../core/math';
 import { carrierLandingTolerance, type AircraftTraits } from '../aircraft/traits';
+import { evaluateIls, type IlsState } from './ils';
+
+export type { IlsState } from './ils';
 
 const DEG = Math.PI / 180;
 const GLIDE_ANGLE = 3 * DEG;
@@ -41,6 +44,11 @@ export interface LandingGuidance {
   verticalSpeed: number;
   targetSinkRate: number;
   phase: 'INTERCEPT' | 'FINAL' | 'OVER THRESHOLD' | 'MISSED';
+  /** Landing surface height (carrier deck / 0) and height above it. */
+  surfaceHeight: number;
+  heightAboveSurface: number;
+  /** ILS needle deviation / capture / stability / go-around state (ils.ts). */
+  ils: IlsState;
 }
 
 const wrapPi = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -97,6 +105,9 @@ export function calculateLandingGuidance(approach: LandingApproach, state: Landi
         ? 'OVER THRESHOLD'
         : 'MISSED';
 
+  const glideError = state.altitude - targetAltitude;
+  const headingError = wrapPi(approach.course - state.heading);
+  const heightAboveSurface = state.altitude - approach.surfaceHeight;
   return {
     site: approach.site,
     course: approach.course,
@@ -104,17 +115,32 @@ export function calculateLandingGuidance(approach: LandingApproach, state: Landi
     distanceAlong,
     lateralError,
     targetAltitude,
-    glideError: state.altitude - targetAltitude,
-    headingError: wrapPi(approach.course - state.heading),
+    glideError,
+    headingError,
     speed: state.speed,
     verticalSpeed: state.verticalSpeed,
     targetSinkRate: -state.speed * Math.sin(GLIDE_ANGLE),
     phase,
+    surfaceHeight: approach.surfaceHeight,
+    heightAboveSurface,
+    ils: evaluateIls({
+      distanceAlong,
+      lateralError,
+      glideError,
+      headingError,
+      speed: state.speed,
+      verticalSpeed: state.verticalSpeed,
+      heightAboveSurface,
+      phase,
+      siteKind: approach.site.kind,
+      speedLimit: LANDING.maxSpeed,
+    }),
   };
 }
 
 export function landingAdvice(guidance: LandingGuidance, traits?: AircraftTraits): string {
   if (guidance.phase === 'MISSED') return 'MISSED APPROACH · CLIMB AND RE-ENTER';
+  if (guidance.ils?.goAroundReasons.length) return 'GO AROUND · UNSTABLE APPROACH';
   // Carrier airframes (Pelagia-9 / Vespa-18, tailhook) tolerate a faster,
   // steeper deck approach than a generic airframe.
   const speedLimit = guidance.site.kind === 'carrier' && traits

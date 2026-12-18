@@ -66,6 +66,10 @@ export class TouchControls {
         <button type="button" class="t-btn t-right" data-dir="right" aria-label="向右滾轉">▶<small>右滾</small></button>
         <button type="button" class="t-btn t-down" data-dir="down" aria-label="機頭拉起">▼<small>拉</small></button>
       </div>
+      <div class="t-top">
+        <button type="button" class="t-btn small" data-recenter aria-label="視角回正">⌖</button>
+        <button type="button" class="t-btn small" data-pause aria-label="暫停">❚❚</button>
+      </div>
       <div class="t-throttle" role="slider" aria-label="油門" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
         <span class="t-throttle-title">THR</span>
         <span class="t-ab"></span><span class="t-fill"></span><span class="t-handle"></span>
@@ -124,6 +128,8 @@ export class TouchControls {
       b.addEventListener('lostpointercapture', up);
     });
 
+    this.root.querySelector('[data-pause]')?.addEventListener('click', () => this.onPause?.());
+    this.root.querySelector('[data-recenter]')?.addEventListener('click', () => this.onRecenter?.());
     // Aircraft-system switches are physical 3D controls; this panel is for the flight axes/throttle.
   }
 

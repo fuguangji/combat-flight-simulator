@@ -6,6 +6,10 @@ import type { AircraftSnapshot } from '../physics/stateLayout';
 import { CombatSimulation, PLAYER_TARGET_ID, distanceBetween, launchEnvelope, type CombatContact, type CombatTargetKind, type DecoyKind } from './simulation';
 import { getMissileDefinition, resolveWeaponId } from './missileCatalog';
 import { checkLaunchLock, irLockRangeM } from './guidance/seekerState';
+import {
+  closureRate, evaluateLock, isLockOptionalMode, stepLockQuality,
+  type LockInput, type LockState,
+} from './radarLock';
 import { cannonTriggerIntervalSeconds, getCannonDefinition } from './cannonCatalog';
 import { getAircraftTraits, sweepAngleDeg, thermalState } from '../aircraft/traits';
 import { resolveAircraftEffects, validatePodLoadout, type ResolvedAircraftEffects } from '../aircraft/pods';
@@ -61,7 +65,12 @@ export class ArcadeProjectileSystem {
   private loadedCounts: Record<EquipmentId, number> = { ...this.ammo };
   private cooldowns: Record<EquipmentId, number> = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, 0]));
   private selectedTargetId: string | null = null;
-  private focused = false;
+  /** Pilot requested lock; `focused` (established) is derived from lock quality. */
+  private lockRequested = false;
+  private lockQuality = 0;
+  private lockState: LockState | null = null;
+  private lastLockSignature = '';
+  private get focused(): boolean { return this.lockState?.established ?? false; }
   private landingSiteId: string | null = null;
   private landingSiteIndex = 0;
   private initialized = false;
@@ -111,11 +120,14 @@ export class ArcadeProjectileSystem {
       <div class="dashboard-readout" id="dashboard-readout"></div>
       <div class="dashboard-controls">
         <button type="button" data-fire>MISSILE / 導彈發射</button>
+        <button type="button" data-cannon>CANNON 機炮 (G)</button>
+        <button type="button" data-lock>鎖定 LOCK</button>
         <button type="button" data-weapon-cycle>切換彈種 (Q)</button>
         <button type="button" data-chaff>CHAFF 干擾絲 (X)</button>
         <button type="button" data-flare>FLARE 熱焰彈 (Z)</button>
         <button type="button" data-autopilot>自動駕駛：OFF</button>
       </div>
+      <div class="dashboard-lock" id="lock-readout">雷達：搜尋中</div>
       <div class="dashboard-note" id="combat-feedback">F 發射 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標</div>
     `;
     this.status = document.createElement('div');
@@ -126,6 +138,11 @@ export class ArcadeProjectileSystem {
       <div class="combat-section"><small>CONTACTS / 接觸點</small><div class="contact-actions" id="contact-actions"></div></div>
       <div class="combat-section"><small>LANDING BEACONS / 降落信標</small><div class="landing-beacon-actions" id="landing-beacon-actions"><button type="button" data-landing-prev aria-label="上一個降落信標">上一則</button><span id="landing-beacon-current">選取設施</span><button type="button" data-landing-next aria-label="下一個降落信標">下一則</button></div></div>
       <div class="combat-focus"><span id="contact-name">等待雷達接觸</span><button type="button" id="focus-state" data-focus>鎖定</button></div>
+      <div class="combat-lock" id="lock-state">SEARCH 搜尋中</div>
+      <div class="radar-config">
+        <label>雷達範圍 <span id="radar-range-out">20 km</span><input id="radar-range" type="range" min="2" max="80" step="1" value="20" aria-label="雷達範圍"></label>
+        <label>靈敏度 <span id="radar-sens-out">50%</span><input id="radar-sens" type="range" min="10" max="100" step="1" value="50" aria-label="雷達靈敏度"></label>
+      </div>
       <div class="combat-hint" id="radar-hint">目標：選取並鎖定後發射；機場／航艦：點選信標開始進場導引。</div>
     `;
     this.reticle = document.createElement('div');
@@ -142,6 +159,8 @@ export class ArcadeProjectileSystem {
       const target = event.target;
       if (!(target instanceof HTMLButtonElement)) return;
       if (target.hasAttribute('data-fire')) this.launch();
+      if (target.hasAttribute('data-cannon')) this.cannonBurstUntil = performance.now() + 600;
+      if (target.hasAttribute('data-lock')) this.toggleFocus();
       if (target.hasAttribute('data-weapon-cycle')) this.cycleWeapon();
       if (target.hasAttribute('data-chaff')) this.dispenseCountermeasure('chaff');
       if (target.hasAttribute('data-flare')) this.dispenseCountermeasure('flare');
@@ -156,6 +175,22 @@ export class ArcadeProjectileSystem {
       if (target.dataset.contactId) this.selectContact(target.dataset.contactId);
       if (target.hasAttribute('data-focus')) this.toggleFocus();
     });
+    const radarRangeInput = this.status.querySelector<HTMLInputElement>('#radar-range');
+    const radarSensInput = this.status.querySelector<HTMLInputElement>('#radar-sens');
+    const applyRadarConfig = (): void => {
+      const rangeKm = Number(radarRangeInput?.value ?? 20);
+      const sens = Number(radarSensInput?.value ?? 50);
+      this.radarRange = clamp(rangeKm * 1000, 2000, 80_000);
+      this.radarSensitivity = clamp(sens / 100, 0.1, 1);
+      const rangeOut = this.status.querySelector<HTMLElement>('#radar-range-out');
+      const sensOut = this.status.querySelector<HTMLElement>('#radar-sens-out');
+      if (rangeOut) rangeOut.textContent = `${rangeKm} km`;
+      if (sensOut) sensOut.textContent = `${sens}%`;
+      this.lastUiSignature = '';
+      this.updatePanel(true);
+    };
+    radarRangeInput?.addEventListener('input', applyRadarConfig);
+    radarSensInput?.addEventListener('input', applyRadarConfig);
     this.landingSiteIndex = Math.max(0, SITE_MARKERS.findIndex((site) => site.id === this.landingSiteId));
     this.renderLandingBeacon();
     window.addEventListener('cfs:flight-start', () => this.resetFlight());
@@ -181,6 +216,11 @@ export class ArcadeProjectileSystem {
       this.updatePanel(true);
     });
     window.addEventListener('cfs:missile-launch', () => this.launch());
+    window.addEventListener('cfs:cycle-target', () => this.cycleContact());
+    window.addEventListener('cfs:countermeasure-request', (event) => {
+      const kind = (event as CustomEvent<{ kind?: string }>).detail?.kind;
+      if (kind === 'chaff' || kind === 'flare') this.dispenseCountermeasure(kind);
+    });
     window.addEventListener('cfs:weapon-cycle', () => this.cycleWeapon());
     window.addEventListener('cfs:loadout-change', () => {
       if (document.body.dataset.mode !== 'flying') this.applyLoadoutAmmo();
@@ -201,6 +241,10 @@ export class ArcadeProjectileSystem {
       const config = (event as CustomEvent<{ rangeKm?: number; sensitivity?: number }>).detail;
       if (Number.isFinite(config?.rangeKm)) this.radarRange = clamp(config.rangeKm! * 1000, 2000, 80_000);
       if (Number.isFinite(config?.sensitivity)) this.radarSensitivity = clamp(config.sensitivity!, 0.1, 1);
+      const rangeInput = this.status.querySelector<HTMLInputElement>('#radar-range');
+      const sensInput = this.status.querySelector<HTMLInputElement>('#radar-sens');
+      if (rangeInput) rangeInput.value = String(Math.round(this.radarRange / 1000));
+      if (sensInput) sensInput.value = String(Math.round(this.radarSensitivity * 100));
       this.lastUiSignature = '';
     });
     window.addEventListener('cfs:autopilot-state', (event) => {
@@ -341,7 +385,9 @@ export class ArcadeProjectileSystem {
     this.disposeAirEntities();
     this.initialized = false;
     this.selectedTargetId = null;
-    this.focused = false;
+    this.lockRequested = false;
+    this.lockQuality = 0;
+    this.lockState = null;
     this.cannonHeld = false;
     this.cannonBurstUntil = 0;
     this.cannonAccumulator = 0;
@@ -391,10 +437,12 @@ export class ArcadeProjectileSystem {
       this.lastSimTime = snapshot.time;
       this.selectedTargetId = this.simulation.contacts.find((c) => c.faction === 'hostile')?.id
         ?? this.simulation.contacts[0]?.id ?? null;
-      this.focused = false;
+      this.lockRequested = false;
+      this.lockQuality = 0;
       this.lastUiSignature = '';
     }
 
+    this.latestSnapshot = snapshot;
     if (mode === 'flying') {
       const dt = clamp(snapshot.time - this.lastSimTime, 0, 0.05);
       this.lastSimTime = snapshot.time;
@@ -402,6 +450,7 @@ export class ArcadeProjectileSystem {
         throttle: snapshot.throttle,
         afterburner: snapshot.afterburner,
       });
+      this.refreshLockState(dt);
       this.updateMissileSupport();
       this.updateTraitState(snapshot);
       this.simulation.update(dt);
@@ -871,7 +920,8 @@ export class ArcadeProjectileSystem {
     const contact = this.simulation.getContact(id);
     if (!contact) return;
     this.selectedTargetId = id;
-    this.focused = false;
+    this.lockRequested = false;
+    this.lockQuality = 0;
     this.dispatchFocus();
     this.setMessage(`${contact.id} · ${contact.className} 已選取`, 1400);
     this.lastUiSignature = '';
@@ -891,35 +941,100 @@ export class ArcadeProjectileSystem {
       this.setMessage('無有效接觸點', 1600);
       return;
     }
-    if (!this.withinRadarRange(contact)) {
-      this.setMessage('目標超出目前雷達範圍', 1800);
+    if (!this.lockRequested && !this.withinRadarRange(contact)) {
+      this.setMessage('目標超出目前雷達範圍，接近後再鎖定', 1800);
       return;
     }
-    this.focused = !this.focused;
+    this.lockRequested = !this.lockRequested;
+    if (!this.lockRequested) this.lockQuality = 0;
+    this.refreshLockState(0);
     this.dispatchFocus();
-    this.setMessage(this.focused ? `${contact.id} · LOCK` : '鎖定解除', 1400);
+    this.setMessage(this.lockRequested ? `${contact.id} · 鎖定中…` : '鎖定解除', 1400);
     this.lastUiSignature = '';
     this.updatePanel(true);
+  }
+
+  /** Lock geometry for the selected contact, fed to the shared state machine. */
+  private lockInput(contact: CombatContact | undefined): LockInput {
+    const snap = this.latestSnapshot;
+    const spec = EQUIPMENT[this.equipment];
+    if (!contact || !snap) {
+      return {
+        hasSelection: false, alive: false, friendly: false, lockRequested: false,
+        rangeM: 0, radarRangeM: this.effectiveRadarRange(), offBoresightDeg: 0,
+        closureMps: 0, kind: 'air', equipmentMatches: false,
+      };
+    }
+    const forward = quatRotate(snap.orientation, [1, 0, 0]);
+    const los = relative(contact.position, snap.position);
+    const losLength = Math.hypot(los[0], los[1], los[2]) || 1;
+    const offBoresightDeg = (Math.acos(clamp(
+      (forward[0] * los[0] + forward[1] * los[1] + forward[2] * los[2]) / losLength, -1, 1,
+    )) * 180) / Math.PI;
+    let radarRangeM = this.effectiveRadarRange();
+    if (contact.kind === 'ground') radarRangeM *= this.playerEffects().groundLockRangeFactor;
+    else radarRangeM *= contact.enemyRadarLockRangeFactor;
+    return {
+      hasSelection: true,
+      alive: contact.alive,
+      friendly: contact.faction === 'friendly',
+      lockRequested: this.lockRequested,
+      rangeM: distanceBetween(contact.position, snap.position),
+      radarRangeM,
+      offBoresightDeg,
+      closureMps: closureRate(snap.position, snap.velocity, contact.position, contact.velocity),
+      kind: contact.kind,
+      equipmentMatches: spec ? this.equipmentKind(spec.category) === contact.kind : false,
+    };
+  }
+
+  /**
+   * Advance + publish the shared lock state. HUD, MFD, dashboard and the
+   * tutorial all read this one object (cfs:radar-lock-state).
+   */
+  private refreshLockState(dt: number): void {
+    const contact = this.selectedContact();
+    const input = this.lockInput(contact);
+    this.lockQuality = stepLockQuality(this.lockQuality, input, dt);
+    const prevPhase = this.lockState?.phase;
+    this.lockState = evaluateLock(input, this.lockQuality);
+    const s = this.lockState;
+    const signature = [s.phase, Math.round(s.quality * 20), this.selectedTargetId,
+      Math.round(s.rangeM / 100), Math.round(s.closureMps / 10)].join('|');
+    if (signature !== this.lastLockSignature) {
+      this.lastLockSignature = signature;
+      window.dispatchEvent(new CustomEvent('cfs:radar-lock-state', {
+        detail: {
+          ...s,
+          targetId: this.selectedTargetId,
+          kind: contact?.kind ?? null,
+          faction: contact?.faction ?? null,
+          className: contact?.className ?? null,
+          lockRequested: this.lockRequested,
+        },
+      }));
+      if (s.phase === 'locked' && prevPhase !== 'locked') {
+        this.setMessage(`${this.selectedTargetId} · LOCK 已鎖定`, 1400);
+        this.dispatchFocus();
+      } else if (prevPhase === 'locked' && s.phase !== 'locked') {
+        this.setMessage('鎖定遺失 · ' + s.advice, 1800);
+        this.dispatchFocus();
+      }
+      this.lastUiSignature = '';
+    }
   }
 
   private dispatchFocus(): void {
     window.dispatchEvent(new CustomEvent('cfs:contact-select', {
       detail: { id: this.selectedTargetId, index: this.simulation.contacts.findIndex((item) => item.id === this.selectedTargetId) },
     }));
-    window.dispatchEvent(new CustomEvent('cfs:contact-focus', { detail: { focused: this.focused } }));
+    window.dispatchEvent(new CustomEvent('cfs:contact-focus', { detail: { focused: this.focused, lockRequested: this.lockRequested, phase: this.lockState?.phase ?? 'search' } }));
   }
 
   private withinRadarRange(contact: CombatContact): boolean {
     if (!this.latestSnapshot) return false;
-    let maxRange = this.effectiveRadarRange();
-    if (contact.kind === 'ground') {
-      // Targeting pod stretches the air-to-ground lock range.
-      maxRange *= this.playerEffects().groundLockRangeFactor;
-    } else {
-      // Stealth / EW airframes compress the range at which they can be locked.
-      maxRange *= contact.enemyRadarLockRangeFactor;
-    }
-    return distanceBetween(contact.position, this.latestSnapshot.position) <= maxRange;
+    const input = this.lockInput(contact);
+    return input.rangeM <= input.radarRangeM;
   }
 
   /** Feed live designation / illumination / datalink support to own missiles. */
@@ -972,9 +1087,7 @@ export class ArcadeProjectileSystem {
     // Lock requirements differ per guidance mode: LOAL IR, datalink and
     // coordinate weapons may launch on a selected contact without the
     // shooter's own lock; LOBL IR and laser weapons may not.
-    const lockOptional = mode === 'ir-imaging-loal' || mode === 'gps-ins-glide'
-      || mode === 'hypersonic-glide' || mode === 'sea-skim-dual' || mode === 'passive-radiation'
-      || (mode === 'datalink-dual' && wingman);
+    const lockOptional = isLockOptionalMode(mode, wingman);
     if (!this.selectedTargetId || (!this.focused && !lockOptional)) {
       this.setMessage(mode === 'datalink-dual'
         ? '請先鎖定，或等待僚機數據鏈目標'
@@ -989,7 +1102,9 @@ export class ArcadeProjectileSystem {
       return;
     }
     if (!contact?.alive || !this.withinRadarRange(contact)) {
-      this.focused = false;
+      this.lockRequested = false;
+      this.lockQuality = 0;
+      this.refreshLockState(0);
       this.dispatchFocus();
       this.setMessage('鎖定中斷 · 目標超出雷達範圍', 1800);
       window.dispatchEvent(new Event('cfs:weapon-denied'));
@@ -1196,6 +1311,7 @@ export class ArcadeProjectileSystem {
     const state = cooldown > 0 ? `冷卻 ${cooldown.toFixed(1)} s` : remaining > 0 ? 'READY' : 'EMPTY';
     const signature = [
       this.equipment, remaining, state, this.selectedTargetId, this.focused,
+      this.lockState?.phase, Math.round((this.lockState?.quality ?? 0) * 20),
       contact?.health, contact?.alive, this.simulation.cannonRounds, this.simulation.destroyedCount,
       this.simulation.countermeasures(PLAYER_TARGET_ID).chaff,
       this.simulation.countermeasures(PLAYER_TARGET_ID).flare,
@@ -1214,9 +1330,7 @@ export class ArcadeProjectileSystem {
     this.panel.dataset.state = remaining > 0 && cooldown <= 0 ? 'ready' : 'busy';
     const fire = this.panel.querySelector<HTMLButtonElement>('[data-fire]');
     const fireMode = getMissileDefinition(this.equipment).seekerModel.mode;
-    const lockOptional = fireMode === 'ir-imaging-loal' || fireMode === 'gps-ins-glide'
-      || fireMode === 'hypersonic-glide' || fireMode === 'sea-skim-dual'
-      || fireMode === 'passive-radiation' || (fireMode === 'datalink-dual' && this.wingmanAvailable());
+    const lockOptional = isLockOptionalMode(fireMode, this.wingmanAvailable());
     if (fire) fire.disabled = (!this.focused && !lockOptional) || !contact?.alive || !this.withinRadarRange(contact) || remaining <= 0 || cooldown > 0 || this.equipmentKind(spec.category) !== contact?.kind;
 
     const name = this.status.querySelector<HTMLElement>('#contact-name');
@@ -1236,9 +1350,9 @@ export class ArcadeProjectileSystem {
     }
     this.status.dataset.focused = String(this.focused);
     if (hint) hint.textContent = contact?.alive
-      ? `${this.withinRadarRange(contact) ? (this.focused ? 'LOCK VALID' : '選取後鎖定，再發射') : '目標超出雷達範圍'} · ${this.equipmentKind(spec.category) === contact.kind ? '裝備相符' : (this.equipmentKind(spec.category) === 'air' ? '請選空中目標' : '請選地面目標')} · ${contact.health} HP · 點降落信標啟用進場`
+      ? `${this.lockState?.advice ?? ''} · ${contact.health} HP`
       : '按 Tab 或點選接觸點切換目標；點降落信標啟用進場';
-    if (radarReadout) radarReadout.textContent = `${Math.round(this.radarRange / 1000)} KM`;
+    if (radarReadout) radarReadout.textContent = `有效 ${(this.effectiveRadarRange() / 1000).toFixed(0)} KM`;
     const feedback = this.panel.querySelector<HTMLElement>('#combat-feedback');
     if (feedback) feedback.textContent = performance.now() < this.messageUntil
       ? this.message
@@ -1270,6 +1384,24 @@ export class ArcadeProjectileSystem {
         button.disabled = !item?.alive;
       });
     }
+    const lock = this.lockState;
+    const phaseLabel: Record<string, string> = {
+      search: 'SEARCH 搜尋', selected: 'SELECTED 已選取', acquiring: 'ACQUIRING 鎖定中',
+      locked: 'LOCKED 已鎖定', lost: 'LOST 遺失',
+    };
+    const lockText = lock && contact
+      ? `${phaseLabel[lock.phase]} · 品質 ${Math.round(lock.quality * 100)}% · ${(lock.rangeM / 1000).toFixed(1)} km · 接近率 ${lock.closureMps >= 0 ? '+' : ''}${Math.round(lock.closureMps)} m/s${lock.timeToInterceptSec ? ` · 交會 ${lock.timeToInterceptSec.toFixed(0)}s` : ''}`
+      : 'SEARCH 搜尋中';
+    const lockEl = this.status.querySelector<HTMLElement>('#lock-state');
+    if (lockEl) lockEl.textContent = lockText;
+    const lockReadout = this.panel.querySelector<HTMLElement>('#lock-readout');
+    if (lockReadout) lockReadout.textContent = contact ? `${contact.id} · ${lockText}` : '雷達：搜尋中';
+    const lockBtn = this.panel.querySelector<HTMLButtonElement>('[data-lock]');
+    if (lockBtn) {
+      lockBtn.textContent = this.focused ? '已鎖定 LOCKED' : this.lockRequested ? `鎖定中 ${Math.round((lock?.quality ?? 0) * 100)}%` : '鎖定 LOCK';
+      lockBtn.dataset.active = String(this.focused);
+    }
+    if (focus) focus.textContent = this.focused ? '已鎖定' : this.lockRequested ? `鎖定中 ${Math.round((lock?.quality ?? 0) * 100)}%` : '鎖定';
     this.renderLandingBeacon();
     this.drawRadar();
   }
@@ -1280,6 +1412,13 @@ export class ArcadeProjectileSystem {
     if (!radar || !snapshot || !this.initialized) return;
     const ctx = radar.getContext('2d');
     if (!ctx) return;
+    // Backing store follows the responsive CSS size (--radar-px) × DPR.
+    const cssPx = radar.clientWidth || 180;
+    const backing = Math.max(90, Math.round(cssPx * Math.min(window.devicePixelRatio || 1, 2)));
+    if (radar.width !== backing || radar.height !== backing) {
+      radar.width = backing;
+      radar.height = backing;
+    }
     const { width, height } = radar;
     const cx = width / 2;
     const cy = height / 2;
@@ -1321,10 +1460,12 @@ export class ArcadeProjectileSystem {
       ctx.fillStyle = contact.id === this.selectedTargetId ? '#ffc56b'
         : 'faction' in contact && contact.faction === 'friendly' ? '#7dff9a'
         : contact.kind === 'air' ? '#7de7ff' : '#ff9878';
-      ctx.fillRect(x - 3, y - 3, 6, 6);
+      const ms = Math.max(4, width * 0.033);
+      ctx.fillRect(x - ms / 2, y - ms / 2, ms, ms);
       if (contact.id === this.selectedTargetId) {
         ctx.strokeStyle = this.focused ? '#7dff9a' : '#ffc56b';
-        ctx.strokeRect(x - 6, y - 6, 12, 12);
+        const bs = Math.max(9, width * 0.07);
+        ctx.strokeRect(x - bs / 2, y - bs / 2, bs, bs);
       }
     }
     for (const site of SITE_MARKERS) {

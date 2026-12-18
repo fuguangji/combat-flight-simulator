@@ -365,3 +365,147 @@ body.touch .t-throttle:focus-visible { outline: 2px solid var(--green); outline-
   .mission-list { grid-template-columns: 1fr; }
   #mission-panel { max-width: 62vw; font-size: 11px; }
 }
+
+/* =====================================================================
+   Responsive layout system (mirrors src/ui/viewport.ts BREAKPOINTS)
+   phone-portrait <=560 portrait · phone-landscape <=520 height landscape
+   tablet <=1100 · desktop · wide >=1700 · ultrawide aspect>=2.1
+   JS publishes --ui-scale/--radar-px/--panel-width/--content-width/
+   --app-height/--touch-target and body[data-viewport].
+   ===================================================================== */
+:root {
+  --ui-scale: 1;
+  --radar-px: 160px;
+  --panel-width: 300px;
+  --content-width: 980px;
+  --touch-target: 44px;
+  --app-height: 100dvh;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+}
+html, body { height: var(--app-height); }
+body { font-size: calc(16px * var(--ui-scale)); }
+#stage, #hud { height: var(--app-height); }
+.overlay {
+  padding: max(clamp(16px, 5vw, 72px), var(--safe-t)) max(clamp(16px, 5vw, 72px), var(--safe-r))
+           max(clamp(16px, 5vw, 72px), var(--safe-b)) max(clamp(16px, 5vw, 72px), var(--safe-l));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.panel { width: 100%; max-width: min(560px, 100%); }
+.panel.subpage-open { max-width: min(var(--content-width), 100%); }
+.selection-page { max-height: calc(var(--app-height) - 120px); }
+.foot { left: max(clamp(16px, 5vw, 72px), var(--safe-l)); bottom: max(16px, var(--safe-b)); }
+#help {
+  max-width: min(96vw, 1100px); white-space: normal; text-align: center;
+  bottom: max(8px, var(--safe-b)); line-height: 1.5;
+}
+button, select, input[type="number"] { min-height: var(--touch-target); }
+#main-nav button { min-height: calc(var(--touch-target) + 8px); }
+.card { width: min(430px, calc(100vw - 32px)); min-width: 0; box-sizing: border-box; }
+
+/* Tutorial panel: readable + operable at every size; interactive children
+   receive pointer events even though the panel itself is click-through. */
+#tutorial {
+  width: min(calc(var(--panel-width) + 70px), calc(100vw - 20px));
+  max-height: calc(var(--app-height) - 24px);
+  right: max(12px, var(--safe-r));
+  top: max(12px, var(--safe-t));
+  font-size: calc(14px * var(--ui-scale));
+}
+body[data-show-radar="1"] #tutorial { top: calc(max(12px, var(--safe-t)) + var(--radar-px) + 150px); max-height: calc(var(--app-height) - var(--radar-px) - 180px); }
+#tutorial button, #tutorial input, #tutorial summary { pointer-events: auto; }
+#tutorial-correction { margin-top: 8px; color: #ffc56b; font-weight: 600; }
+#tutorial-feedback { margin-top: 8px; color: #a8ffc9; font-weight: 600; }
+#tutorial-quiz { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+#tutorial-quiz[hidden], #tutorial-calc[hidden] { display: none; }
+.tutorial-quiz-q { font-weight: 700; color: #eafff0; }
+.tutorial-quiz-choice { text-align: left; padding: 10px 12px; font-size: 13px; white-space: normal; }
+.tutorial-quiz-row { display: flex; gap: 8px; }
+.tutorial-quiz-row input {
+  flex: 1; min-width: 0; padding: 10px; border-radius: 6px;
+  border: 1px solid var(--line); background: rgba(0,0,0,.45); color: #eafff0; font-size: 15px;
+}
+#tutorial-calc {
+  margin-top: 10px; padding: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end;
+  border: 1px solid var(--line); border-radius: 8px; background: rgba(0,0,0,.35);
+}
+.tutorial-calc-field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: rgba(232,245,236,.75); }
+.tutorial-calc-field input {
+  width: 92px; padding: 8px; border-radius: 6px; border: 1px solid var(--line);
+  background: rgba(0,0,0,.45); color: #eafff0; font-size: 14px;
+}
+.tutorial-calc-out { flex-basis: 100%; color: var(--green); font: 600 13px ui-monospace, monospace; }
+.tutorial-jump { margin-top: 8px; }
+.tutorial-jump summary { cursor: pointer; color: rgba(232,245,236,.75); font-size: 12px; padding: 6px 0; }
+.tutorial-jump-step { display: block; width: 100%; text-align: left; margin-top: 5px; padding: 8px 10px; font-size: 12px; }
+
+/* Grids grow with the content column instead of stretching one column. */
+.selection-grid { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.mission-list { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.loadout-stations { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.loadout-extras { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+#howto { overflow-x: auto; }
+#howto th { white-space: normal; }
+
+/* Touch controls sized from the short side; never cover centre HUD. */
+.t-dpad { width: clamp(132px, 34dvh, 205px); left: max(14px, var(--safe-l)); bottom: max(12px, var(--safe-b)); }
+body.touch .t-throttle { height: clamp(132px, 42dvh, 240px); right: max(14px, var(--safe-r)); bottom: max(24px, var(--safe-b)); }
+.t-top { top: max(10px, var(--safe-t)); right: max(10px, var(--safe-r)); z-index: 16; }
+body.touch #tutorial { width: min(calc(var(--panel-width) + 40px), 46vw); }
+#mission-panel { max-width: min(330px, calc(100vw - 24px)); max-height: 42dvh; overflow-y: auto; }
+
+/* --- phone portrait (<=560px portrait): single column, scrollable menus --- */
+@media (max-width: 560px) and (orientation: portrait) {
+  .overlay { justify-content: flex-start; padding: max(14px, var(--safe-t)) 14px max(14px, var(--safe-b)); }
+  h1 { font-size: clamp(28px, 9vw, 38px); }
+  .tagline { display: block; font-size: 13px; }
+  #main-nav button { flex-basis: 100%; }
+  .selection-page { max-height: calc(var(--app-height) - 36px); }
+  .encyclopedia-layout { grid-template-columns: 1fr; min-height: 0; }
+  .encyclopedia-list { max-height: 180px; }
+  .encyclopedia-model-wrap { height: 200px; }
+  #tutorial { width: calc(100vw - 20px); }
+  body.touch #tutorial { width: calc(100vw - 20px); top: max(58px, var(--safe-t)); }
+  #help { display: none; }
+  .spec { gap: 6px 14px; }
+}
+
+/* --- phone landscape (short height): compact chrome, flying-first --- */
+@media (max-height: 520px) and (orientation: landscape) {
+  .overlay { justify-content: flex-start; padding: max(10px, var(--safe-t)) max(18px, var(--safe-r)) max(10px, var(--safe-b)) max(18px, var(--safe-l)); }
+  h1 { font-size: clamp(24px, 6dvh, 34px); margin-bottom: 6px; }
+  .tagline { display: none; }
+  .eyebrow { margin-bottom: 5px; }
+  .actions { margin-bottom: 10px; gap: 8px; }
+  #main-nav button { flex-basis: 30%; padding: 10px 8px; }
+  #main-nav button.primary { flex-basis: 100%; }
+  .selection-page { max-height: calc(var(--app-height) - 24px); }
+  .page-heading h2 { font-size: 20px; margin-bottom: 4px; }
+  #help { display: none; }
+  #tutorial { top: max(8px, var(--safe-t)); max-height: calc(var(--app-height) - 16px); padding: 8px 10px; }
+  body[data-show-radar="1"] #tutorial { top: max(8px, var(--safe-t)); left: max(12px, var(--safe-l)); right: auto; }
+  body.touch #tutorial { top: max(8px, var(--safe-t)); width: min(340px, 42vw); }
+  #mission-panel { top: max(52px, var(--safe-t)); font-size: 11px; }
+  .card { padding: 16px 18px; }
+  h2 { font-size: 20px; margin-bottom: 8px; }
+}
+
+/* --- tablet (<=1100px, not phone) --- */
+@media (max-width: 1100px) and (min-height: 521px) {
+  .panel { max-width: min(640px, 100%); }
+  .panel.subpage-open { max-width: min(920px, 100%); }
+}
+
+/* --- wide / ultrawide: keep content centred, don't stretch panels --- */
+@media (min-width: 1700px) {
+  .overlay { padding-left: max(6vw, var(--safe-l)); }
+  h1 { font-size: 68px; }
+  .tagline { font-size: 16px; max-width: 560px; }
+}
+@media (min-width: 1700px) and (min-aspect-ratio: 21/10) {
+  #menu { background: linear-gradient(90deg, rgba(0,6,4,.86) 0%, rgba(0,6,4,.55) 34%, rgba(0,6,4,0) 62%); }
+  #tutorial { right: max(28px, var(--safe-r)); }
+}
