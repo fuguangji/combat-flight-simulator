@@ -26,7 +26,8 @@ function modelUrl(entry: RealisticModelEntry): string {
   return new URL(`${base}${entry.path}`, location.href).href;
 }
 
-function loadTemplate(entry: RealisticModelEntry): Promise<THREE.Group> {
+/** Cached parsed template (body-frame oriented, display-length scaled). */
+export function loadRealisticTemplate(entry: RealisticModelEntry): Promise<THREE.Group> {
   const key = `${entry.kind}:${entry.id}`;
   let pending = cache.get(key);
   if (!pending) {
@@ -96,7 +97,7 @@ export function withRealisticModel(
   placeholder.userData.realisticModelId = id;
   placeholder.userData.realisticLoaded = false;
   placeholder.add(procedural);
-  loadTemplate(entry)
+  loadRealisticTemplate(entry)
     .then((template) => {
       if (placeholder.userData.realisticDisposed) return;
       const realistic = cloneForUse(template);
@@ -119,6 +120,20 @@ export function withRealisticModel(
       console.warn(`[RealisticModel] ${id} 載入失敗，保留程序模型：${placeholder.userData.realisticError}`);
     });
   return placeholder;
+}
+
+/**
+ * Clone sharing geometry/material buffers with the template (flight use:
+ * many AI aircraft of one type, one upload).  Meshes are flagged
+ * `userData.shared`; dispose paths must skip them.
+ */
+export function cloneRealisticShared(template: THREE.Group): THREE.Group {
+  const clone = template.clone(true);
+  clone.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh) mesh.userData.shared = true;
+  });
+  return clone;
 }
 
 /** Test hook: forget cached templates. */

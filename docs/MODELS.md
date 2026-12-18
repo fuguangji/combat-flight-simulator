@@ -10,22 +10,22 @@
 
 | id | key | 名稱 | 現況來源 | 品質落差 |
 |---|---|---|---|---|
-| 0 | crotalus-21 | Crotalus-21 響尾蛇21號 | **D1 Blender 旗艦**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 1 | pelagia-9 | Pelagia-9 亞特蘭提斯9號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 2 | acantha-15 | Acantha-15 棘刺15號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 3 | umbra-35 | Umbra-35 暗影35號 | **D1 Blender 旗艦**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 4 | borealis-7 | Borealis-7 極光07號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 5 | bastion-99 | Bastion-99 泰坦99號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 6 | accipiter-16 | Accipiter-16 遊隼16號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 7 | revenant-3 | Revenant-3 幽靈03號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 8 | brontide-97 | Brontide-97 雷暴97號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 9 | aquila-22 | Aquila-22 猛禽22號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 10 | foehn-4 | Foehn-4 狂風04號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 11 | sirocco-8 | Sirocco-8 暴風08號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 12 | pallas-s | Pallas-S 雅典娜S | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 13 | vespa-18 | Vespa-18 胡蜂18號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 14 | noctua-12 | Noctua-12 黑鷹12號 | **D2 Blender 參數化**（圖鑑/機庫）＋程序模型（飛行） | 飛行中仍程序模型 |
-| 15 | helios-keep-37 | Helios Keep-37 太陽神堡壘37 | **D2 Blender 參數化**（圖鑑/機庫）＋編輯器 V2 JSON（飛行） | 飛行中仍舊模型 |
+| 0 | crotalus-21 | Crotalus-21 響尾蛇21號 | **D1 Blender 旗艦**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 1 | pelagia-9 | Pelagia-9 亞特蘭提斯9號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 2 | acantha-15 | Acantha-15 棘刺15號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 3 | umbra-35 | Umbra-35 暗影35號 | **D1 Blender 旗艦**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 4 | borealis-7 | Borealis-7 極光07號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 5 | bastion-99 | Bastion-99 泰坦99號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 6 | accipiter-16 | Accipiter-16 遊隼16號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 7 | revenant-3 | Revenant-3 幽靈03號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 8 | brontide-97 | Brontide-97 雷暴97號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 9 | aquila-22 | Aquila-22 猛禽22號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 10 | foehn-4 | Foehn-4 狂風04號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 11 | sirocco-8 | Sirocco-8 暴風08號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 12 | pallas-s | Pallas-S 雅典娜S | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 13 | vespa-18 | Vespa-18 胡蜂18號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 14 | noctua-12 | Noctua-12 黑鷹12號 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋程序模型（遠距 LOD/後備） | 飛行近距已 glTF |
+| 15 | helios-keep-37 | Helios Keep-37 太陽神堡壘37 | **D2 Blender 參數化**（圖鑑/機庫/飛行 D3）＋編輯器 V2 JSON（遠距 LOD/後備） | 飛行近距已 glTF |
 
 程序模型的產生方式：`createProceduralAircraftConfig(id)` 以 id 參數變化
 （雙引擎/鴨翼/雙垂尾/三角翼/翼展/配色），`scripts/generate-visual-assets.mjs`
@@ -74,6 +74,7 @@
 | `public/models/<id>.gltf` | 交付資產：自包含文字 glTF（base64 內嵌 buffer/紋理） |
 | `src/models/manifest.ts` | 寫實模型註冊表＋體積/面數預算（測試強制） |
 | `src/models/realisticModel.ts` | 非同步載入器：程序模型先行、glTF 到達後替換、失敗保留後備 |
+| `src/models/flightModel.ts` | D3 飛行換裝：anim_* 分件驅動、LOD 遲滯、站位/噴嘴校準、shared clone |
 | `~/workspace/blender-projects/combat-flight-simulator/models/*.blend` | .blend 原始檔（**不進 repo**，避免二進位膨脹；可由腳本完整重建） |
 
 為什麼是文字 `.gltf` 而不是 `.glb`：交付路徑（GitHub connector snapshot）
@@ -135,8 +136,7 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   進氣道）、標定莢艙（萬向感測球）。含平滑放樣機身、座艙罩玻璃與
   內裝、進氣道、控制面分件、噴嘴瓣片、面板紋理、塗裝色帶/圓標、
   起落架（鉸鏈 pivot）、航行燈。
-- 整合範圍：圖鑑詳情、圖鑑卡片縮圖、機庫預覽。飛行中玩家/AI 機
-  仍用程序模型（動畫分件與座艙互動已綁定，換裝風險高，列 D3）。
+- 整合範圍：圖鑑詳情、圖鑑卡片縮圖、機庫預覽；飛行換裝於 D3 完成。
 - 渲染預覽：`~/workspace/goals/combat-flight-simulator/files/`
   （每架戰機 4 角度、掛載物 2 角度，Cycles CPU）。
 
@@ -164,16 +164,47 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   已逐張目視檢查比例/起落架/座艙罩；修正裝甲頰板與電戰陣列過大、
   形成燈條過亮、掛架過厚。已知可接受落差：座艙罩玻璃與 HUD 玻璃
   偏方、形成燈仍為簡化色條、Helios Keep-37 內側發動機無獨立發動機艙。
-- 飛行中仍程序模型，換裝＋LOD 列 D3；其餘飛彈/莢艙/機炮列 D4。
+- 飛行換裝＋LOD 已於 D3 完成（第 5 節）；其餘飛彈/莢艙/機炮列 D4。
 
-## 5. 後續階段路線圖
+## 5. D3 成果（飛行中換裝 glTF）
+
+- 玩家機與 AI 僚機/敵機飛行中改用 glTF（`src/models/flightModel.ts`
+  `RealisticFlightModel`）：程序模型先行顯示，glTF 到達後近距接管，
+  載入失敗保留程序模型，永不空白。
+- 動畫分件驅動（與程序模型同一組控制通道、平滑插值）：起落架收放
+  （向後上收進艙）、座艙罩開合、副翼差動、平尾隨 pitch、方向舵隨
+  yaw；可變後掠（Foehn-4 依空速）、艦載折疊翼（Pelagia-9/Vespa-18
+  落地靜止時）、向量噴嘴節點為前向相容映射——現有模型尚無
+  sweep/fold/nozzle 節點，Blender 補節點後自動生效，不需改驅動碼。
+- 駕駛艙不壞：實體按鈕/MFD/掛載掛在機體座標根節點而非機身模型，
+  換裝不移位；玩家第一人稱隱藏 glTF 座艙內裝（座椅/儀表板/MFD/
+  HUD 玻璃/操縱桿），座艙罩玻璃改透明不寫深度，不遮擋實體座艙。
+- 掛點對位：掛載站位改由「目前顯示機身」的可見 bounds 計算
+  （`storeStationPosition` 共用函式），換裝後自動重掛；尾焰噴嘴以
+  `calibrateNozzles` 由程序 bounds 仿射映射到 glTF bounds，羽流貼齊
+  新機尾（玩家與 AI 皆然）。
+- 效能：同型 AI 共用 template geometry/material（shared clone，一次
+  上傳、多機共用，dispose 跳過 shared 緩衝）；遠距 LOD 切回程序模型
+  （>1500 m 切出、<1000 m 切回，遲滯防閃爍）；戰機 glTF ≤12,000 面、
+  約 62–118 個 mesh（draw call 量級），程序模型遠距接手。
+- 損傷煙火視覺（Batch A 遺留）：玩家完整度 <50% 出現灰煙拖尾、
+  <25% 轉深色火煙，依 `cfs:player-damage` 驅動。
+- 已知限制：無瀏覽器目視驗證（本機無瀏覽器），第一人稱機鼻/座艙罩
+  遮擋與掛點貼合需實機確認；AI 控制面只有 pitch/gear 通道
+  （snapshot 無 roll/yaw 輸入）；sweep/fold/nozzle 節點待 Blender 補。
+
+## 6. 後續階段路線圖
+
+使用者 2026-12-19 追加：「繼續將地形、飛彈、尾焰等模型也全部使用
+Blender 細化」——後續階段據此擴充如下。
 
 | 階段 | 範圍 | 驗收標準 |
 |---|---|---|
 | D2 | ~~其餘 14 型戰機參數化寫實化~~ **已完成**（見第 4 節） | 16 型全數進 manifest；逐型渲染檢查；總體積預算調整並說明 |
-| D3 | 飛行整合：玩家機/僚機/AI 換 glTF，驅動 anim_* 分件（起落架/座艙罩/控制面），LOD（遠距低面數或程序模型） | 飛行中動畫不壞、座艙互動不壞、幀率不退步；載入失敗後備 |
-| D4 | 其餘 14 種飛彈＋4 種莢艙＋機炮模型；掛載點對齊裝備頁示意 | 圖鑑/裝備頁/飛行投射物一致 |
-| D5 | 駕駛艙寫實化：面板材質、磨損紋理、MFD 邊框、座椅/操縱桿細節 | 實體按鈕互動不變、標籤可讀 |
-| D6 | 場景：機場建築、航艦、跑道標線與燈光材質 | 盲降/著艦判定不變、效能預算內 |
+| D3 | ~~飛行整合：玩家機/僚機/AI 換 glTF、anim_* 分件、LOD~~ **已完成**（見第 5 節） | 飛行中動畫不壞、座艙互動不壞；載入失敗後備 |
+| D4 | 其餘 14 種飛彈＋4 種莢艙（電戰/偵照/副油箱/資料鏈）＋逐機型機炮 Blender 細化；掛載點對齊裝備頁示意；飛行投射物與掛載模型換 glTF | 圖鑑/裝備頁/飛行投射物一致；尋標頭/鰭面/stencil 細節 |
+| D5 | 地形/機場/航艦/場景物件 Blender 細化：地形網格與材質、跑道/滑行道標線與燈光、機場建築（塔台/機棚）、航艦甲板/艦島/升降機、地面目標（雷達站/車輛/艦船） | 盲降/著艦判定不變；效能預算內；遠距 LOD |
+| D6 | 特效模型細化：尾焰/後燃器羽流（Blender 羽流幾何＋shader）、飛彈尾煙、機炮曳光、爆炸/煙火/損傷煙粒子、干擾絲/熱焰彈視覺 | 與物理/警告時序一致；粒子預算有上限；不遮擋 HUD |
+| D7 | 駕駛艙寫實化：面板材質、磨損紋理、MFD 邊框、座椅/操縱桿/油門細節、sweep/fold/nozzle 動畫節點補齊 | 實體按鈕互動不變、標籤可讀 |
 
 每階段獨立提交推送、更新本文件與計畫檔；不一次假裝全部完成。

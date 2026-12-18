@@ -9,6 +9,7 @@ import { AircraftCrashEffect } from '../rendering/aircraftCrash';
 import { AircraftEquipmentEntities, type RuntimeMount, type WorldEquipmentEntity } from '../aircraft/loadoutEntities';
 import type { Vec3 } from '../core/math';
 import type { Renderer } from '../rendering/Renderer';
+import { RealisticFlightModel, calibrateNozzles } from '../models/flightModel';
 
 /**
  * Renders the editor-authored aircraft hierarchy around the pilot's actual eye point.
@@ -24,11 +25,17 @@ export class AircraftView {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 250_000);
   private readonly trafficRoot = new THREE.Group();
-  private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }>();
+  private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; flightModel: RealisticFlightModel; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }>();
   private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot; visualControls?: { gear?: number; flaps?: number } }> = [];
   private readonly retiredTrafficIds = new Set<string>();
   private playerSnapshot: AircraftSnapshot | null = null;
   private model: THREE.Group | null = null;
+  private flightModel: RealisticFlightModel | null = null;
+  private playerDefinition: AircraftDefinition | null = null;
+  private lastStores: readonly { id: string; color: string; stationKind: string }[] | null = null;
+  private lastLoadout: { equipment: { id: string; color: string }; mount: RuntimeMount; count: number } | null = null;
+  private damageFraction = 1;
+  private damageSmoke: THREE.Points | null = null;
   private controller: AircraftModelController | null = null;
   private playerExhaust: AircraftExhaustEffect | null = null;
   private crashEffect: AircraftCrashEffect | null = null;
@@ -80,16 +87,40 @@ export class AircraftView {
     window.addEventListener('cfs:touch-mode', this.syncMfdVisibility);
     window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot as EventListener);
     window.addEventListener('cfs:aircraft-traffic-visuals', this.onTrafficVisuals as EventListener);
+    window.addEventListener('cfs:player-damage', this.onPlayerDamage as EventListener);
   }
 
   setAircraft(definition: AircraftDefinition): void {
     this.disposeModel();
     this.mfd.setAircraft(definition);
     const loaded = loadAircraftVisual(definition.key, definition.id);
-    this.model = loaded.model;
-    this.playerExhaust = loaded.config.version === 3 && loaded.config.exhaust
-      ? new AircraftExhaustEffect(this.model, loaded.config.exhaust)
-      : null;
+    this.playerDefinition = definition;
+    this.damageFraction = 1;
+    // Body-frame root: flight model (procedural -> glTF swap) plus the
+    // physical cockpit controls / MFD / equipment, which must not move
+    // when the airframe swaps.
+    this.model = new THREE.Group();
+    const proceduralBounds = new THREE.Box3().setFromObject(loaded.model);
+    const exhaustParams = loaded.config.version === 3 && loaded.config.exhaust
+      ? loaded.config.exhaust
+      : definition.exhaust;
+    this.flightModel = new RealisticFlightModel(definition.key, loaded.model, {
+      hideInterior: true,
+      onSwap: (bounds) => {
+        // Re-seat plume and stores on the glTF airframe.
+        this.playerExhaust?.setNozzles(calibrateNozzles(
+          exhaustParams.nozzles,
+          { min: proceduralBounds.min.toArray(), max: proceduralBounds.max.toArray() },
+          { min: bounds.min.toArray(), max: bounds.max.toArray() },
+        ));
+        if (this.lastStores) this.setStores(definition, this.lastStores);
+        else if (this.lastLoadout) {
+          this.setLoadout(definition, this.lastLoadout.equipment, this.lastLoadout.mount, this.lastLoadout.count);
+        }
+      },
+    });
+    this.model.add(this.flightModel.root);
+    this.playerExhaust = new AircraftExhaustEffect(this.model, exhaustParams);
     this.model.name = `${definition.key}:runtime-airframe`;
     // Convert body-frame (forward, up, right) into Three.js (right, up, backward).
     this.model.scale.setScalar(1); // eyeOffset and geometry now share the exact aircraft metre scale.
@@ -111,20 +142,24 @@ export class AircraftView {
     this.crashActive = false;
     this.attachCockpitControls();
     this.attachMfd();
-    this.controller = new AircraftModelController(this.model, loaded.config.components);
-    this.equipmentEntities = new AircraftEquipmentEntities(this.model);
+    this.controller = new AircraftModelController(loaded.model, loaded.config.components);
+    this.equipmentEntities = new AircraftEquipmentEntities(this.flightModel.root);
+    this.attachDamageSmoke();
     this.camera.fov = definition.fovY * 180 / Math.PI;
     this.camera.updateProjectionMatrix();
   }
 
   /** Configure real scene entities attached to the selected aircraft model. */
   setLoadout(definition: AircraftDefinition, equipment: { id: string; color: string }, mount: RuntimeMount, count: number): void {
+    this.lastLoadout = { equipment, mount, count };
+    this.lastStores = null;
     if (!this.model || !this.equipmentEntities) return;
     this.equipmentEntities.setLoadout(definition, equipment, mount, count);
   }
 
   /** Per-station stores from the loadout selection (Phase B). */
   setStores(definition: AircraftDefinition, stores: readonly { id: string; color: string; stationKind: string }[]): void {
+    this.lastStores = stores;
     if (!this.model || !this.equipmentEntities) return;
     this.equipmentEntities.setStores(definition, stores);
   }
@@ -259,15 +294,26 @@ export class AircraftView {
         const root = new THREE.Group();
         root.name = `traffic-aircraft:${traffic.id}`;
         root.userData.aircraftKey = definition.key;
-        root.add(loaded.model);
+        const proceduralBounds = new THREE.Box3().setFromObject(loaded.model);
+        const flightModel = new RealisticFlightModel(definition.key, loaded.model, {
+          onSwap: (bounds) => {
+            visual?.exhaust?.setNozzles(calibrateNozzles(
+              definition.exhaust.nozzles,
+              { min: proceduralBounds.min.toArray(), max: proceduralBounds.max.toArray() },
+              { min: bounds.min.toArray(), max: bounds.max.toArray() },
+            ));
+          },
+        });
+        root.add(flightModel.root);
         this.trafficRoot.add(root);
         visual = {
           root,
+          flightModel,
           controller: new AircraftModelController(loaded.model, loaded.config.components),
           // AircraftDefinition always carries the validated legacy exhaust fallback,
           // so every AI airframe gets an engine plume even without a V3 visual file.
           exhaust: new AircraftExhaustEffect(
-            loaded.model,
+            root,
             loaded.config.version === 3 && loaded.config.exhaust ? loaded.config.exhaust : definition.exhaust,
             // AI fighters idle at partial throttle; keep the plume clearly visible without extra scene lights.
             { minPower: 0.62, pointLight: false },
@@ -313,6 +359,14 @@ export class AircraftView {
           flaps: traffic.visualControls?.flaps ?? 0,
         });
         visual.controller.update(deltaSeconds);
+        visual.flightModel.setControls({
+          pitch: state.elevator,
+          gear: traffic.visualControls?.gear ?? 1,
+          sweep: definition.key === 'foehn-4'
+            ? THREE.MathUtils.clamp((state.airspeed - 170) / 230, 0, 1) : 0,
+        });
+        visual.flightModel.setDistance(relativePosition.length());
+        visual.flightModel.update(deltaSeconds);
         visual.exhaust?.update(state, deltaSeconds);
       }
     }
@@ -322,13 +376,14 @@ export class AircraftView {
     }
   }
 
-  private disposeTrafficModel(id: string, visual: { root: THREE.Group; controller: AircraftModelController; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }): void {
+  private disposeTrafficModel(id: string, visual: { root: THREE.Group; controller: AircraftModelController; flightModel: RealisticFlightModel; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }): void {
     visual.exhaust?.dispose();
     visual.crash.dispose();
+    visual.flightModel.dispose();
     this.trafficRoot.remove(visual.root);
     visual.root.traverse((object) => {
       const mesh = object as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh || mesh.userData.shared) return;
       mesh.geometry.dispose();
       if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
       else mesh.material.dispose();
@@ -362,6 +417,7 @@ export class AircraftView {
 
   setControls(input: { pitch?: number; roll?: number; yaw?: number; gear?: number; flaps?: number; canopy?: number }): void {
     this.controller?.setControls(input);
+    this.flightModel?.setControls(input);
   }
 
   render(yaw: number, pitch: number, width: number, height: number, deltaSeconds: number, fovY?: number): void {
@@ -381,6 +437,17 @@ export class AircraftView {
     this.camera.rotation.set(pitch, -yaw, 0, 'YXZ');
     this.camera.updateMatrixWorld(true);
     this.controller?.update(deltaSeconds);
+    if (this.flightModel && this.playerSnapshot) {
+      const snap = this.playerSnapshot;
+      this.flightModel.setControls({
+        sweep: this.playerDefinition?.key === 'foehn-4'
+          ? THREE.MathUtils.clamp((snap.airspeed - 170) / 230, 0, 1) : 0,
+        fold: (this.playerDefinition?.key === 'pelagia-9' || this.playerDefinition?.key === 'vespa-18')
+          && snap.landed && snap.airspeed < 3 ? 1 : 0,
+      });
+    }
+    this.flightModel?.update(deltaSeconds);
+    this.updateDamageSmoke(deltaSeconds);
     if (this.playerSnapshot) {
       this.playerExhaust?.update(this.playerSnapshot, deltaSeconds);
       if (this.playerSnapshot.crashed && !this.crashActive) {
@@ -408,6 +475,7 @@ export class AircraftView {
     window.removeEventListener('cfs:touch-mode', this.syncMfdVisibility);
     window.removeEventListener('cfs:flight-snapshot', this.onFlightSnapshot as EventListener);
     window.removeEventListener('cfs:aircraft-traffic-visuals', this.onTrafficVisuals as EventListener);
+    window.removeEventListener('cfs:player-damage', this.onPlayerDamage as EventListener);
     for (const [id, visual] of [...this.trafficModels]) this.disposeTrafficModel(id, visual);
     this.canvas.remove();
   }
@@ -420,16 +488,70 @@ export class AircraftView {
     this.camera.updateProjectionMatrix();
   }
 
+  private onPlayerDamage = (event: CustomEvent<{ fraction?: number }>): void => {
+    if (typeof event.detail?.fraction === 'number') {
+      this.damageFraction = THREE.MathUtils.clamp(event.detail.fraction, 0, 1);
+    }
+  };
+
+  /** Battle-damage smoke/fire trail (Batch A state, now visible). */
+  private attachDamageSmoke(): void {
+    if (!this.model) return;
+    const count = 90;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) positions.set([-1 - i * 0.14, 0.45, 0], i * 3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const material = new THREE.PointsMaterial({
+      color: 0x2b2b2b, size: 0.55, transparent: true, opacity: 0,
+      depthWrite: false, sizeAttenuation: true,
+    });
+    this.damageSmoke = new THREE.Points(geometry, material);
+    this.damageSmoke.name = 'damage-smoke';
+    this.damageSmoke.frustumCulled = false;
+    this.damageSmoke.visible = false;
+    this.model.add(this.damageSmoke);
+  }
+
+  private updateDamageSmoke(deltaSeconds: number): void {
+    const smoke = this.damageSmoke;
+    if (!smoke) return;
+    const fraction = this.damageFraction;
+    const active = fraction < 0.5 && !(this.playerSnapshot?.crashed);
+    smoke.visible = active;
+    if (!active) return;
+    const material = smoke.material as THREE.PointsMaterial;
+    // Medium damage: grey smoke; critical: darker with fire tint.
+    material.color.setHex(fraction < 0.25 ? 0x59301c : 0x2b2b2b);
+    material.opacity = fraction < 0.25 ? 0.55 : 0.38;
+    material.size = fraction < 0.25 ? 0.8 : 0.55;
+    const attribute = smoke.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const array = attribute.array as Float32Array;
+    const drift = Math.max(2, (this.playerSnapshot?.airspeed ?? 60) * 0.55) * deltaSeconds;
+    for (let i = 0; i < attribute.count; i++) {
+      array[i * 3] -= drift;
+      array[i * 3 + 1] += deltaSeconds * 0.35;
+      if (array[i * 3] < -14) {
+        array[i * 3] = -0.8 - Math.random() * 0.6;
+        array[i * 3 + 1] = 0.4 + Math.random() * 0.25;
+        array[i * 3 + 2] = (Math.random() - 0.5) * 0.5;
+      }
+    }
+    attribute.needsUpdate = true;
+  }
+
   private disposeModel(): void {
     if (!this.model) return;
     this.scene.remove(this.model);
+    this.flightModel?.dispose();
+    this.flightModel = null;
     this.playerExhaust?.dispose();
     this.equipmentEntities?.dispose();
     this.equipmentEntities = null;
     this.playerExhaust = null;
     this.model.traverse((object) => {
       const mesh = object as THREE.Mesh;
-      if (!mesh.isMesh || mesh.userData.cockpitMfd) return;
+      if (!mesh.isMesh || mesh.userData.cockpitMfd || mesh.userData.shared) return;
       mesh.geometry.dispose();
       if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
       else mesh.material.dispose();

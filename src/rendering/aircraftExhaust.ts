@@ -192,6 +192,24 @@ export class AircraftExhaustEffect {
     parent.add(this.group);
   }
 
+  /**
+   * Re-seat the plume after the airframe model swaps (procedural -> glTF):
+   * same nozzle count, new body-frame positions.
+   */
+  setNozzles(nozzles: readonly (readonly [number, number, number])[]): void {
+    if (nozzles.length !== this.parameters.nozzles.length) return;
+    const next = nozzles.map((n) => [n[0], n[1], n[2]] as [number, number, number]);
+    (this.parameters as { nozzles: [number, number, number][] }).nozzles = next;
+    for (let i = 0; i < this.smokeNozzles.length; i++) {
+      this.smokeNozzles[i] = next[Math.floor(i / this.particlesPerNozzle)];
+    }
+    const centre = next.reduce(
+      (sum, n) => [sum[0] + n[0], sum[1] + n[1], sum[2] + n[2]] as [number, number, number],
+      [0, 0, 0] as [number, number, number],
+    ).map((value) => value / next.length);
+    this.light.position.set(centre[0], centre[1], centre[2]);
+  }
+
   update(snapshot: AircraftSnapshot, deltaSeconds: number): void {
     this.elapsed += clamp(deltaSeconds, 0, 0.1);
     const active = !snapshot.crashed && !snapshot.landed;

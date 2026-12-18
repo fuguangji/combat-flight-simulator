@@ -125,6 +125,12 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 ## 變更紀錄
 
+### 批次 D3：飛行中換裝 glTF 寫實模型（2026-12-19）
+
+- 玩家機與 AI 機飛行中改用 Blender glTF（程序模型先行、載入失敗後備、遠距 >1500 m LOD 切回程序模型）；anim_* 分件驅動起落架/座艙罩/副翼/平尾/方向舵，後掠/折疊/向量噴嘴為前向相容映射。
+- 實體駕駛艙按鈕/MFD 不隨換裝移位，玩家視角隱藏 glTF 座艙內裝、座艙罩玻璃不寫深度；掛載站位與尾焰噴嘴依顯示機身 bounds 自動重對位；同型 AI 共用 geometry/material。
+- 玩家損傷煙火拖尾視覺（完整度 <50% 灰煙、<25% 火煙）。路線圖擴充：D4 飛彈/莢艙/機炮、D5 地形/機場/航艦、D6 尾焰/尾煙/爆炸特效、D7 駕駛艙材質（見 docs/MODELS.md）。
+
 ### 批次 D2：其餘 14 型戰機 Blender 寫實化（2026-12-19）
 
 - **參數化機隊 builder**：`scripts/blender/build_flagships.py` 新增 `build_aircraft`＋`FLEET_SPECS` 逐型參數表（機身剖面、翼形/後掠/前翼、垂尾單/雙/V/T/三角、進氣道型式、座艙罩/雙座、塗裝、traits 特殊結構：折疊翼/尾鉤、可變後掠、旋轉機炮、電戰凸包、匿蹤彈艙、楔形機身、四發砲塔等），14 型不是換色複製品；16 型全數進 manifest，圖鑑/機庫 async-swap 顯示、失敗保留程序模型，動畫分件命名/pivot 沿用 D1。

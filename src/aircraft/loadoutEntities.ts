@@ -3,6 +3,7 @@ import type { AircraftDefinition } from './registry';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { buildWeaponModel } from '../encyclopedia/weaponModels';
 import type { Vec3 } from '../core/math';
+import { storeStationPosition } from '../models/flightModel';
 
 export type RuntimeMount = 'wing' | 'pod';
 export type RuntimeEntityKind = 'fictional-store' | 'decorative-emitter';
@@ -35,20 +36,7 @@ export class AircraftEquipmentEntities {
     requestedCount: number,
   ): void {
     this.clear();
-    // Exclude our own entity group while measuring the airframe.
-    this.root.removeFromParent();
-    this.aircraftRoot.updateMatrixWorld(true);
-    const worldBounds = new THREE.Box3().setFromObject(this.aircraftRoot);
-    const inverse = this.aircraftRoot.matrixWorld.clone().invert();
-    const localBounds = new THREE.Box3();
-    for (const x of [worldBounds.min.x, worldBounds.max.x]) {
-      for (const y of [worldBounds.min.y, worldBounds.max.y]) {
-        for (const z of [worldBounds.min.z, worldBounds.max.z]) {
-          localBounds.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(inverse));
-        }
-      }
-    }
-    this.aircraftRoot.add(this.root);
+    const localBounds = this.measureAirframeBounds();
     const size = localBounds.getSize(new THREE.Vector3());
     const center = localBounds.getCenter(new THREE.Vector3());
     const span = Math.max(size.z, 1);
@@ -119,21 +107,8 @@ export class AircraftEquipmentEntities {
     // loadout, then add the actual store models into the same root.
     this.setLoadout(definition, { id: external[0]?.id ?? 'stellarine17', color: external[0]?.color ?? '#ffc56b' }, 'wing', 0);
     if (external.length === 0) return;
-    this.root.removeFromParent();
-    this.aircraftRoot.updateMatrixWorld(true);
-    const worldBounds = new THREE.Box3().setFromObject(this.aircraftRoot);
-    const inverse = this.aircraftRoot.matrixWorld.clone().invert();
-    const localBounds = new THREE.Box3();
-    for (const x of [worldBounds.min.x, worldBounds.max.x]) {
-      for (const y of [worldBounds.min.y, worldBounds.max.y]) {
-        for (const z of [worldBounds.min.z, worldBounds.max.z]) {
-          localBounds.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(inverse));
-        }
-      }
-    }
-    this.aircraftRoot.add(this.root);
+    const localBounds = this.measureAirframeBounds();
     const size = localBounds.getSize(new THREE.Vector3());
-    const center = localBounds.getCenter(new THREE.Vector3());
     const span = Math.max(size.z, 1);
     const scale = Math.max(0.055, Math.min(0.2, span * 0.018));
     const wingStores = external.filter((store) => store.stationKind.startsWith('wing'));
@@ -151,23 +126,15 @@ export class AircraftEquipmentEntities {
         radius: Math.max(0.12, 3.6 * scale),
       });
     };
+    const boundsArg = {
+      min: [localBounds.min.x, localBounds.min.y, localBounds.min.z],
+      max: [localBounds.max.x, localBounds.max.y, localBounds.max.z],
+    };
     wingStores.forEach((store, i) => {
-      const side = i % 2 === 0 ? -1 : 1;
-      const rank = Math.floor(i / 2);
-      place(store, new THREE.Vector3(
-        center.x + (rank - Math.max(0, Math.ceil(wingStores.length / 2) - 1) / 2) * size.x * 0.11,
-        localBounds.min.y - size.y * 0.025,
-        center.z + side * span * (0.34 + rank * 0.045),
-      ), i);
+      place(store, new THREE.Vector3(...storeStationPosition(boundsArg, 'wing', i, wingStores.length)), i);
     });
     podStores.forEach((store, i) => {
-      const side = i % 2 === 0 ? -1 : 1;
-      const rank = Math.floor(i / 2);
-      place(store, new THREE.Vector3(
-        center.x - size.x * 0.12 - rank * size.x * 0.12,
-        localBounds.min.y - size.y * 0.12,
-        center.z + side * span * 0.12,
-      ), wingStores.length + i);
+      place(store, new THREE.Vector3(...storeStationPosition(boundsArg, 'pod', i, podStores.length)), wingStores.length + i);
     });
   }
 
@@ -209,6 +176,41 @@ export class AircraftEquipmentEntities {
       }
     }
     return nearest;
+  }
+
+  /**
+   * Body-frame bounds of the currently showing airframe.  Hidden LOD /
+   * fallback models are skipped so stations re-seat on the glTF after the
+   * D3 swap (and back on the procedural model at far LOD).
+   */
+  private measureAirframeBounds(): THREE.Box3 {
+    this.root.removeFromParent();
+    this.aircraftRoot.updateMatrixWorld(true);
+    const inverse = this.aircraftRoot.matrixWorld.clone().invert();
+    const localBounds = new THREE.Box3();
+    const visit = (object: THREE.Object3D): void => {
+      if (!object.visible) return;
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox;
+        if (box) {
+          const toLocal = inverse.clone().multiply(mesh.matrixWorld);
+          for (const x of [box.min.x, box.max.x]) {
+            for (const y of [box.min.y, box.max.y]) {
+              for (const z of [box.min.z, box.max.z]) {
+                localBounds.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(toLocal));
+              }
+            }
+          }
+        }
+      }
+      for (const child of object.children) visit(child);
+    };
+    visit(this.aircraftRoot);
+    this.aircraftRoot.add(this.root);
+    if (localBounds.isEmpty()) localBounds.set(new THREE.Vector3(-4, -1, -4), new THREE.Vector3(4, 1, 4));
+    return localBounds;
   }
 
   dispose(): void {
