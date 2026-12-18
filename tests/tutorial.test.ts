@@ -97,7 +97,7 @@ describe('course structure', () => {
     const tour = steps(byId('cockpit-tour'));
     const highlighted = new Set(tour.map((s) => s.highlightControl).filter(Boolean));
     for (const id of COCKPIT_CONTROL_IDS) expect(highlighted.has(id), id).toBe(true);
-    expect(COCKPIT_CONTROL_IDS).toHaveLength(23);
+    expect(COCKPIT_CONTROL_IDS).toHaveLength(30);
     // Aliases from the existing cockpit switches normalise to canonical ids.
     expect(normalizeCockpitControlId('WAYPOINT')).toBe('WPT');
     expect(normalizeCockpitControlId('AIRFIELD')).toBe('FIELD');

@@ -46,6 +46,7 @@
 //! | 45    | effective control factor                  |
 //!
 //! Damage channel (API v8): `sim_set_damage(thrust, control, g_limit, fuel_leak_kg_s)`
+//! Store channel (API v9): `sim_set_stores(mass_delta_kg, cd0_delta, fuel_drop_kg)`
 //! feeds external battle-damage multipliers into the core; `sim_reset` clears them
 //! together with structural stress/damage. Model: see flight.rs / overspeed.ts.
 //!
@@ -65,7 +66,7 @@ use collision::World;
 use flight::{Controls, Sim};
 
 pub const STATE_LEN: usize = 46;
-pub const API_VERSION: u32 = 8;
+pub const API_VERSION: u32 = 9;
 
 static mut SIM: Option<Sim> = None;
 static mut OUT: [f64; STATE_LEN] = [0.0; STATE_LEN];
@@ -267,6 +268,13 @@ pub extern "C" fn sim_set_damage(thrust_factor: f64, control_factor: f64, g_limi
     sim().set_damage(thrust_factor, control_factor, g_limit_factor, fuel_leak_kg_s);
 }
 
+/// External-store channel (API v9): signed mass/cd0 deltas plus fuel removed
+/// with a jettisoned store (drop tank), applied without resetting the sim.
+#[no_mangle]
+pub extern "C" fn sim_set_stores(mass_delta_kg: f64, cd0_delta: f64, fuel_drop_kg: f64) {
+    sim().set_stores(mass_delta_kg, cd0_delta, fuel_drop_kg);
+}
+
 #[no_mangle]
 pub extern "C" fn sim_set_canopy(open: f64) {
     sim().set_canopy_open(open.is_finite() && open >= 0.5);
@@ -312,7 +320,7 @@ mod tests {
         assert!((q - 1.0).abs() < 1e-9);
         // API v8 overspeed/damage tail: calm start state, undamaged factors
         assert_eq!(STATE_LEN, 46);
-        assert_eq!(API_VERSION, 8);
+        assert_eq!(API_VERSION, 9);
         assert!(out[40] > 0.0 && out[40] < 1.0, "overspeed ratio = {}", out[40]);
         assert_eq!(out[41], 0.0);
         assert_eq!(out[42], 0.0);

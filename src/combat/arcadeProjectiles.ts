@@ -11,8 +11,13 @@ import {
   type LockInput, type LockState,
 } from './radarLock';
 import { cannonTriggerIntervalSeconds, getCannonDefinition } from './cannonCatalog';
-import { getAircraftTraits, sweepAngleDeg, thermalState } from '../aircraft/traits';
-import { resolveAircraftEffects, validatePodLoadout, type ResolvedAircraftEffects } from '../aircraft/pods';
+import { getAircraftTraits, helmetSightFor, sweepAngleDeg, thermalState } from '../aircraft/traits';
+import { HELMET_SIGHT_EVENT, lookDirectionBody, solveHelmetCannon } from './helmetCannon';
+import {
+  PodSystem, podDamageFromSubsystems, publishPodState, resolveActiveAircraftEffects,
+  type ActiveAircraftEffects, type PodActionResult, type TargetingEnvironment,
+} from '../aircraft/podSystems';
+import { validatePodLoadout } from '../aircraft/pods';
 import {
   parseLoadoutSelection, summarizeLoadout, type LoadoutSelection,
 } from '../aircraft/loadoutSelection';
@@ -122,6 +127,18 @@ export class ArcadeProjectileSystem {
   private activeMission: MissionDefinition | null = null;
   private readonly missionSpawnById = new Map<string, MissionSpawn>();
   private escortDestinationWorld: Vec3 | null = null;
+  /** Active pod modes (batch B): EW/recon/datalink/targeting/drop-tank state. */
+  private readonly podSystem = new PodSystem([]);
+  private podPublishTimer = 0;
+  private lastPodTargetId: string | null = null;
+  /** Pilot head direction from main ('cfs:look-direction'), body-frame angles. */
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private helmetEnabled = true;
+  private lastHelmetAim: Vec3 | null = null;
+  private lastHelmetAimAt = 0;
+  private helmetInEnvelope: boolean | null = null;
+  private lastFuelKg: number | null = null;
 
   constructor() {
     this.wasmUrl = new URL(`${import.meta.env.BASE_URL}wasm/physics_engine.wasm`, location.href).href;
@@ -253,6 +270,22 @@ export class ArcadeProjectileSystem {
       this.renderPanel();
     });
     window.addEventListener('cfs:cannon-trigger', () => { this.cannonBurstUntil = performance.now() + 260; });
+    window.addEventListener('cfs:pod-action', (event) => {
+      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+      if (action) this.podAction(action);
+    });
+    window.addEventListener('cfs:helmet-toggle', () => {
+      this.helmetEnabled = !this.helmetEnabled;
+      const sight = helmetSightFor(this.playerAircraft().key);
+      this.setMessage(!sight ? '本機型無頭盔瞄準 · NO HMD'
+        : this.helmetEnabled ? `頭盔瞄準 ON · 離軸上限 ${sight.maxOffBoresightDeg}°` : '頭盔瞄準 OFF · 機炮回機首方向', 1600);
+      window.dispatchEvent(new CustomEvent('cfs:sound', { detail: { name: 'helmet', variant: this.helmetEnabled ? 'on' : 'off' } }));
+    });
+    window.addEventListener('cfs:look-direction', (event) => {
+      const d = (event as CustomEvent<{ yaw?: number; pitch?: number }>).detail;
+      if (Number.isFinite(d?.yaw)) this.lookYaw = d!.yaw!;
+      if (Number.isFinite(d?.pitch)) this.lookPitch = d!.pitch!;
+    });
     window.addEventListener('cfs:equipment-select', (event) => {
       const rawId = (event as CustomEvent<{ id?: string }>).detail?.id;
       const id = rawId ? resolveWeaponId(rawId) : undefined;
@@ -317,6 +350,12 @@ export class ArcadeProjectileSystem {
       } else if (event.code === 'Tab' && !event.repeat && document.body.dataset.mode === 'flying') {
         event.preventDefault();
         this.cycleContact();
+      } else if (!event.repeat && document.body.dataset.mode === 'flying'
+        && ['KeyJ', 'KeyK', 'KeyU', 'KeyI', 'KeyY', 'KeyH'].includes(event.code)) {
+        event.preventDefault();
+        const action = { KeyJ: 'jam', KeyK: 'laser', KeyU: 'scan', KeyI: 'link', KeyY: 'jettison' }[event.code];
+        if (action) this.podAction(action);
+        else window.dispatchEvent(new Event('cfs:helmet-toggle'));
       }
     });
     window.addEventListener('keyup', (event) => {
@@ -399,8 +438,92 @@ export class ArcadeProjectileSystem {
   }
 
   /** Traits + pods resolved into the numbers combat reads. */
-  private playerEffects(): ResolvedAircraftEffects {
-    return resolveAircraftEffects(this.playerAircraft().key, this.playerPods());
+  private playerEffects(): ActiveAircraftEffects {
+    return resolveActiveAircraftEffects(this.playerAircraft().key, this.playerPods(), this.podSystem);
+  }
+
+  /** Targeting-pod geometry for the selected ground contact. */
+  private targetingEnv(): TargetingEnvironment {
+    const contact = this.selectedContact();
+    const snap = this.latestSnapshot;
+    if (!contact || contact.kind !== 'ground' || !contact.alive || !snap) return { targetId: null };
+    const forward = quatRotate(snap.orientation, [1, 0, 0]);
+    const los = relative(contact.position, snap.position);
+    const len = Math.hypot(los[0], los[1], los[2]) || 1;
+    const gimbalDeg = (Math.acos(clamp(dot(forward, los) / len, -1, 1)) * 180) / Math.PI;
+    return {
+      targetId: contact.id, rangeM: len, lineOfSight: true, obscured01: 0, gimbalDeg,
+    };
+  }
+
+  /** Physical pod buttons / keys (JAM/SCAN/LINK/LASER/ZOOM/JETTISON). */
+  private podAction(action: string): void {
+    if (document.body.dataset.mode !== 'flying') return;
+    let result: PodActionResult;
+    const factorsBefore = this.podSystem.factors();
+    switch (action) {
+      case 'jam': result = this.podSystem.cycleEw(); break;
+      case 'scan': result = this.podSystem.cycleRecon(); break;
+      case 'link': result = this.podSystem.cycleDatalink(); break;
+      case 'laser': result = this.podSystem.toggleLaser(this.targetingEnv()); break;
+      case 'zoom': result = this.podSystem.cycleZoom(); break;
+      case 'jettison': result = this.podSystem.jettisonTanks(); break;
+      default: return;
+    }
+    this.setMessage(result.message, 2000);
+    if (!result.ok) window.dispatchEvent(new Event('cfs:weapon-denied'));
+    for (const ev of result.events) {
+      window.dispatchEvent(new CustomEvent('cfs:pod-event', { detail: ev }));
+    }
+    if (action === 'jettison' && result.ok) {
+      // Main rebuilds physics scalars + hides the tank mesh.
+      const factorsAfter = this.podSystem.factors();
+      window.dispatchEvent(new CustomEvent('cfs:pod-jettison', {
+        detail: {
+          factors: factorsAfter,
+          removedMassKg: factorsBefore.massKgDelta - factorsAfter.massKgDelta,
+          removedCd0: factorsBefore.cd0Delta - factorsAfter.cd0Delta,
+          removedFuelKg: factorsBefore.fuelKgDelta - factorsAfter.fuelKgDelta,
+        },
+      }));
+      const effects = this.playerEffects();
+      this.simulation.setDefenseProfile(PLAYER_TARGET_ID, {
+        enemyRadarLockRangeFactor: effects.enemyRadarLockRangeFactor,
+        radarBreakLockBonus: effects.radarBreakLockBonus,
+        damageResistance: getAircraftTraits(this.playerAircraft().key).armor.damageResistance,
+      });
+    }
+    publishPodState(this.podSystem, result.message);
+    this.lastUiSignature = '';
+    this.updatePanel(true);
+  }
+
+  /** Per-frame pod resources, laser maintenance, fuel priority, MFD publish. */
+  private updatePods(dt: number, snapshot: AircraftSnapshot): void {
+    const env = this.targetingEnv();
+    const targetId = env.targetId ?? null;
+    if (targetId !== this.lastPodTargetId) {
+      this.lastPodTargetId = targetId;
+      if (this.podSystem.units.some((u) => u.kind === 'targeting')) {
+        this.podSystem.setGroundTarget(targetId ? env : null);
+      }
+    }
+    const fx = this.playerDamageEffects();
+    this.podSystem.setDamage(podDamageFromSubsystems(fx.subsystems, fx.healthFraction));
+    for (const ev of this.podSystem.update(dt, { targeting: env })) {
+      window.dispatchEvent(new CustomEvent('cfs:pod-event', { detail: ev }));
+      if (ev.type !== 'mode') this.setMessage(ev.message, 2400);
+    }
+    // Drop tanks burn first: debit tank fuel by the observed total burn.
+    if (this.lastFuelKg !== null && snapshot.fuel < this.lastFuelKg) {
+      this.podSystem.consumeFuel(this.lastFuelKg - snapshot.fuel);
+    }
+    this.lastFuelKg = snapshot.fuel;
+    this.podPublishTimer -= dt;
+    if (this.podPublishTimer <= 0) {
+      this.podPublishTimer = 0.25;
+      publishPodState(this.podSystem);
+    }
   }
 
   /**
@@ -505,6 +628,11 @@ export class ArcadeProjectileSystem {
     });
     this.thermalWarningActive = false;
     this.lastSweepDeg = -1;
+    this.podSystem.reset(this.playerPods());
+    this.lastPodTargetId = null;
+    this.lastFuelKg = null;
+    this.lastHelmetAim = null;
+    publishPodState(this.podSystem);
     this.resetPlayerDamage();
     this.notifiedDestroyed.clear();
     this.pendingAiRespawns.clear();
@@ -525,6 +653,11 @@ export class ArcadeProjectileSystem {
       else this.simulation.reset(snapshot.position, heading);
       const playerAircraft = this.playerAircraft();
       this.seedPlayerStores();
+      this.podSystem.reset(this.playerPods());
+      this.lastPodTargetId = null;
+      this.lastFuelKg = null;
+      this.lastHelmetAim = null;
+      publishPodState(this.podSystem);
       const effects = this.playerEffects();
       this.simulation.setDefenseProfile(PLAYER_TARGET_ID, {
         enemyRadarLockRangeFactor: effects.enemyRadarLockRangeFactor,
@@ -550,6 +683,8 @@ export class ArcadeProjectileSystem {
         throttle: snapshot.throttle,
         afterburner: snapshot.afterburner,
       });
+      this.updatePods(dt, snapshot);
+      this.publishHelmetSight(snapshot);
       this.refreshLockState(dt);
       this.updateMissileSupport();
       this.updateTraitState(snapshot);
@@ -1154,14 +1289,77 @@ export class ArcadeProjectileSystem {
   /** Feed live designation / illumination / datalink support to own missiles. */
   private updateMissileSupport(): void {
     const wingman = this.wingmanAvailable();
+    const effects = this.playerEffects();
     for (const missile of this.simulation.missiles) {
       if (missile.targetId === PLAYER_TARGET_ID) continue;
       const supported = this.focused && this.selectedTargetId === missile.targetId;
-      missile.laserDesignated = supported;
+      // Targeting-pod laser designation is the real designator when carried;
+      // without the pod the established lock doubles as designation (legacy).
+      const hasTargetingPod = this.podSystem.units.some((u) => u.kind === 'targeting');
+      missile.laserDesignated = hasTargetingPod
+        ? effects.laserDesignating && effects.laserTargetId === missile.targetId
+        : supported;
       missile.illumination = supported;
-      // Rimefang-12 keeps guiding on the wingman's track (A shoots, B guides).
-      missile.datalinkAvailable = supported || wingman;
+      // Rimefang-12 / Skyreaver-91 keep guiding on the wingman's track
+      // (A shoots, B guides); a datalink pod strengthens that share.
+      missile.datalinkAvailable = supported || wingman
+        || effects.datalinkLockShareFactor > 1.2;
     }
+  }
+
+  /** Helmet-sight solution for the current look direction + selected target. */
+  private helmetSolution(snapshot: AircraftSnapshot) {
+    const sight = this.helmetEnabled ? helmetSightFor(this.playerAircraft().key) : null;
+    const contact = this.selectedContact();
+    const target = contact?.alive && contact.faction !== 'friendly' ? contact : null;
+    const now = performance.now();
+    const solution = solveHelmetCannon({
+      noseDirection: quatRotate(snapshot.orientation, [1, 0, 0]),
+      lookDirection: quatRotate(snapshot.orientation, lookDirectionBody(this.lookYaw, this.lookPitch)),
+      shooterPosition: snapshot.position,
+      shooterVelocity: snapshot.velocity,
+      targetPosition: target?.position ?? null,
+      targetVelocity: target?.velocity,
+      muzzleVelocityMps: this.simulation.cannonDefinition.muzzleVelocityMps,
+      sight,
+      baseDispersionMrad: this.simulation.cannonDefinition.dispersionMrad,
+      previousAimDirection: this.lastHelmetAim ?? undefined,
+      dtSeconds: this.lastHelmetAim ? Math.max(0.001, (now - this.lastHelmetAimAt) / 1000) : undefined,
+    });
+    return { sight, target, solution };
+  }
+
+  /** Publish HMD state for the HUD (lead pip, envelope) + envelope edge sound. */
+  private publishHelmetSight(snapshot: AircraftSnapshot): void {
+    const { sight, target, solution } = this.helmetSolution(snapshot);
+    if (sight && this.helmetInEnvelope !== null
+      && solution.inEnvelope !== this.helmetInEnvelope
+      && Math.abs(this.lookYaw) + Math.abs(this.lookPitch) > 0.05) {
+      window.dispatchEvent(new CustomEvent('cfs:sound', {
+        detail: { name: 'helmet', variant: solution.inEnvelope ? 'in' : 'out' },
+      }));
+    }
+    this.helmetInEnvelope = solution.inEnvelope;
+    const inv: [number, number, number, number] = [
+      -snapshot.orientation[0], -snapshot.orientation[1], -snapshot.orientation[2], snapshot.orientation[3],
+    ];
+    window.dispatchEvent(new CustomEvent(HELMET_SIGHT_EVENT, {
+      detail: {
+        aircraftKey: this.playerAircraft().key,
+        supported: Boolean(sight),
+        inEnvelope: solution.inEnvelope,
+        offBoresightDeg: solution.offBoresightDeg,
+        maxOffBoresightDeg: solution.maxOffBoresightDeg,
+        dispersionMrad: solution.dispersionMrad,
+        hasTarget: Boolean(target),
+        reason: solution.reason,
+        aimDirectionBody: quatRotate(inv, solution.aimDirection),
+        leadDirectionBody: solution.leadPoint
+          ? quatRotate(inv, relative(solution.leadPoint, snapshot.position))
+          : undefined,
+        atMs: performance.now(),
+      },
+    }));
   }
 
   /** Thermal-limit and variable-sweep trait state for the player airframe. */
@@ -1286,7 +1484,9 @@ export class ArcadeProjectileSystem {
       effect: spec.effect,
       life: spec.life,
       lockEstablished: this.focused,
-      laserDesignated: this.focused,
+      laserDesignated: this.podSystem.units.some((u) => u.kind === 'targeting')
+        ? effects.laserDesignating && effects.laserTargetId === contact.id
+        : this.focused,
       illumination: this.focused,
       datalinkAvailable: this.focused || wingman,
       aimPoint: [...contact.position],
@@ -1412,7 +1612,10 @@ export class ArcadeProjectileSystem {
       : 1;
     this.hostileTimer = (this.activeMission ? 16 : 30)
       * aiDamageFactors(avgHealth).launchIntervalFactor;
-    const equipmentId = this.hostileLaunches % 2 === 0 ? 'thornsting05' : 'bolide88';
+    // Rotate IR / radar / helmet-LOAL / dual-pulse so every seeker type and
+    // countermeasure pairing gets exercised (batch B additions included).
+    const hostileRotation = ['thornsting05', 'bolide88', 'sableclaw07', 'skyreaver91'];
+    const equipmentId = hostileRotation[this.hostileLaunches % hostileRotation.length];
     // In escort missions every other hostile launch targets the escort, so
     // protecting it is a real job; otherwise hostiles shoot at the player.
     const escort = this.activeMission
@@ -1426,9 +1629,13 @@ export class ArcadeProjectileSystem {
       ? escort!.enemyRadarLockRangeFactor
       : this.playerEffects().enemyRadarLockRangeFactor;
     const targetHeat = targetEscort ? escort!.heatSignature : this.simulation.playerHeatSignature;
-    const maxLaunchRange = equipmentId === 'thornsting05'
+    const seeker = getMissileDefinition(equipmentId).seeker;
+    // Active jamming / scanning radiates: anti-radiation-minded shooters and
+    // radar locks find the player sooner (exposure from pod modes).
+    const exposure = targetEscort ? 0 : this.playerEffects().exposureFactor;
+    const maxLaunchRange = seeker === 'infrared'
       ? Math.max(900, irLockRangeM(getMissileDefinition(equipmentId), targetHeat))
-      : 7000 * lockFactor;
+      : 7000 * lockFactor * (1 + exposure * 0.6);
     const minLaunchRange = Math.min(1200, maxLaunchRange * 0.5);
     const shooter = this.simulation.contacts.find((contact) =>
       contact.kind === 'air' && contact.alive && contact.faction === 'hostile'
@@ -1448,7 +1655,6 @@ export class ArcadeProjectileSystem {
       : this.simulation.fireMissileAtPlayer(shooterState, '#ff7d75',
           { id: equipmentId, effect: 'COMET TRAIL', life: 1.2 });
     if (fired) {
-      const seeker = getMissileDefinition(equipmentId).seeker;
       this.setMessage(targetEscort
         ? '⚠ 敵導彈鎖定護送對象 · 攔截發射者'
         : `⚠ 來襲導彈（${seeker === 'infrared' ? '紅外線 · Z 熱焰彈' : '雷達 · X 干擾絲'}＋切向機動，單按鍵不夠）`,
@@ -1461,7 +1667,7 @@ export class ArcadeProjectileSystem {
       // a re-attack comes sooner after a successful defence. Tutorial-paced
       // first shot stays single.
       if (!targetEscort && this.hostileLaunches >= 2 && Math.random() < 0.45) {
-        const followUp = equipmentId === 'thornsting05' ? 'bolide88' : 'thornsting05';
+        const followUp = seeker === 'infrared' ? 'bolide88' : 'sableclaw07';
         this.pendingHostileShots.push({ delay: 3.5 + Math.random() * 3, equipmentId: followUp });
       }
     }
@@ -1471,9 +1677,9 @@ export class ArcadeProjectileSystem {
   private fireHostileShot(equipmentId: string, snapshot: AircraftSnapshot, followUp: boolean): void {
     const lockFactor = this.playerEffects().enemyRadarLockRangeFactor;
     const targetHeat = this.simulation.playerHeatSignature;
-    const maxLaunchRange = equipmentId === 'thornsting05'
+    const maxLaunchRange = getMissileDefinition(equipmentId).seeker === 'infrared'
       ? Math.max(900, irLockRangeM(getMissileDefinition(equipmentId), targetHeat))
-      : 7000 * lockFactor;
+      : 7000 * lockFactor * (1 + this.playerEffects().exposureFactor * 0.6);
     const shooters = this.simulation.contacts.filter((contact) =>
       contact.kind === 'air' && contact.alive && contact.faction === 'hostile'
       && distanceBetween(contact.position, snapshot.position) < maxLaunchRange
@@ -1515,11 +1721,16 @@ export class ArcadeProjectileSystem {
       window.dispatchEvent(new Event('cfs:weapon-fault'));
       return;
     }
+    const { solution } = this.helmetSolution(snapshot);
+    this.lastHelmetAim = solution.aimDirection;
+    this.lastHelmetAimAt = performance.now();
     const fired = this.simulation.fireCannon({
       position: snapshot.position,
       velocity: snapshot.velocity,
       orientation: snapshot.orientation,
-    });
+    }, this.simulation.cannonDefinition, solution.supported && solution.inEnvelope
+      ? { direction: solution.aimDirection, dispersionMrad: solution.dispersionMrad }
+      : undefined);
     if (!fired) {
       this.cannonHeld = false;
       this.cannonBurstUntil = 0;

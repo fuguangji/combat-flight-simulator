@@ -14,6 +14,12 @@ import { guideAstraea01 } from './gungnir01';
 import { guideRimefang12 } from './frostbite12';
 import { guideAnvilfall20 } from './ironhammer20';
 import { guideEmberwing54 } from './phoenix54';
+import { guideSableclaw07 } from './sableclaw07';
+import { guideSkyreaver91 } from './skyreaver91';
+import { guideGlasswing14 } from './glasswing14';
+import { guideSeawraith28 } from './seawraith28';
+import { guideDriftwing40 } from './driftwing40';
+import { guideSkylark00 } from './skylark00';
 
 export * from './common';
 export * from './seekerState';
@@ -29,6 +35,12 @@ export const MISSILE_GUIDANCE_REGISTRY: Readonly<Record<string, MissileGuidanceP
   rimefang12: guideRimefang12,
   anvilfall20: guideAnvilfall20,
   emberwing54: guideEmberwing54,
+  sableclaw07: guideSableclaw07,
+  skyreaver91: guideSkyreaver91,
+  glasswing14: guideGlasswing14,
+  seawraith28: guideSeawraith28,
+  driftwing40: guideDriftwing40,
+  skylark00: guideSkylark00,
 };
 
 export function getMissileGuidance(equipmentId: string): MissileGuidanceProgram | undefined {

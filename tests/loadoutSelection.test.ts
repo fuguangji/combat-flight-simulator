@@ -267,7 +267,7 @@ describe('aircraft x missile compatibility matrix', () => {
   const weapons = Object.values(STORE_CATALOG).filter((s) => s.kind === 'weapon');
 
   it('no orphan missile: every weapon legally single-mounts on at least 4 airframes', () => {
-    expect(weapons).toHaveLength(10);
+    expect(weapons).toHaveLength(16);
     for (const weapon of weapons) {
       const keys = aircraftKeysForStore(weapon.id, definitions);
       expect(keys.length, weapon.id).toBeGreaterThanOrEqual(4);
@@ -282,7 +282,7 @@ describe('aircraft x missile compatibility matrix', () => {
     }
   });
 
-  it('every airframe can legally mount at least one missile (in fact at least 8 of 10)', () => {
+  it('every airframe can legally mount at least one missile (in fact at least 8 of 16)', () => {
     for (const definition of definitions) {
       const mountable = weapons.filter(
         (w) => compatibleStationsForStore(definition, w.id).length > 0);

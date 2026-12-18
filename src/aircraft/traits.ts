@@ -15,10 +15,26 @@ import { resolveAircraftKey } from './aliases';
  * - `carrier` widens the carrier-landing tolerance used by landing guidance.
  * - `armor` sets contact health / damage resistance in the combat sim.
  * - `thermal` drives the high-altitude / high-Mach heat warning state.
+ * - `helmetSight` (HMD/HMCS) caps the off-boresight cannon correction in
+ *   combat/helmetCannon.ts and drives the HUD helmet symbol in cockpit/hud.ts.
  *
  * The next phase (UI / README) should read names and numbers from here rather
  * than restating them.
  */
+
+/**
+ * Helmet-mounted sight (HMD/HMCS) fit: the cannon may be deflected off the
+ * nose toward where the pilot is looking (or a locked target's lead point),
+ * up to `maxOffBoresightDeg`. Absent = no helmet sight, gun stays on the nose.
+ */
+export interface HelmetSightTraits {
+  /** Largest look / aim angle off the nose the gun can follow, degrees. */
+  maxOffBoresightDeg: number;
+  /** How fast the corrected aim can swing onto a new look direction, deg/s. */
+  slewRateDegPerSec?: number;
+  /** Multiplier on the cannon's base dispersion while helmet-aimed (<1 = tighter). */
+  dispersionFactor?: number;
+}
 
 export interface AircraftTraits {
   /** Radar cross-section, m^2 (game value; reference fighter = 5). */
@@ -44,6 +60,8 @@ export interface AircraftTraits {
   dasSensor: boolean;
   /** Own radar range multiplier before pods. */
   radarRangeFactor: number;
+  /** Helmet-mounted sight fit; undefined = unsupported airframe. */
+  helmetSight?: HelmetSightTraits;
   /** Human-readable feature tags for UI / README (Traditional Chinese). */
   tags: readonly string[];
 }
@@ -68,7 +86,8 @@ export const AIRCRAFT_TRAITS: Readonly<Record<string, AircraftTraits>> = {
     thrustVectoring: { alphaToleranceDeg: 14 },
     armor: { hitPoints: 6, damageResistance: 0.05 },
     thermal: { ceilingM: 16500, heatWarningMach: 1.9, thermalLimitMach: 2.05 },
-    tags: ['向量推力', '鴨翼三角翼', '高機動'],
+    helmetSight: { maxOffBoresightDeg: 35, slewRateDegPerSec: 110, dispersionFactor: 0.9 },
+    tags: ['向量推力', '鴨翼三角翼', '高機動', '頭盔瞄準'],
   }),
   // Pelagia-9: carrier fighter, tailhook, folding wing.
   'pelagia-9': base({
@@ -77,7 +96,8 @@ export const AIRCRAFT_TRAITS: Readonly<Record<string, AircraftTraits>> = {
     tailhook: true,
     armor: { hitPoints: 7, damageResistance: 0.1 },
     thermal: { ceilingM: 15000, heatWarningMach: 1.7, thermalLimitMach: 1.85 },
-    tags: ['艦載機', '尾鉤', '折疊翼'],
+    helmetSight: { maxOffBoresightDeg: 25, slewRateDegPerSec: 80, dispersionFactor: 1.1 },
+    tags: ['艦載機', '尾鉤', '折疊翼', '頭盔瞄準'],
   }),
   // Acantha-15: heavy strike platform that supercruises.
   'acantha-15': base({
@@ -96,7 +116,8 @@ export const AIRCRAFT_TRAITS: Readonly<Record<string, AircraftTraits>> = {
     armor: { hitPoints: 6, damageResistance: 0.05 },
     thermal: { ceilingM: 15500, heatWarningMach: 1.45, thermalLimitMach: 1.6 },
     radarRangeFactor: 1.15,
-    tags: ['匿蹤', 'DAS 全景感測', '低可視外型'],
+    helmetSight: { maxOffBoresightDeg: 40, slewRateDegPerSec: 120, dispersionFactor: 0.8 },
+    tags: ['匿蹤', 'DAS 全景感測', '低可視外型', '頭盔瞄準'],
   }),
   // Borealis-7: high-altitude supersonic interceptor / reconnaissance.
   'borealis-7': base({
@@ -119,7 +140,8 @@ export const AIRCRAFT_TRAITS: Readonly<Record<string, AircraftTraits>> = {
     rcsM2: 3,
     armor: { hitPoints: 5, damageResistance: 0 },
     thermal: { ceilingM: 15240, heatWarningMach: 1.85, thermalLimitMach: 2.0 },
-    tags: ['輕型格鬥', '快速反應'],
+    helmetSight: { maxOffBoresightDeg: 30, slewRateDegPerSec: 90, dispersionFactor: 1 },
+    tags: ['輕型格鬥', '快速反應', '頭盔瞄準'],
   }),
   // Revenant-3: penetration electronic-warfare fighter, built-in jammer.
   'revenant-3': base({
@@ -146,7 +168,8 @@ export const AIRCRAFT_TRAITS: Readonly<Record<string, AircraftTraits>> = {
     armor: { hitPoints: 7, damageResistance: 0.1 },
     thermal: { ceilingM: 20000, heatWarningMach: 2.05, thermalLimitMach: 2.25 },
     radarRangeFactor: 1.2,
-    tags: ['匿蹤', '向量推力', '超音速巡航'],
+    helmetSight: { maxOffBoresightDeg: 35, slewRateDegPerSec: 100, dispersionFactor: 0.9 },
+    tags: ['匿蹤', '向量推力', '超音速巡航', '頭盔瞄準'],
   }),
   // Foehn-4: variable-sweep low-level strike.
   'foehn-4': base({
@@ -163,7 +186,8 @@ export const AIRCRAFT_TRAITS: Readonly<Record<string, AircraftTraits>> = {
     armor: { hitPoints: 6, damageResistance: 0.05 },
     thermal: { ceilingM: 19800, heatWarningMach: 1.85, thermalLimitMach: 2.0 },
     radarRangeFactor: 1.1,
-    tags: ['超音速巡航', '前翼三角翼', '高爬升'],
+    helmetSight: { maxOffBoresightDeg: 30, slewRateDegPerSec: 90, dispersionFactor: 1 },
+    tags: ['超音速巡航', '前翼三角翼', '高爬升', '頭盔瞄準'],
   }),
   // Pallas-S: hypersonic combined-cycle demonstrator, high and hot.
   'pallas-s': base({
@@ -180,7 +204,8 @@ export const AIRCRAFT_TRAITS: Readonly<Record<string, AircraftTraits>> = {
     tailhook: true,
     armor: { hitPoints: 7, damageResistance: 0.1 },
     thermal: { ceilingM: 15200, heatWarningMach: 1.65, thermalLimitMach: 1.8 },
-    tags: ['艦載機', '尾鉤', '多用途'],
+    helmetSight: { maxOffBoresightDeg: 25, slewRateDegPerSec: 85, dispersionFactor: 1.1 },
+    tags: ['艦載機', '尾鉤', '多用途', '頭盔瞄準'],
   }),
   // Noctua-12: high-altitude strategic reconnaissance / strike.
   'noctua-12': base({
@@ -208,6 +233,16 @@ export const DEFAULT_TRAITS: AircraftTraits = base({
 
 export function getAircraftTraits(key: string): AircraftTraits {
   return AIRCRAFT_TRAITS[resolveAircraftKey(key)] ?? DEFAULT_TRAITS;
+}
+
+/** Helmet-sight fit for an airframe key (aliases resolve); undefined = unsupported. */
+export function helmetSightFor(key: string): HelmetSightTraits | undefined {
+  return getAircraftTraits(key).helmetSight;
+}
+
+/** True when the airframe carries a helmet-mounted sight. */
+export function hasHelmetSight(key: string): boolean {
+  return helmetSightFor(key) !== undefined;
 }
 
 /** Reference RCS the detection model is normalised against, m^2. */

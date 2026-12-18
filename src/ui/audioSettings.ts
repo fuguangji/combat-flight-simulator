@@ -172,7 +172,8 @@ export type SoundName =
   | 'countermeasure' | 'incoming-warning' | 'touchdown' | 'go-around'
   | 'autoland-engage' | 'autoland-disengage' | 'decision-height' | 'ils-deviation'
   | 'mission-complete' | 'mission-failed' | 'tutorial-step' | 'tutorial-wrong'
-  | 'over-g' | 'stall-buffet' | 'throttle-detent' | 'afterburner' | 'radar-sweep' | 'lock-lost';
+  | 'over-g' | 'stall-buffet' | 'throttle-detent' | 'afterburner' | 'radar-sweep' | 'lock-lost'
+  | 'helmet';
 
 export interface SoundDetail {
   name: SoundName;

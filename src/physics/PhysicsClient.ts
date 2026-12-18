@@ -38,6 +38,7 @@ export type WorkerIn =
   | { type: 'pulse'; axis: 1 | 2 | 3; value: number; durationMs: number }
   | { type: 'canopy'; open: boolean }
   | { type: 'damage'; thrustFactor: number; controlFactor: number; gLimitFactor: number; fuelLeakKgS: number }
+  | { type: 'stores'; massDeltaKg: number; cd0Delta: number; fuelDropKg: number }
   | { type: 'reset'; initialState?: PhysicsInitialState; groundLevel?: number }
   | { type: 'pause' }
   | { type: 'resume' };
@@ -127,6 +128,12 @@ export class PhysicsClient {
   /** Canopy state is an aircraft-system input, not a pilot control axis. */
   setCanopy(open: boolean): void {
     this.post({ type: 'canopy', open });
+  }
+
+  /** In-flight external-store change (drop-tank jettison): signed mass/cd0
+   *  deltas plus the fuel that left with the store. No sim reset. */
+  setStores(massDeltaKg: number, cd0Delta: number, fuelDropKg: number): void {
+    this.post({ type: 'stores', massDeltaKg, cd0Delta, fuelDropKg });
   }
 
   /**

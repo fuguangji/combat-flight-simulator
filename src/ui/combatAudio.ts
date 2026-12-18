@@ -90,7 +90,8 @@ export class CombatAudio {
       window.addEventListener(name, (e) => { if (this.ready()) fn((e as CustomEvent).detail); });
     };
     on('cfs:sound', (d: SoundDetail) => this.namedSound(d));
-    on('cfs:equipment-fire', () => this.missileLaunch());
+    on('cfs:equipment-fire', (d: { id?: string }) => this.missileLaunch(d?.id));
+    on('cfs:pod-event', (d: { type?: string }) => this.podEvent(d?.type));
     on('cfs:missiles-active', (d: { count?: number }) => this.setMotor(d?.count ?? 0));
     on('cfs:radar-lock-state', (d: any) => this.onRadarLockState(d));
     on('cfs:contact-focus', (d: { focused?: boolean }) => this.setLock(Boolean(d?.focused)));
@@ -454,6 +455,11 @@ export class CombatAudio {
       case 'lock-lost':
         this.lockLost();
         break;
+      case 'helmet':
+        // Envelope edge / toggle: short cue, pitch tells in vs out.
+        if (d.variant === 'in' || d.variant === 'on') this.tone(1320, 0.06, 0.05, 'sine', 0, 1760);
+        else this.tone(880, 0.08, 0.05, 'sine', 0, 660);
+        break;
       default:
         break;
     }
@@ -497,9 +503,78 @@ export class CombatAudio {
     this.tone(hz, 0.11, 0.05 + severity * 0.04, 'sine', 0, hz * 0.85, 'warnings');
   }
 
-  private missileLaunch(): void {
-    this.tone(90, 0.18, 0.25, 'sine', 0, 40);
-    this.burst(0.35, 1.3, 3200, 250, 0.05);
+  private missileLaunch(id?: string): void {
+    // Per-type launch character (batch B additions get distinct signatures).
+    switch (id) {
+      case 'sableclaw07': // short, sharp dogfight rail launch
+        this.tone(140, 0.12, 0.2, 'sine', 0, 60);
+        this.burst(0.3, 0.7, 4200, 400, 0.03);
+        return;
+      case 'skyreaver91': // dual-pulse: second ignition roar after a beat
+        this.tone(80, 0.25, 0.28, 'sine', 0, 36);
+        this.burst(0.38, 1.6, 2800, 200, 0.05);
+        this.burst(0.3, 1.1, 2400, 180, 1.15);
+        this.tone(70, 0.3, 0.2, 'sine', 1.15, 40);
+        return;
+      case 'glasswing14': // light ejection, small motor
+        this.burst(0.16, 0.5, 3600, 600, 0.02);
+        this.tone(220, 0.1, 0.1, 'triangle', 0, 120);
+        return;
+      case 'seawraith28': // heavy subsonic cruise missile drop + ignition
+        this.tone(60, 0.35, 0.3, 'sine', 0, 30);
+        this.burst(0.42, 2.0, 1800, 120, 0.08);
+        return;
+      case 'driftwing40': // unpowered glide release: clunk + wind, no motor
+        this.burst(0.22, 0.12, 1200, 200);
+        this.tone(180, 0.12, 0.14, 'triangle', 0, 110);
+        this.burst(0.08, 0.8, 3000, 900, 0.1);
+        return;
+      case 'skylark00': // training round: launch + telemetry beeps
+        this.tone(120, 0.14, 0.16, 'sine', 0, 55);
+        this.burst(0.22, 0.8, 3200, 300, 0.04);
+        for (let i = 0; i < 3; i++) this.tone(2100, 0.05, 0.045, 'sine', 0.35 + i * 0.3);
+        return;
+      default:
+        this.tone(90, 0.18, 0.25, 'sine', 0, 40);
+        this.burst(0.35, 1.3, 3200, 250, 0.05);
+    }
+  }
+
+  /** Pod-system events (batch B): overheat/laser/jettison/failure cues. */
+  private podEvent(type?: string): void {
+    switch (type) {
+      case 'overheat':
+      case 'power-overload':
+        for (let i = 0; i < 2; i++) this.tone(1040, 0.1, 0.08, 'square', i * 0.16, undefined, 'warnings');
+        break;
+      case 'cooldown-complete':
+        this.tone(880, 0.08, 0.05, 'sine', 0, 1170);
+        break;
+      case 'laser-on':
+        this.tone(1760, 0.07, 0.06, 'sine');
+        this.tone(2340, 0.09, 0.05, 'sine', 0.08);
+        break;
+      case 'laser-break':
+      case 'lock-lost':
+        this.tone(1170, 0.12, 0.06, 'sine', 0, 780, 'warnings');
+        break;
+      case 'lock':
+        this.tone(1560, 0.06, 0.05, 'sine', 0, 2090);
+        break;
+      case 'jettison':
+        this.burst(0.3, 0.18, 1400, 150); // release clunk
+        this.burst(0.14, 0.7, 3800, 700, 0.12); // tank falling away
+        break;
+      case 'tank-empty':
+        this.tone(660, 0.1, 0.05, 'triangle');
+        break;
+      case 'failed':
+        this.tone(240, 0.16, 0.09, 'square', 0, 150, 'warnings');
+        this.tone(240, 0.16, 0.09, 'square', 0.2, 150, 'warnings');
+        break;
+      default:
+        break;
+    }
   }
 
   private cannonShot(): void { this.burst(0.16, 0.06, 1400, 90); }

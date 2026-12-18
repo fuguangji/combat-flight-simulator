@@ -518,6 +518,23 @@ impl Sim {
         self.refresh_derived();
     }
 
+    /// External-store change in flight (API v9, drop-tank jettison): adjust
+    /// structural mass / parasite drag and remove the fuel that left with
+    /// the store. Deltas are signed and sanitised; mass and cd0 stay sane.
+    pub fn set_stores(&mut self, mass_delta_kg: f64, cd0_delta: f64, fuel_drop_kg: f64) {
+        if mass_delta_kg.is_finite() {
+            self.params.empty_mass = (self.params.empty_mass + mass_delta_kg).max(1_000.0);
+        }
+        if cd0_delta.is_finite() {
+            self.params.cd0 = (self.params.cd0 + cd0_delta).clamp(0.005, 0.2);
+        }
+        if fuel_drop_kg.is_finite() && fuel_drop_kg > 0.0 {
+            self.state.fuel = (self.state.fuel - fuel_drop_kg).max(0.0);
+            self.params.fuel_capacity = (self.params.fuel_capacity - fuel_drop_kg).max(0.0);
+        }
+        self.refresh_derived();
+    }
+
     /// Overspeed ratio of a state: max(q/max_q, mach/max_mach).
     pub fn overspeed_ratio_for(&self, st: &BodyState) -> f64 {
         let atmo = isa(st.position.y);
@@ -1483,6 +1500,36 @@ mod tests {
         assert_eq!(leaking.damage_input.control_factor, 1.0);
         assert_eq!(leaking.damage_input.g_limit_factor, 0.0);
         assert_eq!(leaking.damage_input.fuel_leak_kg_s, 0.0);
+    }
+
+    #[test]
+    fn set_stores_jettison_removes_mass_drag_and_fuel_and_clamps() {
+        let mut s = fighter();
+        let empty0 = s.params.empty_mass;
+        let cd00 = s.params.cd0;
+        let fuel0 = s.state.fuel;
+        let capacity0 = s.params.fuel_capacity;
+        let mass0 = s.mass(&s.state);
+
+        s.set_stores(-180.0, -0.006, 1_400.0);
+        assert!((s.params.empty_mass - (empty0 - 180.0)).abs() < 1e-9);
+        assert!((s.params.cd0 - (cd00 - 0.006)).abs() < 1e-12);
+        assert!((s.state.fuel - (fuel0 - 1_400.0)).abs() < 1e-9);
+        assert!((s.params.fuel_capacity - (capacity0 - 1_400.0)).abs() < 1e-9);
+        assert!((mass0 - s.mass(&s.state) - 1_580.0).abs() < 1e-9);
+
+        // Non-finite deltas are ignored rather than corrupting the airframe.
+        s.set_stores(f64::NAN, f64::INFINITY, f64::NAN);
+        assert!((s.params.empty_mass - (empty0 - 180.0)).abs() < 1e-9);
+        assert!((s.params.cd0 - (cd00 - 0.006)).abs() < 1e-12);
+        assert!((s.state.fuel - (fuel0 - 1_400.0)).abs() < 1e-9);
+
+        // Extreme removals stay within the documented physical floors.
+        s.set_stores(-1.0e9, -1.0, 1.0e9);
+        assert_eq!(s.params.empty_mass, 1_000.0);
+        assert_eq!(s.params.cd0, 0.005);
+        assert_eq!(s.state.fuel, 0.0);
+        assert_eq!(s.params.fuel_capacity, 0.0);
     }
 
     #[test]

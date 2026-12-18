@@ -145,7 +145,7 @@ export const MISSION_CHAPTERS: readonly MissionChapter[] = [
         briefing: '霧海群島的補給航路已被灰燼公約封鎖三週，朝霧機場的油料只剩最後一批。今晨雷達在航路入口抓到兩架公約巡邏機——它們是封鎖線的眼睛。你是護航隊的新飛行員，第一個任務很單純：起飛、北上、把這兩架巡邏機打下來，讓後面的補給航線有路可走。',
         aircraftKey: 'crotalus-21',
         loadoutHint: '空對空為主：Bolide-88 打中距、Stellarine-17 收尾近距；Q 切換彈種，X/Z 反制來襲導彈。',
-        recommendedStores: ['bolide88', 'bolide88', 'stellarine17', 'stellarine17', 'ew-pod'],
+        recommendedStores: ['bolide88', 'skyreaver91', 'sableclaw07', 'stellarine17', 'ew-pod'],
         objectives: [
           { kind: 'destroy-air', label: '擊落巡邏機', targetIds: ['M01-E1', 'M01-E2'] },
         ],
@@ -163,7 +163,7 @@ export const MISSION_CHAPTERS: readonly MissionChapter[] = [
         briefing: '巡邏機被擊落後，公約把封鎖重心移到港灣外圍：三座雷達與防空站點組成鐵幕，補給機一接近就被鎖定。指揮部決定低空突防——由你摧毀三座站點。站點的雷達正在輻射，Stormlance-66 可以循著輻射找上門；Emberfall-9 需要你持續雷射照射，記得保持鎖定。空中可能有巡邏機干擾，不必戀戰。',
         aircraftKey: 'acantha-15',
         loadoutHint: '空對地為主：Stormlance-66 反輻射、Emberfall-9 雷射照射；標定莢艙能拉長對地鎖定距離。',
-        recommendedStores: ['stormlance66', 'emberfall09', 'emberfall09', 'emberfall09', 'stellarine17', 'targeting-pod'],
+        recommendedStores: ['stormlance66', 'glasswing14', 'glasswing14', 'emberfall09', 'sableclaw07', 'targeting-pod'],
         objectives: [
           { kind: 'destroy-ground', label: '摧毀地面站點', targetIds: ['M02-G1', 'M02-G2', 'M02-G3'] },
         ],
@@ -231,7 +231,7 @@ export const MISSION_CHAPTERS: readonly MissionChapter[] = [
         briefing: '公約在夜潮海峽兩岸架了四座炮台陣地，專打低空通過的補給機。今晚的護航走廊必須先清乾淨。陣地有裝甲加固，輕型彈頭要多打幾發；Anvilfall-20 是座標滑翔彈，發射後不用照射，但最小射程較遠，提前規劃航線。兩架巡邏機在陣地上空盤旋，別讓它們拖住你。',
         aircraftKey: 'bastion-99',
         loadoutHint: '重型空對地：Anvilfall-20 座標打擊、Stormlance-66 反輻射、Emberfall-9 補刀；標定莢艙提高對地精度。',
-        recommendedStores: ['anvilfall20', 'stormlance66', 'emberfall09', 'emberfall09', 'stellarine17', 'targeting-pod', 'ew-pod'],
+        recommendedStores: ['driftwing40', 'stormlance66', 'glasswing14', 'emberfall09', 'sableclaw07', 'targeting-pod', 'ew-pod'],
         objectives: [
           { kind: 'destroy-ground', label: '摧毀炮台陣地', targetIds: ['M05-G1', 'M05-G2', 'M05-G3', 'M05-G4'] },
         ],

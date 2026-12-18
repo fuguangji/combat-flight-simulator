@@ -61,6 +61,14 @@ export const COCKPIT_CONTROLS: readonly CockpitControlSpec[] = [
   S('ILS', 'ILS', '盲降啟用', 'button', '啟用盲降進場並切到 ILS 頁（#landing-guide-toggle）', 'switch', true),
   S('GA', 'G/A', '重飛', 'button', '重飛：解除自動降落並推油門', 'switch'),
   S('THROTTLE', 'THR', '油門桿', 'throttle', '拖曳調整油門（cfs:throttle-set）', 'knob'),
+  // ---- pod active-mode controls (batch B) ----
+  S('JAM', 'JAM', '電戰干擾', 'button', '循環電戰莢艙模式：待命→低功率→高功率（cfs:pod-action jam）', 'switch', true),
+  S('SCAN', 'SCAN', '偵照掃描', 'button', '循環偵照莢艙掃描：被動→主動（cfs:pod-action scan）', 'switch', true),
+  S('LINK', 'LINK', '資料鏈', 'button', '循環資料鏈莢艙：待命→主動共享（cfs:pod-action link）', 'switch', true),
+  S('LASER', 'LASER', '雷射照射', 'button', '開關標定莢艙雷射照射（cfs:pod-action laser）', 'switch', true),
+  S('ZOOM', 'ZOOM', '莢艙變焦', 'button', '循環標定莢艙相機倍率（cfs:pod-action zoom）', 'mfd-beep'),
+  S('JETTISON', 'JETT', '拋棄副油箱', 'button', '拋棄副油箱（不可回收，cfs:pod-action jettison）', 'switch'),
+  S('HMD', 'HMD', '頭盔瞄準', 'button', '開關頭盔自瞄機炮（cfs:helmet-toggle）', 'switch', true),
   // ---- MFD bezel soft keys (physical keys beside the glass) ----
   S('MFD-MAP', 'MAP', '地圖頁', 'softkey', '左 MFD 切到導航地圖頁（cfs:mfd-page map）', 'mfd-beep'),
   S('MFD-POD', 'POD', '莢艙頁', 'softkey', '左 MFD 切到莢艙攝影頁（cfs:mfd-page pod）', 'mfd-beep'),

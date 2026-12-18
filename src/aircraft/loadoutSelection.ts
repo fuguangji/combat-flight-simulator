@@ -61,6 +61,7 @@ const POD_COLORS: Record<string, string> = {
   'targeting-pod': '#7de7d2',
   'recon-pod': '#65d9e8',
   'drop-tank': '#a8ffc9',
+  'datalink-pod': '#ffd28a',
 };
 
 export const STORE_CATALOG: Readonly<Record<string, StoreDefinition>> = Object.fromEntries([

@@ -7,6 +7,11 @@ import { BANK_MARKS, severity, tapeTicks, wrapDeg, type Severity } from './hudMa
 import type { LandingGuidance } from '../navigation/landingGuidance';
 import { classifyViewport } from '../ui/viewport';
 import type { LockState } from '../combat/radarLock';
+import { helmetSightFor } from '../aircraft/traits';
+import {
+  HELMET_SIGHT_EVENT, angleBetweenDeg, lookDirectionBody,
+  type HelmetSightEventDetail,
+} from '../combat/helmetCannon';
 
 const GREEN = '#7dff9a';
 const WARN = '#ff5a4d';
@@ -28,6 +33,8 @@ export class Hud {
   private u = 1;
   private landingGuidance: LandingGuidance | null = null;
   private lock: (LockState & { targetId?: string | null }) | null = null;
+  /** Live helmet-sight fire solution (cfs:helmet-sight); optional enrichment. */
+  private helmet: HelmetSightEventDetail | null = null;
   private autolandStatus = '';
   private autolandText = '';
   /** Hull integrity from the damage system (cfs:player-damage). */
@@ -59,6 +66,10 @@ export class Hud {
     window.addEventListener('cfs:incoming-threats', (event) => {
       const d = (event as CustomEvent<{ threats?: Hud['threats'] }>).detail;
       this.threats = d?.threats ?? [];
+    });
+    window.addEventListener(HELMET_SIGHT_EVENT, (event) => {
+      const d = (event as CustomEvent<HelmetSightEventDetail | null>).detail;
+      this.helmet = d && typeof d.offBoresightDeg === 'number' ? d : null;
     });
     window.addEventListener('cfs:autoland-state', (event) => {
       const d = (event as CustomEvent<{ status?: string; text?: string }>).detail;
@@ -230,6 +241,112 @@ export class Hud {
     ctx.restore();
   }
 
+  /**
+   * Helmet-sight (HMD/HMCS) symbol: a circle on the look direction (screen
+   * centre) with the off-boresight angle against the envelope limit. Green
+   * inside the envelope, amber near the limit, red outside (gun back on the
+   * nose). Derived from the look angles + traits, so it works with no event
+   * feed; a fresh cfs:helmet-sight picture adds the lead diamond, the actual
+   * aim pip and the dispersion readout. Unsupported airframes get a grey
+   * hint only while the head is turned.
+   */
+  private drawHelmetSight(
+    cx: number, cy: number, def: AircraftDefinition,
+    look: { yaw: number; pitch: number }, nowMs: number,
+    toScreen: (v: [number, number, number]) => [number, number] | null,
+  ): void {
+    const { ctx, u } = this;
+    const sight = helmetSightFor(def.key);
+    const lookAway = Math.abs(look.yaw) > 0.035 || Math.abs(look.pitch) > 0.035;
+    if (!sight) {
+      if (lookAway) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = `${10 * u}px ui-monospace, Menlo, Consolas, monospace`;
+        ctx.fillStyle = 'rgba(180, 190, 180, 0.75)';
+        this.text('NO HMD · 無頭盔瞄準', cx, cy + 46 * u);
+        ctx.restore();
+      }
+      return;
+    }
+    // Prefer the combat layer's picture when it is fresh and for this airframe.
+    const ev = this.helmet;
+    const fresh = !!ev
+      && (ev.aircraftKey === undefined || ev.aircraftKey === def.key)
+      && (ev.atMs === undefined || nowMs - ev.atMs < 300);
+    const maxOff = sight.maxOffBoresightDeg;
+    const off = fresh && ev ? ev.offBoresightDeg
+      : angleBetweenDeg([1, 0, 0], lookDirectionBody(look.yaw, look.pitch));
+    const inEnvelope = fresh && ev ? ev.inEnvelope : off <= maxOff;
+    const nearLimit = inEnvelope && off > maxOff * 0.85;
+    const colour = !inEnvelope ? WARN : nearLimit ? CAUTION : GREEN;
+
+    ctx.save();
+    ctx.strokeStyle = colour;
+    ctx.fillStyle = colour;
+    ctx.lineWidth = 1.6 * u;
+    // Sight circle + ticks on the look direction (screen centre).
+    const r = 24 * u;
+    const p = new Path2D();
+    p.arc(cx, cy, r, 0, Math.PI * 2);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      p.moveTo(cx + dx * (r - 6 * u), cy + dy * (r - 6 * u));
+      p.lineTo(cx + dx * (r + 5 * u), cy + dy * (r + 5 * u));
+    }
+    p.moveTo(cx - 2.5 * u, cy);
+    p.lineTo(cx + 2.5 * u, cy);
+    p.moveTo(cx, cy - 2.5 * u);
+    p.lineTo(cx, cy + 2.5 * u);
+    this.stroke(p);
+    // Off-boresight readout + envelope fraction bar under the circle.
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${11 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    const dispersion = fresh && ev?.dispersionMrad !== undefined
+      ? ` · ${ev.dispersionMrad.toFixed(1)} mrad` : '';
+    const state = !inEnvelope ? ' 超出包線' : fresh && ev?.hasTarget ? ' LEAD' : '';
+    this.text(`HMD ${off.toFixed(0)}°/${maxOff.toFixed(0)}°${dispersion}${state}`, cx, cy + r + 16 * u);
+    const bw = 84 * u;
+    const frac = Math.min(1, Math.max(0, off / maxOff));
+    ctx.lineWidth = 1 * u;
+    ctx.strokeRect(cx - bw / 2, cy + r + 24 * u, bw, 4 * u);
+    ctx.fillRect(cx - bw / 2, cy + r + 24 * u, bw * frac, 4 * u);
+    // Lead diamond + actual aim pip from the combat layer, when provided.
+    if (fresh && ev?.leadDirectionBody) {
+      const at = toScreen(ev.leadDirectionBody);
+      if (at) {
+        const [lx, ly] = at;
+        const d = 9 * u;
+        const diamond = new Path2D();
+        diamond.moveTo(lx, ly - d);
+        diamond.lineTo(lx + d, ly);
+        diamond.lineTo(lx, ly + d);
+        diamond.lineTo(lx - d, ly);
+        diamond.closePath();
+        ctx.strokeStyle = inEnvelope ? GREEN : CAUTION;
+        ctx.lineWidth = 1.6 * u;
+        this.stroke(diamond);
+      }
+    }
+    if (fresh && ev?.aimDirectionBody) {
+      const at = toScreen(ev.aimDirectionBody);
+      if (at) {
+        const [ax, ay] = at;
+        const d = 6 * u;
+        const pip = new Path2D();
+        pip.moveTo(ax - d, ay - d);
+        pip.lineTo(ax + d, ay + d);
+        pip.moveTo(ax + d, ay - d);
+        pip.lineTo(ax - d, ay + d);
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 1.8 * u;
+        this.stroke(pip);
+      }
+    }
+    ctx.restore();
+    ctx.strokeStyle = GREEN;
+    ctx.fillStyle = GREEN;
+  }
+
   /** Radar lock readout: phase, quality bar, range and closure (shared state). */
   private drawLockState(cx: number, y: number): void {
     const lock = this.lock;
@@ -389,6 +506,7 @@ export class Hud {
       ctx.textAlign = 'center';
       this.text(`LOOK ${radToDeg(look.yaw).toFixed(0)}° / ${radToDeg(look.pitch).toFixed(0)}°  ${this.compact ? '(放開回正)' : '(C = 回正)'}`, cx, h - 24 * u);
     }
+    if (!s.crashed && !s.landed) this.drawHelmetSight(cx, cy, def, look, nowMs, toScreen);
 
     // --- Heading tape
     const hd = radToDeg(att.heading);

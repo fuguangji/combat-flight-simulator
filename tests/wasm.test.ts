@@ -214,7 +214,7 @@ describe.skipIf(!existsSync(wasmPath))('physics WASM module', () => {
 
   it('exposes the v8 overspeed tail and the damage channel', async () => {
     const w = await load();
-    expect(WASM_API_VERSION).toBe(8);
+    expect(WASM_API_VERSION).toBe(9);
     expect(STATE_LEN).toBe(46);
     w.sim_init(0);
     const calm = snapshot(w);

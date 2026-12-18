@@ -31,6 +31,7 @@ export const COCKPIT_CONTROL_IDS = [
   'AUTO', 'GEAR', 'CANOPY', 'WPT', 'FIELD', 'APP', 'RADAR', 'RNG', 'SENS',
   'AP-ALT', 'AP-HDG', 'AP-THR', 'WPN', 'LOCK', 'FIRE', 'GUN', 'CHAFF', 'FLARE',
   'TGT', 'MFD', 'NAV', 'ILS', 'GO-AROUND',
+  'JAM', 'SCAN', 'LINK', 'LASER', 'ZOOM', 'JETTISON', 'HMD',
 ] as const;
 export type CockpitControlId = (typeof COCKPIT_CONTROL_IDS)[number];
 
@@ -59,6 +60,13 @@ export const COCKPIT_CONTROL_ALIASES: Readonly<Record<CockpitControlId, readonly
   NAV: ['NAV', 'MAP'],
   ILS: ['ILS'],
   'GO-AROUND': ['GO-AROUND', 'GO AROUND', 'GO_AROUND', 'GOAROUND', 'GA', 'G/A'],
+  JAM: ['JAM', 'EW', 'JAMMER'],
+  SCAN: ['SCAN', 'RECON'],
+  LINK: ['LINK', 'DATALINK'],
+  LASER: ['LASER', 'DESIGNATOR'],
+  ZOOM: ['ZOOM', 'POD-ZOOM'],
+  JETTISON: ['JETTISON', 'JETT', 'DROP-TANK'],
+  HMD: ['HMD', 'HELMET', 'HMCS'],
 };
 
 /**
@@ -72,6 +80,8 @@ export const COCKPIT_CONTROL_COCKPIT_ID: Readonly<Record<CockpitControlId, strin
   'AP-ALT': 'AP-ALT', 'AP-HDG': 'AP-HDG', 'AP-THR': 'AP-THR', WPN: 'WPN',
   LOCK: 'LOCK', FIRE: 'FIRE', GUN: 'GUN', CHAFF: 'CHAFF', FLARE: 'FLARE',
   TGT: 'TGT', MFD: 'PAGE', NAV: 'NAV', ILS: 'ILS', 'GO-AROUND': 'GA',
+  JAM: 'JAM', SCAN: 'SCAN', LINK: 'LINK', LASER: 'LASER', ZOOM: 'ZOOM',
+  JETTISON: 'JETTISON', HMD: 'HMD',
 };
 
 /** Map any cockpit spelling (WAYPOINT, "AP ALT", go_around…) to the canonical id. */
@@ -547,6 +557,13 @@ const CONTROL_LESSONS: readonly ControlLesson[] = [
   { id: 'CHAFF', name: 'CHAFF 干擾絲', objective: '按 CHAFF 施放干擾絲（反雷達／雙模導引，鍵盤 X）。', why: '來襲雷達彈靠干擾絲＋機動脫鎖；存量與冷卻要管理。', procedure: ['按下 CHAFF 一次。', '確認存量減少與冷卻指示。'], success: '真的按下 CHAFF 一次。', mistakes: ['對紅外線彈放干擾絲：看來襲警告提示的種類。'] },
   { id: 'FLARE', name: 'FLARE 熱焰彈', objective: '按 FLARE 施放熱焰彈（反紅外線／雙模導引，鍵盤 Z）。', why: '紅外線彈追熱源，熱焰彈＋收油門＋機動才能甩掉。', procedure: ['按下 FLARE 一次。', '確認存量與冷卻。'], success: '真的按下 FLARE 一次。', mistakes: ['開著後燃器放熱焰彈：自己的熱源比熱焰彈還亮。'] },
   { id: 'GO-AROUND', name: 'GO-AROUND 重飛', objective: '認識 GO-AROUND 位置：決斷高度未穩定就按它重飛。', why: '重飛是標準處置不是失敗；硬落地才是事故。系統判定重飛時也會自動解除盲降。', procedure: ['找到 GO-AROUND 按鈕並按一次認識位置。', '記住口訣：加油門、拉起爬升、重新攔截。'], success: '真的按下 GO-AROUND 一次。', mistakes: ['決斷高度以下未穩定還硬降：立刻重飛。'] },
+  { id: 'JAM', name: 'JAM 電戰干擾', objective: '按 JAM 循環電戰莢艙模式（待命→低功率→高功率，鍵盤 J）。', why: '主動干擾讓敵雷達更難鎖你、雷達彈更易脫鎖；代價是耗電、發熱，開太久過熱強制冷卻，而且輻射會引來反輻射彈。', procedure: ['確認裝備頁掛了電戰莢艙。', '按 JAM 一次切到低功率，看 MFD SYS 的莢艙熱量與電力。'], success: '真的按下 JAM 一次。', mistakes: ['沒掛電戰莢艙就按：按鈕會回報無此莢艙，先回裝備頁選配。', '高功率一直開：過熱冷卻期間完全沒干擾。'] },
+  { id: 'SCAN', name: 'SCAN 偵照掃描', objective: '按 SCAN 切換偵照莢艙被動／主動掃描（鍵盤 U）。', why: '主動掃描探測更遠、接觸分類更細，但自己也更顯眼、耗電更高。', procedure: ['確認掛了偵照莢艙。', '按 SCAN 切到主動，觀察雷達接觸標籤變細。'], success: '真的按下 SCAN 一次。', mistakes: ['匿蹤突防時開主動掃描：等於舉手說我在這裡。'] },
+  { id: 'LINK', name: 'LINK 資料鏈', objective: '按 LINK 切換資料鏈莢艙待命／主動共享（鍵盤 I）。', why: '資料鏈讓僚機共享鎖定、中段更新更準，天掠91號等遠程彈靠它無鎖發射。', procedure: ['確認掛了資料鏈莢艙。', '按 LINK 切到主動共享。'], success: '真的按下 LINK 一次。', mistakes: ['沒有僚機時開資料鏈：共享沒對象，只剩暴露風險。'] },
+  { id: 'LASER', name: 'LASER 雷射照射', objective: '按 LASER 開關標定莢艙雷射照射（鍵盤 K）。', why: '地獄火09號與飄翼40號末端靠照射打移動目標；照射中斷飛彈就失去引導。', procedure: ['先選地面目標並在 POD 頁確認鎖定。', '按 LASER 開啟照射，POD 頁出現紅框與照射狀態。'], success: '真的按下 LASER 一次。', mistakes: ['沒鎖定地面目標就開雷射：系統會擋下並說明原因。', '照射中大角度機動：萬向節超限會中斷。'] },
+  { id: 'ZOOM', name: 'ZOOM 莢艙變焦', objective: '按 ZOOM 循環標定莢艙相機倍率 ×1/2/4/8/16。', why: '倍率越高看得越遠越細、鎖定距離越長，但視野越窄、越難找目標。', procedure: ['切到左 MFD POD 頁。', '按 ZOOM 一次，確認倍率與畫面變化。'], success: '真的按下 ZOOM 一次。', mistakes: ['最高倍率找目標：先低倍率找到再放大。'] },
+  { id: 'JETTISON', name: 'JETT 拋棄副油箱', objective: '認識 JETT 位置：拋棄副油箱減重減阻（鍵盤 Y，地面訓練按 N 略過）。', why: '格鬥前拋掉副油箱機動立刻變好；但燃油一起丟掉、不可回收，返場油量要先算。', procedure: ['確認副油箱剩餘燃油與返場需求。', '正式飛行按 JETT 一次拋棄；本步可按 N 略過。'], success: '真的按下 JETTISON 一次（或按 N 略過本步）。', mistakes: ['油還很多就拋：等副油箱先燒完再拋最划算。'] },
+  { id: 'HMD', name: 'HMD 頭盔瞄準', objective: '按 HMD 開關頭盔自瞄機炮（支援機型才有，鍵盤 H）。', why: '支援機型轉頭看目標、機炮自動修正到視線前置點；超出離軸包線 HUD 變紅並退回機首方向。', procedure: ['確認本機型支援（圖鑑有「頭盔瞄準」標籤）。', '按 HMD 開啟，轉頭看 HUD 頭盔圓圈與離軸角讀數。'], success: '真的按下 HMD 一次。', mistakes: ['不支援機型轉頭開炮：砲彈仍往機首飛，先看 HUD 有無 NO HMD。'] },
 ];
 
 const COCKPIT_TOUR: readonly TutorialStep[] = [
@@ -1339,7 +1356,23 @@ const WEAPON_SCENARIOS: readonly WeaponScenario[] = [
     'Anvilfall-20 純 GPS/INS 座標滑翔無尋標頭：目標移動就打空，只打固定站點。',
     '情境判斷：移動目標不要用純座標彈；固定站點先確認座標與最小射程。',
   ] },
+  { id: 'weapon-helmet-bvr', title: '頭盔格鬥／遠程情境：Sableclaw-7 黑爪／Skyreaver-91 天掠', body: [
+    'Sableclaw-7 黑爪07號大離軸格鬥紅外：頭盔提示 LOAL、離軸 110°、55G，轉頭看目標就能射；但射程短、抗熱焰弱，目標放 FLARE＋機動很容易甩掉。',
+    'Skyreaver-91 天掠91號雙脈衝遠程：高拋滑翔＋第二脈衝，空空最遠、射後不理；最小射程大、尋標籃窄，需要自己鎖定或僚機／資料鏈莢艙共享。',
+    '情境判斷：近距大角度→黑爪；遠距先手→天掠，但太近或無數據鏈就換別的彈。',
+  ] },
+  { id: 'weapon-precision-sea', title: '精確小彈／反艦情境：Glasswing-14 玻璃翼／Seawraith-28 海魅', body: [
+    'Glasswing-14 玻璃翼14號 GPS＋紅外成像景觀匹配：發射前快照、射後不理，不必像地獄火持續照射；彈頭小、速度慢，打輕型固定／慢速目標。',
+    'Seawraith-28 海魅28號次音速掠海反艦：3 m 掠海、末端躍升俯衝打甲板，射程長、抗干擾佳；但飛得慢，艦防反應時間長，要用齊射或電戰掩護。',
+    '情境判斷：地面輕目標想射後脫離→玻璃翼；艦船→海魅並預留飛行時間。',
+  ] },
+  { id: 'weapon-glide-training', title: '滑翔炸彈／訓練彈情境：Driftwing-40 飄翼／Skylark-00 雲雀', body: [
+    'Driftwing-40 飄翼40號輕型滑翔炸彈：無動力、GPS 座標為主，標定莢艙雷射照射末端可追移動目標，失照退回座標不墜毀；輕到可進內彈艙。',
+    'Skylark-00 雲雀00號訓練彈：無戰鬥部、命中零傷害、抗干擾刻意做弱，專門練鎖定、發射與反制時機。',
+    '情境判斷：高空遠距打地面→飄翼（先算滑翔距離）；練習反制→雲雀當靶彈。',
+  ] },
   { id: 'weapon-gun', title: '機炮情境', body: [
+    '支援頭盔瞄準的機型（圖鑑有標籤）：轉頭看目標，HUD 頭盔圓圈變綠代表在離軸包線內，機炮自動修正到前置點；變紅超出包線就退回機首方向。',
     '機炮型式／射速／彈藥依機型；按住 GUN（鍵盤 G、手把 X）射擊。',
     '砲彈受初速與重力：打移動目標要提前量，打遠目標要抬高瞄準補下墜。',
     '情境判斷：飛彈打完或距離太近→機炮；短點射省彈藥，長按只會過熱浪費。',
@@ -1414,6 +1447,27 @@ const WEAPONS: readonly TutorialStep[] = [
     mistakes: ['長按掃射浪費彈藥。'],
     highlightControl: 'GUN', holdSeconds: 0,
     test: ({ seen, controls }) => seen.has('cannon') || controls.has('GUN'),
+  }),
+  step({
+    id: 'helmet-gun', title: '實作：頭盔自瞄機炮',
+    objective: '支援機型轉頭看目標，頭盔圓圈變綠後短點射；不支援機型認識 NO HMD 差異。',
+    why: '頭盔瞄準把「看哪打哪」變成真機制，但離軸越大散布越大，不是全自動命中。',
+    procedure: ['按 HMD 確認開啟（鍵盤 H）。', '轉頭對準目標，看離軸角與包線顏色。', '變綠後短按 GUN；變紅先把機頭轉回來。'],
+    success: '收到機炮射擊事件。',
+    mistakes: ['超出包線還開炮：砲彈往機首飛，白白浪費。', '以為看著就必中：散布與前置誤差仍在，短點射修正。'],
+    highlightControl: 'HMD', holdSeconds: 0,
+    test: ({ seen, controls }) => seen.has('cannon') || controls.has('HMD'),
+  }),
+  step({
+    id: 'pod-modes', title: '實作：莢艙主動模式',
+    objective: '操作一次莢艙主動模式（JAM／SCAN／LINK／LASER 任一），並在 MFD 看熱量與電力。',
+    why: '莢艙不是裝上就全效：主動模式有耗電、發熱、暴露取捨，過熱會強制冷卻。',
+    procedure: ['確認裝備頁掛了對應莢艙。', '按 JAM（J）或 SCAN（U）切到主動，看 MFD SYS 莢艙列。', '注意暴露提示：開干擾／掃描會引來反輻射威脅。'],
+    success: '真的操作莢艙按鈕一次。',
+    mistakes: ['沒掛莢艙就按：先回裝備頁選配。', '高功率不關：過熱冷卻期間完全失效。'],
+    highlightControl: 'JAM', holdSeconds: 0,
+    test: ({ controls }) => controls.has('JAM') || controls.has('SCAN')
+      || controls.has('LINK') || controls.has('LASER'),
   }),
   step({
     id: 'missile-quiz', kind: 'quiz', title: '練習：飛彈射程與飛行時間',

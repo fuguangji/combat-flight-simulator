@@ -109,8 +109,8 @@ export function layoutFor(aircraftKey: string): CockpitLayout {
       panelHalfWidth: 0.74,
     },
     throttle: BASE.throttle,
-    consoleLeft: { center: [0.12, 0.145, -0.58], size: [0.66, 0.05, 0.26] },
-    consoleRight: { center: [0.12, 0.145, 0.58], size: [0.66, 0.05, 0.26] },
+    consoleLeft: { center: [0.05, 0.145, -0.62], size: [0.80, 0.05, 0.52] },
+    consoleRight: { center: [0.05, 0.145, 0.62], size: [0.80, 0.05, 0.52] },
   };
 }
 
@@ -166,9 +166,14 @@ export function controlPlacements(layout: CockpitLayout, switchPitch = layout.sw
   });
   // Left console: radar power switch + range / sensitivity knobs.
   placements.push(
-    { id: 'RADAR', center: [0.38, 0.21, -0.58], visibleSize: [0.09, 0.08, 0.09], proxySize: [0.16, 0.14, 0.16], orientation: 'console' },
-    { id: 'RNG', center: [0.18, 0.21, -0.58], visibleSize: [0.07, 0.06, 0.07], proxySize: [0.16, 0.14, 0.16], orientation: 'knob' },
-    { id: 'SENS', center: [-0.02, 0.21, -0.58], visibleSize: [0.07, 0.06, 0.07], proxySize: [0.16, 0.14, 0.16], orientation: 'knob' },
+    { id: 'RADAR', center: [0.38, 0.21, -0.50], visibleSize: [0.09, 0.08, 0.09], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    { id: 'RNG', center: [0.18, 0.21, -0.50], visibleSize: [0.07, 0.06, 0.07], proxySize: [0.16, 0.14, 0.14], orientation: 'knob' },
+    { id: 'SENS', center: [-0.02, 0.21, -0.50], visibleSize: [0.07, 0.06, 0.07], proxySize: [0.16, 0.14, 0.14], orientation: 'knob' },
+    { id: 'HMD', center: [-0.22, 0.21, -0.50], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    // Pod active-mode row, outboard of the radar row.
+    { id: 'JAM', center: [0.38, 0.21, -0.74], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    { id: 'SCAN', center: [0.18, 0.21, -0.74], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    { id: 'LINK', center: [-0.02, 0.21, -0.74], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
   );
   // Weapons row on the lower front panel, below the switch bank.
   WEAPON_ROW.forEach((id, i) => {
@@ -184,6 +189,10 @@ export function controlPlacements(layout: CockpitLayout, switchPitch = layout.sw
   placements.push(
     { id: 'ILS', center: [0.38, 0.21, 0.50], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
     { id: 'GA', center: [0.38, 0.21, 0.66], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    // Targeting-pod / drop-tank row, outboard of the throttle.
+    { id: 'LASER', center: [0.18, 0.21, 0.74], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    { id: 'ZOOM', center: [-0.02, 0.21, 0.74], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    { id: 'JETTISON', center: [-0.22, 0.21, 0.74], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
     {
       id: 'THROTTLE',
       center: [layout.throttle.center[0], 0.24, layout.throttle.center[2]],

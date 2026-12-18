@@ -20,7 +20,7 @@ const loadSavedMissileVisual = (id: string): AircraftVisualConfig | null => {
 import { KitBuilder, glowMat, hexToNumber, instantiate, mixColor, stdMat, type Anchor, type ModelKit, type V3 } from './modelKit';
 
 /**
- * Ten original, fictional "mission stores" for the encyclopedia. The silhouettes are invented game
+ * Sixteen original, fictional "mission stores" for the encyclopedia. The silhouettes are invented game
  * art (nothing here copies a real missile, bomb or pod, and no real dimensions are used).
  * Coordinate convention matches the aircraft: nose +X, up +Y, right +Z.
  */
@@ -121,6 +121,42 @@ const CFG: Record<string, WeaponCfg> = {
     len: 6.8, r: 0.34, nose: { kind: 'ogive', len: 1.9 }, tail: { len: 0.7, r: 0.3, nozzles: 3 },
     fins: [{ x: -0.6, chord: 1.4, span: 0.55, sweep: 0.7, taper: 0.3, layout: 'cross' }, { x: -2.6, chord: 0.8, span: 0.6, sweep: 0.4, taper: 0.4, layout: 'cross' }],
     rings: [0.3, 1.1, 1.9], body: 0x846d6a, paint: 0.3, stripe: true,
+  },
+  // short dogfight dart with oversized canards and X tail (snap-turn look)
+  sableclaw07: {
+    len: 4.2, r: 0.18, nose: { kind: 'ogive', len: 1.0 }, tail: { len: 0.4, r: 0.13, nozzles: 1 },
+    fins: [{ x: 1.1, chord: 0.55, span: 0.55, sweep: 0.4, taper: 0.35, layout: 'cross' }, { x: -1.5, chord: 0.65, span: 0.6, sweep: 0.45, taper: 0.3, layout: 'x' }],
+    rings: [0.4], body: 0x8a707c, paint: 0.35, stripe: true,
+  },
+  // long slender dual-pulse body, swept mid strakes, small tail fins
+  skyreaver91: {
+    len: 6.2, r: 0.23, nose: { kind: 'spike', len: 1.7 }, tail: { len: 0.6, r: 0.18, nozzles: 1 },
+    fins: [{ x: -0.2, chord: 1.5, span: 0.42, sweep: 0.85, taper: 0.3, layout: 'pair' }, { x: -2.5, chord: 0.7, span: 0.5, sweep: 0.4, taper: 0.4, layout: 'cross' }],
+    rings: [-1.2, 0.4, 1.3], body: 0x767d94, paint: 0.28,
+  },
+  // tiny precision store: flat imager window, translucent-look wing pair
+  glasswing14: {
+    len: 3.6, r: 0.17, nose: { kind: 'flat', len: 0.45 }, tail: { len: 0.35, r: 0.12, nozzles: 1 },
+    fins: [{ x: 0.1, chord: 0.85, span: 0.72, sweep: 0.25, taper: 0.55, layout: 'pair', glow: true }, { x: -1.35, chord: 0.5, span: 0.42, sweep: 0.1, taper: 0.7, layout: 'x' }],
+    rings: [0.7], body: 0x7d8a6e, paint: 0.3,
+  },
+  // smooth low-observable sea-skimmer: dome nose, blended wing pair, tri tail
+  seawraith28: {
+    len: 5.6, r: 0.3, nose: { kind: 'dome', len: 0.9 }, tail: { len: 0.5, r: 0.22, nozzles: 1 },
+    fins: [{ x: -0.4, chord: 1.1, span: 0.62, sweep: 0.55, taper: 0.4, layout: 'pair' }, { x: -2.2, chord: 0.6, span: 0.48, sweep: 0.3, taper: 0.5, layout: 'tri' }],
+    rings: [0.6, 1.5], body: 0x4f6e72, paint: 0.22,
+  },
+  // unpowered glide bomb: fat body under a huge straight wing, no nozzle
+  driftwing40: {
+    len: 4.8, r: 0.34, nose: { kind: 'blunt', len: 0.85 }, tail: { len: 0.7, r: 0.2, nozzles: 0 },
+    fins: [{ x: 0.2, chord: 1.15, span: 1.35, sweep: 0.12, taper: 0.75, layout: 'pair' }, { x: -1.9, chord: 0.7, span: 0.55, sweep: 0.05, taper: 0.9, layout: 'cross' }],
+    rings: [-0.7, 0.9], body: 0x7a7663, paint: 0.25,
+  },
+  // inert trainer: bright paint, plain cross fins, telemetry rings
+  skylark00: {
+    len: 3.9, r: 0.15, nose: { kind: 'ogive', len: 0.85 }, tail: { len: 0.35, r: 0.11, nozzles: 1 },
+    fins: [{ x: -1.35, chord: 0.55, span: 0.45, sweep: 0.25, taper: 0.5, layout: 'cross' }],
+    rings: [-0.6, 0.1, 0.8], body: 0x6e7f96, paint: 0.5, stripe: true,
   },
 };
 

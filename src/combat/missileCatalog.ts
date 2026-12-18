@@ -28,7 +28,13 @@ export type GuidanceMode =
   | 'hypersonic-glide' // Astraea-1: high-altitude glide, coordinate + terminal seeker
   | 'datalink-dual' // Rimefang-12: third-party datalink (A shoots, B guides), strong ECCM
   | 'gps-ins-glide' // Anvilfall-20: pure coordinate strike, no seeker
-  | 'semi-active-then-active'; // Emberwing-54: SARH cruise, active terminal, high loft dive
+  | 'semi-active-then-active' // Emberwing-54: SARH cruise, active terminal, high loft dive
+  | 'ir-helmet-loal' // Sableclaw-7: helmet-cued LOAL, turns toward the cue while searching
+  | 'dual-pulse-active' // Skyreaver-91: datalink loft, second pulse + active radar terminal
+  | 'ir-scene-match' // Glasswing-14: pre-launch IR snapshot, GPS midcourse, scene-match terminal
+  | 'sea-skim-popup' // Seawraith-28: subsonic sea-skim, dual-mode terminal, pop-up dive
+  | 'glide-laser-terminal' // Driftwing-40: GPS glide, optional laser designation terminal
+  | 'training-ir'; // Skylark-00: inert training seeker, forgiving reacquisition, no warhead
 
 export interface SeekerModel {
   mode: GuidanceMode;
@@ -50,6 +56,8 @@ export interface SeekerModel {
   eccm: number;
   /** IR acquisition range at heat signature 1.0, game metres (0 for non-IR). */
   irAcquisitionRangeM: number;
+  /** Inert training store (Skylark-00): no warhead, tutorial / practice use. */
+  training?: boolean;
 }
 
 export interface MissileDefinition {
@@ -100,7 +108,8 @@ const make = (s: Spec): MissileDefinition => {
     ...rest,
     minRangeM: minRangeKm * RANGE_SCALE_M_PER_KM,
     maxRangeM,
-    damage: Math.max(1, Math.round(s.warheadKg / 5)),
+    // Inert training stores (warheadKg 0) deal no damage at all.
+    damage: s.warheadKg <= 0 ? 0 : Math.max(1, Math.round(s.warheadKg / 5)),
     flightTime: Math.max(8, Math.min(45, maxRangeM / (0.5 * s.maxSpeed) + 4)),
   };
 };
@@ -220,6 +229,79 @@ export const MISSILE_CATALOG: Readonly<Record<string, MissileDefinition>> = {
     seekerModel: { mode: 'semi-active-then-active', lockBeforeLaunch: false, lockAfterLaunch: false, launchOffBoresightDeg: 55, terminalRangeM: 3000, requiresIllumination: true, requiresDesignation: false, datalinkCapable: false, eccm: 0.05, irAcquisitionRangeM: 0 },
     model: { length: 4.0, radius: 0.19, fins: 4 },
   }),
+  // Sableclaw-7: helmet-cued dogfight IR. Wider basket and harder snap turn
+  // than Stellarine-17, paid for with range, warhead and flare rejection.
+  sableclaw07: make({
+    launchSpeed: 230, boostAcceleration: 360, sustainAcceleration: 40, burnTime: 1.6, sustainTime: 2,
+    dragCoefficient: 6e-5, maxSpeed: 856, maxG: 55, turnRateCap: 3.4,
+    seeker: 'infrared', seekerFovDeg: 110, countermeasureResistance: 0.62, profile: 'direct',
+    massKg: 62, warheadKg: 5.5, minRangeKm: 0.3, maxRangeKm: 14,
+    guidance: { program: 'proportional-navigation', navigationConstant: 4.2, maxG: 55 },
+    seekerModel: { mode: 'ir-helmet-loal', lockBeforeLaunch: false, lockAfterLaunch: true, launchOffBoresightDeg: 110, terminalRangeM: 0, requiresIllumination: false, requiresDesignation: false, datalinkCapable: false, eccm: 0.05, irAcquisitionRangeM: 1700 },
+    model: { length: 2.55, radius: 0.064, fins: 4 },
+  }),
+  // Skyreaver-91: dual-pulse very-long-range AAM. The sustainer term stands
+  // in for the second pulse's averaged thrust; the loft + terminal dive in
+  // its guidance law is what preserves endgame energy. Needs a lock or a
+  // datalink track to launch, and its narrow seeker basket punishes a stale
+  // midcourse picture.
+  skyreaver91: make({
+    launchSpeed: 300, boostAcceleration: 300, sustainAcceleration: 65, burnTime: 2.6, sustainTime: 16,
+    dragCoefficient: 1.9e-5, maxSpeed: 1416, maxG: 22, turnRateCap: 1.1,
+    seeker: 'radar', seekerFovDeg: 42, countermeasureResistance: 0.5, profile: 'loft',
+    massKg: 310, warheadKg: 32, minRangeKm: 18, maxRangeKm: 240,
+    guidance: { program: 'proportional-navigation', navigationConstant: 3.1, maxG: 22 },
+    seekerModel: { mode: 'dual-pulse-active', lockBeforeLaunch: false, lockAfterLaunch: false, launchOffBoresightDeg: 42, terminalRangeM: 3200, requiresIllumination: false, requiresDesignation: false, datalinkCapable: true, eccm: 0.1, irAcquisitionRangeM: 0 },
+    model: { length: 4.35, radius: 0.102, fins: 4 },
+  }),
+  // Glasswing-14: light IR scene-matching precision store. Fire-and-forget
+  // after a pre-launch snapshot (no continuous designation, unlike
+  // Emberfall-9), but slow, tiny warhead and flare-susceptible terminally.
+  glasswing14: make({
+    launchSpeed: 180, boostAcceleration: 140, sustainAcceleration: 0, burnTime: 2, sustainTime: 0,
+    dragCoefficient: 6.5e-5, maxSpeed: 325, maxG: 18, turnRateCap: 1,
+    seeker: 'infrared', seekerFovDeg: 50, countermeasureResistance: 0.58, profile: 'top-attack',
+    massKg: 28, warheadKg: 4.5, minRangeKm: 1, maxRangeKm: 18,
+    guidance: { program: 'lead-pursuit', maxLeadTime: 1.2 },
+    seekerModel: { mode: 'ir-scene-match', lockBeforeLaunch: true, lockAfterLaunch: false, launchOffBoresightDeg: 50, terminalRangeM: 900, requiresIllumination: false, requiresDesignation: false, datalinkCapable: false, eccm: 0.05, irAcquisitionRangeM: 1100 },
+    model: { length: 1.45, radius: 0.055, fins: 4 },
+  }),
+  // Seawraith-28: subsonic low-observable sea-skimmer. Longer reach and
+  // better decoy rejection than Maelstrom-33, but Mach 0.92 gives ship
+  // defences a long engagement window; terminal pop-up dive for the deck.
+  seawraith28: make({
+    launchSpeed: 210, boostAcceleration: 170, sustainAcceleration: 38, burnTime: 2.4, sustainTime: 18,
+    dragCoefficient: 2.4e-5, maxSpeed: 271, maxG: 10, turnRateCap: 0.8,
+    seeker: 'dual', seekerFovDeg: 48, countermeasureResistance: 0.68, profile: 'sea-skim',
+    massKg: 520, warheadKg: 140, minRangeKm: 30, maxRangeKm: 300,
+    guidance: { program: 'lead-pursuit', maxLeadTime: 2.2 },
+    seekerModel: { mode: 'sea-skim-popup', lockBeforeLaunch: false, lockAfterLaunch: false, launchOffBoresightDeg: 48, terminalRangeM: 2000, requiresIllumination: false, requiresDesignation: false, datalinkCapable: true, eccm: 0.2, irAcquisitionRangeM: 1500 },
+    model: { length: 4.6, radius: 0.16, fins: 4 },
+  }),
+  // Driftwing-40: light unpowered glide bomb with a big wing kit (fits the
+  // internal bay, unlike Anvilfall-20). GPS coordinate strike; a laser spot
+  // in the terminal phase upgrades it to a moving-target weapon.
+  driftwing40: make({
+    launchSpeed: 60, boostAcceleration: 0, sustainAcceleration: 0, burnTime: 0, sustainTime: 0,
+    dragCoefficient: 1.5e-5, maxSpeed: 251, maxG: 6, turnRateCap: 0.5,
+    seeker: 'laser', seekerFovDeg: 38, countermeasureResistance: 0.85, profile: 'glide',
+    massKg: 240, warheadKg: 110, minRangeKm: 8, maxRangeKm: 55,
+    guidance: { program: 'lead-pursuit', maxLeadTime: 1.6 },
+    seekerModel: { mode: 'glide-laser-terminal', lockBeforeLaunch: false, lockAfterLaunch: false, launchOffBoresightDeg: 38, terminalRangeM: 1200, requiresIllumination: false, requiresDesignation: false, datalinkCapable: false, eccm: 0.15, irAcquisitionRangeM: 0 },
+    model: { length: 3.1, radius: 0.14, fins: 4 },
+  }),
+  // Skylark-00: inert IR training missile. Deliberately weak flare
+  // rejection and a wobbling guidance law (see guidance/skylark00.ts) so
+  // lock / countermeasure lessons are readable; zero warhead, zero damage.
+  skylark00: make({
+    launchSpeed: 220, boostAcceleration: 260, sustainAcceleration: 0, burnTime: 1.5, sustainTime: 0,
+    dragCoefficient: 7e-5, maxSpeed: 531, maxG: 30, turnRateCap: 2.2,
+    seeker: 'infrared', seekerFovDeg: 55, countermeasureResistance: 0.15, profile: 'direct',
+    massKg: 45, warheadKg: 0, minRangeKm: 0.5, maxRangeKm: 10,
+    guidance: { program: 'pure-pursuit' },
+    seekerModel: { mode: 'training-ir', lockBeforeLaunch: true, lockAfterLaunch: false, launchOffBoresightDeg: 55, terminalRangeM: 0, requiresIllumination: false, requiresDesignation: false, datalinkCapable: false, eccm: 0, irAcquisitionRangeM: 1200, training: true },
+    model: { length: 2.3, radius: 0.055, fins: 4 },
+  }),
 };
 
 /** Pre-rename equipment ids -> current id (saved loadouts keep working). */
@@ -248,4 +330,34 @@ export function decoyKindFor(seeker: SeekerType): 'chaff' | 'flare' | 'both' | n
     case 'dual': return 'both';
     default: return null;
   }
+}
+
+/** What the shooter must have before this missile may leave the rail. */
+export type LaunchRequirement =
+  | 'lock-before-launch' // seeker locked on the target (Thornsting-5, Skylark-00)
+  | 'lock-after-launch' // no lock needed; seeker acquires in flight (Stellarine-17, Sableclaw-7)
+  | 'snapshot-lock' // pre-launch IR scene snapshot (Glasswing-14)
+  | 'designation' // laser spot on the target (Emberfall-9)
+  | 'emission' // target radar emitting (Stormlance-66)
+  | 'lock-or-datalink' // own lock or a datalink track (Rimefang-12, Skyreaver-91)
+  | 'coordinate'; // strike coordinates only (Anvilfall-20, Driftwing-40, sea-skimmers)
+
+export function launchRequirement(definition: MissileDefinition): LaunchRequirement {
+  switch (definition.seekerModel.mode) {
+    case 'ir-lobl':
+    case 'training-ir': return 'lock-before-launch';
+    case 'ir-imaging-loal':
+    case 'ir-helmet-loal': return 'lock-after-launch';
+    case 'ir-scene-match': return 'snapshot-lock';
+    case 'semi-active-laser': return 'designation';
+    case 'passive-radiation': return 'emission';
+    case 'datalink-dual':
+    case 'dual-pulse-active': return 'lock-or-datalink';
+    default: return 'coordinate';
+  }
+}
+
+/** True for inert training stores (no warhead, no damage). */
+export function isTrainingMissile(id: string): boolean {
+  return getMissileDefinition(id).seekerModel.training === true;
 }

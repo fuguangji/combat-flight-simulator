@@ -4,7 +4,7 @@ import type { MissileDefinition } from '../missileCatalog';
 /**
  * Per-missile seeker / guidance state machines (Phase A).
  *
- * This is the logic layer that makes the ten missiles genuinely different:
+ * This is the logic layer that makes the sixteen missiles genuinely different:
  * lock-on-before/after-launch IR, inertial+datalink midcourse with active
  * terminal, semi-active laser designation, passive anti-radiation with GPS
  * memory, pure GPS/INS coordinate strike, hypersonic glide, third-party
@@ -137,7 +137,24 @@ export function checkLaunchLock(
       }
       return { ok: true, reason: null };
     case 'ir-imaging-loal':
+    case 'ir-helmet-loal':
       // No lock needed: the seeker acquires after launch inside its basket.
+      return { ok: true, reason: null };
+    case 'training-ir':
+      if (!input.lockEstablished) return { ok: false, reason: 'no-lock' };
+      if (input.rangeM > irLockRangeM(definition, input.targetHeat, input.sensorFactor)) {
+        return { ok: false, reason: 'ir-range' };
+      }
+      return { ok: true, reason: null };
+    case 'ir-scene-match':
+      // The seeker needs a pre-launch scene snapshot of the target.
+      if (!input.lockEstablished) return { ok: false, reason: 'no-lock' };
+      return { ok: true, reason: null };
+    case 'dual-pulse-active':
+      // Very-long-range shot: own lock or a datalink track to start from.
+      if (!input.lockEstablished && !input.datalinkAvailable) {
+        return { ok: false, reason: 'no-lock' };
+      }
       return { ok: true, reason: null };
     case 'semi-active-laser':
       if (!input.lockEstablished) return { ok: false, reason: 'no-designation' };
@@ -172,6 +189,7 @@ export function initialSeekerState(
   };
   switch (model.mode) {
     case 'ir-imaging-loal':
+    case 'ir-helmet-loal':
       return {
         ...base,
         phase: input.lockEstablished ? 'terminal' : 'searching',
@@ -179,9 +197,14 @@ export function initialSeekerState(
         lockQuality: input.lockEstablished ? 1 : 0,
       };
     case 'ir-lobl':
+    case 'training-ir':
     case 'semi-active-laser':
       return { ...base, phase: 'terminal', acquired: true, lockQuality: 1 };
+    case 'ir-scene-match':
+      // Snapshot taken: GPS flies it to the scene, the seeker wakes up late.
+      return { ...base, phase: 'coordinate', acquired: true, lockQuality: 0.8 };
     case 'gps-ins-glide':
+    case 'glide-laser-terminal':
       return { ...base, phase: 'coordinate', lockQuality: 1 };
     case 'passive-radiation':
       return { ...base, phase: 'terminal', acquired: true, lockQuality: 1 };
@@ -384,6 +407,139 @@ export function stepSeeker(
       }
       state.lockQuality = clamp01(state.lockQuality - env.dt * 0.4);
       return result(state, true, 'memory', predictedAim(), state.memoryVelocity);
+    }
+    case 'ir-helmet-loal': {
+      // Helmet-cued LOAL: unlike Stellarine-17 (which flies straight while
+      // searching), the cue point is handed over at launch, so the missile
+      // turns toward the predicted target area during the search and only
+      // needs the seeker to confirm. That is what makes the 110 deg basket
+      // usable; the price is a shorter acquisition range.
+      const canSee = inFov && env.rangeM <= irLockRangeM(definition, env.targetHeat)
+        && env.targetHeat >= 0.2;
+      if (canSee) {
+        state.acquired = true;
+        state.phase = 'terminal';
+        state.lockQuality = clamp01(state.lockQuality + env.dt * 3.5);
+        state.lostSeconds = 0;
+        refreshMemory();
+        return result(state, true, 'target', env.targetPosition, env.targetVelocity, true);
+      }
+      state.lostSeconds += env.dt;
+      state.lockQuality = clamp01(state.lockQuality - env.dt * 0.8);
+      if (state.lockQuality <= 0) state.acquired = false;
+      state.phase = 'searching';
+      return result(state, true, 'memory', predictedAim(), state.memoryVelocity);
+    }
+    case 'training-ir': {
+      // Inert trainer: tracks like a simple IR seeker and is deliberately
+      // easy to decoy, but a break only sends it back to searching — it
+      // reacquires so the lesson can continue (Thornsting-5 is lost for
+      // good in the same situation).
+      const canSee = inFov && env.targetHeat >= 0.12;
+      if (canSee) {
+        state.acquired = true;
+        state.phase = 'terminal';
+        state.lockQuality = clamp01(state.lockQuality + env.dt * 2);
+        state.lostSeconds = 0;
+        refreshMemory();
+        return result(state, true, 'target', env.targetPosition, env.targetVelocity, true);
+      }
+      state.lostSeconds += env.dt;
+      state.lockQuality = clamp01(state.lockQuality - env.dt * 1.2);
+      if (state.lockQuality <= 0) state.acquired = false;
+      state.phase = 'searching';
+      return result(state, false, 'none', predictedAim(), state.memoryVelocity);
+    }
+    case 'ir-scene-match': {
+      // GPS midcourse to the snapshot scene (decoy-immune), then the IR
+      // imager matches the stored scene in the terminal phase. A hot decoy
+      // or a cold / masked scene drops it to memory guidance instead of
+      // losing it outright.
+      if (env.rangeM > model.terminalRangeM) {
+        state.phase = 'coordinate';
+        const aim = state.memoryPosition ?? env.targetPosition;
+        return result(state, true, 'coordinate', [...aim], [0, 0, 0]);
+      }
+      const canSee = inFov && env.targetHeat >= 0.08;
+      if (canSee) {
+        state.phase = 'terminal';
+        state.acquired = true;
+        state.lockQuality = clamp01(state.lockQuality + env.dt * 2.5);
+        state.lostSeconds = 0;
+        refreshMemory();
+        return result(state, true, 'target', env.targetPosition, env.targetVelocity, true);
+      }
+      state.lostSeconds += env.dt;
+      state.lockQuality = clamp01(state.lockQuality - env.dt);
+      state.phase = 'memory';
+      return result(state, true, 'memory', predictedAim(), state.memoryVelocity);
+    }
+    case 'dual-pulse-active': {
+      // Datalink-corrected lofted midcourse; the second pulse fires as the
+      // active seeker takes over. The seeker basket is narrow (42 deg), so
+      // a stale midcourse picture leaves it guiding on memory in the
+      // terminal phase until the target re-enters the basket.
+      if (env.rangeM <= model.terminalRangeM) {
+        state.phase = 'terminal';
+        state.acquired = inFov;
+        state.lockQuality = clamp01(state.lockQuality + env.dt * (inFov ? 2 : -0.5));
+        if (inFov) refreshMemory();
+        return result(
+          state, true, inFov ? 'target' : 'memory',
+          inFov ? env.targetPosition : predictedAim(),
+          inFov ? env.targetVelocity : state.memoryVelocity,
+          inFov,
+        );
+      }
+      state.phase = 'midcourse';
+      if (env.datalinkAvailable) {
+        refreshMemory();
+        state.lockQuality = clamp01(state.lockQuality + env.dt);
+        return result(state, true, 'datalink', env.targetPosition, env.targetVelocity);
+      }
+      state.lockQuality = clamp01(state.lockQuality - env.dt * 0.35);
+      return result(state, true, 'memory', predictedAim(), state.memoryVelocity);
+    }
+    case 'sea-skim-popup': {
+      // Quiet GPS/INS cruise on datalink-refreshed ship coordinates; the
+      // low-power dual seeker only wakes inside terminal range (slow lock
+      // build-up is the stealth trade), then the guidance law pops it up
+      // for the deck dive.
+      if (env.rangeM <= model.terminalRangeM) {
+        state.phase = 'terminal';
+        state.acquired = inFov;
+        state.lockQuality = clamp01(state.lockQuality + env.dt * 1.2);
+        if (inFov) refreshMemory();
+        return result(
+          state, true, inFov ? 'target' : 'memory',
+          inFov ? env.targetPosition : predictedAim(),
+          inFov ? env.targetVelocity : state.memoryVelocity,
+          true,
+        );
+      }
+      state.phase = 'midcourse';
+      if (env.datalinkAvailable) refreshMemory();
+      return result(
+        state, true, env.datalinkAvailable ? 'datalink' : 'memory',
+        predictedAim(), state.memoryVelocity,
+      );
+    }
+    case 'glide-laser-terminal': {
+      // Coordinate glide by default; a laser spot inside terminal range
+      // upgrades it to a moving-target weapon, and losing the spot simply
+      // falls back to the strike coordinate (no designation-lost state).
+      if (env.rangeM <= model.terminalRangeM && env.laserDesignated && inFov) {
+        state.phase = 'terminal';
+        state.acquired = true;
+        state.lockQuality = clamp01(state.lockQuality + env.dt * 2.5);
+        state.lostSeconds = 0;
+        refreshMemory();
+        return result(state, true, 'target', env.targetPosition, env.targetVelocity);
+      }
+      state.phase = 'coordinate';
+      state.acquired = false;
+      const aim = state.memoryPosition ?? env.targetPosition;
+      return result(state, true, 'coordinate', [...aim], [0, 0, 0]);
     }
     default:
       return result(state, inFov, 'target', env.targetPosition, env.targetVelocity, true);

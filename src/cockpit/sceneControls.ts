@@ -919,6 +919,13 @@ export class CockpitSceneControls {
         window.dispatchEvent(new CustomEvent('cfs:mfd-page', { detail: { page: 'ils' } }));
         break;
       }
+      case 'JAM': case 'SCAN': case 'LINK': case 'LASER': case 'ZOOM': case 'JETTISON':
+        window.dispatchEvent(new CustomEvent('cfs:pod-action', { detail: { action: id.toLowerCase() } }));
+        if (id === 'LASER' || id === 'ZOOM') {
+          window.dispatchEvent(new CustomEvent('cfs:mfd-page', { detail: { page: 'pod' } }));
+        }
+        break;
+      case 'HMD': window.dispatchEvent(new Event('cfs:helmet-toggle')); break;
       case 'PAGE': {
         const index = MFD_RIGHT_PAGES.indexOf(this.currentRightPage);
         const page = MFD_RIGHT_PAGES[(index + 1) % MFD_RIGHT_PAGES.length];

@@ -536,10 +536,21 @@ async function boot(): Promise<void> {
   };
   renderMissions();
   let aircraftView: AircraftView | null = null;
+  let dropTanksJettisoned = false;
+  window.addEventListener('cfs:pod-jettison', (event) => {
+    const d = (event as CustomEvent<{
+      removedMassKg?: number; removedCd0?: number; removedFuelKg?: number;
+    }>).detail;
+    dropTanksJettisoned = true;
+    physicsRef?.setStores(
+      -(d?.removedMassKg ?? 0), -(d?.removedCd0 ?? 0), d?.removedFuelKg ?? 0);
+    syncRuntimeLoadout();
+  });
   const syncRuntimeLoadout = (definition: AircraftDefinition = aircraft): void => {
     const stationKinds = new Map(stationsFor(definition).map((station) => [station.id, station.kind]));
     const stores = Object.entries(selection.stations)
-      .filter((entry): entry is [string, string] => Boolean(entry[1]))
+      .filter((entry): entry is [string, string] => Boolean(entry[1])
+        && !(dropTanksJettisoned && entry[1] === 'drop-tank'))
       .map(([stationId, storeId]) => ({
         id: storeId,
         color: STORE_CATALOG[storeId]?.color ?? '#ffc56b',
@@ -1364,6 +1375,8 @@ async function boot(): Promise<void> {
     // Publish the mission (or its absence) on the dataset channel the combat
     // layer reads, alongside dataset.loadout. Free flight publishes ''.
     document.body.dataset.mission = activeMission?.id ?? '';
+    dropTanksJettisoned = false;
+    syncRuntimeLoadout();
     missionRunId++;
     missionState = activeMission ? initialMissionState(activeMission) : null;
     missionElapsedSec = 0;
@@ -2228,6 +2241,9 @@ async function boot(): Promise<void> {
         engineAudio.update(snap, mode === 'flying' && !snap.crashed);
         environmentAudio.update(snap, mode === 'flying' || mode === 'crashed');
         look.update(frameMs / 1000);
+        window.dispatchEvent(new CustomEvent('cfs:look-direction', {
+          detail: { yaw: look.yaw, pitch: look.pitch },
+        }));
         const attitude = attitudeFromQuat(snap.orientation);
         cockpit.setFlightReadout(snap.altitude, snap.airspeed * MS_TO_KT, attitude.heading);
         const cam = rig.update(snap, aircraft, now, look);

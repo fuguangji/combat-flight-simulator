@@ -677,12 +677,13 @@ export class CombatSimulation {
    * spawns five 70 mm projectiles at once, rotary guns one round per event.
    * Dispersion, muzzle velocity, damage and magazine all come from the fit.
    */
-  fireCannon(aircraft: CombatAircraft, definition: CannonDefinition = this.cannonDefinition): boolean {
+  fireCannon(aircraft: CombatAircraft, definition: CannonDefinition = this.cannonDefinition, aim?: { direction: Vec3; dispersionMrad: number }): boolean {
     if (this.cannonRounds <= 0) return false;
     const rounds = Math.min(definition.roundsPerTrigger, this.cannonRounds);
     this.cannonRounds -= rounds;
-    const forward = normalize(quatRotate(aircraft.orientation, [1, 0, 0]));
-    const position = addScaled(aircraft.position, forward, 8);
+    const nose = normalize(quatRotate(aircraft.orientation, [1, 0, 0]));
+    const forward = aim ? normalize(aim.direction) : nose;
+    const position = addScaled(aircraft.position, nose, 8);
     // Orthonormal basis around the bore line for the dispersion cone.
     const up: Vec3 = Math.abs(forward[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
     const right = normalize([
@@ -695,7 +696,7 @@ export class CombatSimulation {
       right[2] * forward[0] - right[0] * forward[2],
       right[0] * forward[1] - right[1] * forward[0],
     ];
-    const spreadRad = definition.dispersionMrad / 1000;
+    const spreadRad = (aim?.dispersionMrad ?? definition.dispersionMrad) / 1000;
     for (let i = 0; i < rounds; i++) {
       const angle = this.rng() * Math.PI * 2;
       const radius = spreadRad * Math.sqrt(this.rng());

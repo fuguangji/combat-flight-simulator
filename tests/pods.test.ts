@@ -8,15 +8,33 @@ const physicsValue = (key: string, array: Float64Array): number =>
   array[PHYSICS_KEYS.indexOf(key)];
 
 describe('pod catalogue and compatibility', () => {
-  it('defines EW, targeting, recon and drop-tank pods with mass and drag', () => {
+  it('defines EW, targeting, recon, drop-tank and datalink pods with mass and drag', () => {
     expect(Object.keys(POD_CATALOG).sort()).toEqual(
-      ['drop-tank', 'ew-pod', 'recon-pod', 'targeting-pod']);
+      ['datalink-pod', 'drop-tank', 'ew-pod', 'recon-pod', 'targeting-pod']);
     for (const pod of Object.values(POD_CATALOG)) {
       expect(pod.massKg, pod.id).toBeGreaterThan(0);
       expect(pod.dragCd0, pod.id).toBeGreaterThan(0);
       expect(pod.capacityUnits, pod.id).toBeGreaterThan(0);
       expect(pod.mountTypes.length, pod.id).toBeGreaterThan(0);
+      // Batch B: every pod documents its active mode for loadout/tutorial.
+      expect(pod.activeSummary, pod.id).toContain('主動');
+      expect(pod.description.length, pod.id).toBeGreaterThan(20);
     }
+    expect(POD_CATALOG['ew-pod'].kind).toBe('ew');
+    expect(POD_CATALOG['datalink-pod'].kind).toBe('datalink');
+  });
+
+  it('datalink pod validates on pod/wing mounts and adds passive link factors', () => {
+    const crotalus = aircraftRegistry.find('crotalus-21')!;
+    expect(validatePodLoadout(crotalus, ['datalink-pod']).ok).toBe(true);
+    const clean = resolveAircraftEffects('accipiter-16');
+    const linked = resolveAircraftEffects('accipiter-16', ['datalink-pod']);
+    expect(clean.datalinkLockShareFactor).toBe(1);
+    expect(linked.datalinkLockShareFactor).toBeGreaterThan(1);
+    expect(linked.midcourseUpdateFactor).toBeGreaterThan(1);
+    expect(linked.exposureFactor).toBeGreaterThan(clean.exposureFactor);
+    // Passive EW/recon exposure is part of the standby baseline too.
+    expect(resolveAircraftEffects('accipiter-16', ['ew-pod']).exposureFactor).toBeGreaterThan(0);
   });
 
   it('validates mounts, slot limits and capacity against the airframe', () => {

@@ -128,6 +128,7 @@ export function closureRate(
 export function isLockOptionalMode(mode: string, wingmanAvailable: boolean): boolean {
   return mode === 'ir-imaging-loal' || mode === 'gps-ins-glide'
     || mode === 'hypersonic-glide' || mode === 'sea-skim-dual'
-    || mode === 'passive-radiation'
-    || (mode === 'datalink-dual' && wingmanAvailable);
+    || mode === 'passive-radiation' || mode === 'ir-helmet-loal'
+    || mode === 'sea-skim-popup' || mode === 'glide-laser-terminal'
+    || ((mode === 'datalink-dual' || mode === 'dual-pulse-active') && wingmanAvailable);
 }

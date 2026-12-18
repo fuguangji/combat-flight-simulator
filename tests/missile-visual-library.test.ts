@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildWeaponModel, buildWeaponVisualConfig, parseSavedMissileVisualAsset, WEAPON_MODEL_IDS } from '../src/encyclopedia/weaponModels';
 import stellarine17Appearance from '../src/encyclopedia/weapon-visuals/nova17.json';
+import weaponCatalog from '../src/combat/weapons.json';
 import { createModularAircraft } from '../src/aircraft/builder/modularAircraft';
 
 describe('shared missile appearance library', () => {
@@ -21,7 +22,9 @@ describe('shared missile appearance library', () => {
   });
 
   it('exposes editable visual geometry for every encyclopedia model', () => {
-    expect(WEAPON_MODEL_IDS).toHaveLength(10);
+    expect(WEAPON_MODEL_IDS).toHaveLength(16);
+    // Encyclopedia lists every catalog missile, in catalog order.
+    expect([...WEAPON_MODEL_IDS]).toEqual(weaponCatalog.map(({ id }) => id));
     for (const id of WEAPON_MODEL_IDS) {
       const config = buildWeaponVisualConfig(id, '#8fd8ff', id);
       expect(config.version).toBe(id === 'stellarine17' ? 3 : 2);

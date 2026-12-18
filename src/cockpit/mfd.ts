@@ -5,6 +5,7 @@ import type { CameraState } from '../rendering/Renderer';
 import type { Renderer } from '../rendering/Renderer';
 import type { AircraftDefinition } from '../aircraft/registry';
 import { layoutFor } from './layout';
+import { POD_STATE_EVENT, type PodStateEventDetail, type PodUnitSnapshot } from '../aircraft/podSystems';
 
 type LeftMode = 'MAP' | 'POD';
 type RightMode = 'RADAR' | 'FLIGHT' | 'STORES' | 'ILS' | 'SYS';
@@ -44,6 +45,8 @@ export class CockpitMfd {
   private podFov = this.podBaseFov;
   private annotations: Array<{ id: string; x: number; y: number; label?: string; type?: string }> = [];
   private podRenderPending = false;
+  /** Latest 'cfs:pod-state' detail (podSystems snapshot); null = passive only. */
+  private podState: PodStateEventDetail | null = null;
   private podFrame: ImageData | null = null;
 
   private readonly frame = (): void => {
@@ -88,6 +91,7 @@ export class CockpitMfd {
     window.addEventListener('cfs:flight-start', this.onFlightStart);
     window.addEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
     window.addEventListener('cfs:player-damage', this.onPlayerDamage);
+    window.addEventListener(POD_STATE_EVENT, this.onPodState);
   }
 
   private addScreen(name: string, texture: THREE.CanvasTexture, lateral: number): THREE.Mesh {
@@ -192,6 +196,18 @@ export class CockpitMfd {
   isPodMode(): boolean { return this.leftMode === 'POD'; }
   isPodScreen(raycaster: THREE.Raycaster): boolean { const hit = raycaster.intersectObject(this.leftScreen, false)[0]; return this.leftMode === 'POD' && Boolean(hit?.uv && hit.uv.y > 0.175); }
   adjustPodZoom(scale: number): void { if (this.leftMode === 'POD' && Number.isFinite(scale) && scale > 0) { this.podFov = Math.max(25 * Math.PI / 180, Math.min(100 * Math.PI / 180, this.podFov / scale)); this.frame(); } }
+  private onPodState = (event: Event): void => {
+    const detail = (event as CustomEvent<PodStateEventDetail>).detail;
+    // Defensive: a malformed payload must never break the displays; the
+    // passive rendering below covers the no-event case.
+    this.podState = detail && Array.isArray(detail.pods) ? detail : null;
+    this.frame();
+  };
+
+  private targetingSnapshot(): PodUnitSnapshot | undefined {
+    return this.podState?.pods.find((pod) => pod.kind === 'targeting');
+  }
+
   private onPodAnnotations = (event: CustomEvent<Array<{ id: string; x: number; y: number; label?: string; type?: string }>>): void => { this.annotations = Array.isArray(event.detail) ? event.detail.filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y)) : []; this.frame(); };
 
   private onFlightSnapshot = (event: Event): void => {
@@ -262,6 +278,7 @@ export class CockpitMfd {
     this.snapshot = null;
     this.landing = null;
     this.podFrame = null;
+    this.podState = null;
     this.leftMode = 'MAP';
     this.rightMode = 'RADAR';
     this.podFov = this.podBaseFov;
@@ -381,16 +398,62 @@ export class CockpitMfd {
           this.frame();
         }).catch(() => { this.podRenderPending = false; });
       }
-      ctx.fillStyle = '#a8ffc9'; ctx.font = '13px ui-monospace, monospace'; ctx.textAlign = 'left';
-      ctx.fillText('DOWNWARD OBSERVATION CAMERA', 24, 252);
+      this.drawPodStatus(ctx);
     } else {
       ctx.fillStyle = '#789f89';
       ctx.font = '17px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(this.snapshot ? 'INITIALIZING POD VIDEO…' : 'WAITING FOR FLIGHT DATA', 256, 150);
       if (this.leftMode === 'POD' && !this.worldRenderer?.renderToImageData) ctx.fillText('POD FEED NOT AVAILABLE', 256, 178);
+      if (this.leftMode === 'POD') this.drawPodStatus(ctx);
     }
     this.drawLeftFooter(ctx);
+  }
+
+  /**
+   * Targeting-pod status strip over the POD feed: zoom, ground lock and
+   * laser designation from 'cfs:pod-state'. Without the event it shows the
+   * passive camera state (zoom derived from the live pod FOV) — no errors.
+   */
+  private drawPodStatus(ctx: CanvasRenderingContext2D): void {
+    const targeting = this.targetingSnapshot();
+    const fovZoom = this.podBaseFov / Math.max(0.05, this.podFov);
+    const zoom = targeting?.zoom ?? Math.max(1, Math.round(fovZoom * 10) / 10);
+    let line1: string;
+    let line2: string;
+    let laserHot = false;
+    if (!this.podState) {
+      line1 = `標定相機被動待命 PASSIVE · 縮放 ×${zoom}`;
+      line2 = '地面鎖定 — · 雷射 —（主動狀態未啟用）';
+    } else if (!targeting) {
+      line1 = `未掛載標定莢艙 · 相機縮放 ×${zoom}`;
+      line2 = '地面鎖定 — · 雷射 —';
+    } else {
+      const lockText = targeting.groundLock === 'locked'
+        ? `鎖定 ${targeting.groundTargetId ?? ''}`
+        : targeting.groundLock === 'searching' ? '搜尋中 SEARCHING'
+          : targeting.groundLock === 'lost' ? '鎖定遺失 LOST' : '無鎖定';
+      line1 = `標定 ×${zoom} · ${lockText} · ${targeting.modeLabel}`;
+      laserHot = Boolean(targeting.laserDesignating);
+      line2 = laserHot
+        ? '雷射照射中 LASER ON（半主動導引維持中）'
+        : targeting.laserBreakLabel
+          ? `雷射中斷：${targeting.laserBreakLabel}`
+          : '雷射關閉 LASER OFF';
+      if (targeting.failed) line2 = '標定莢艙失效 FAILED';
+      else if (targeting.cooldownLock) line2 = `過熱冷卻中 HEAT ${Math.round(targeting.heat01 * 100)}%`;
+    }
+    ctx.fillStyle = 'rgba(2,12,8,.82)';
+    ctx.fillRect(18, 218, 476, 42);
+    ctx.strokeStyle = laserHot ? 'rgba(255,125,117,.75)' : 'rgba(136,255,181,.35)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(18, 218, 476, 42);
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 14px ui-monospace, monospace';
+    ctx.fillStyle = '#a8ffc9';
+    ctx.fillText(line1.slice(0, 46), 26, 237);
+    ctx.fillStyle = laserHot ? '#ff9a7a' : '#789f89';
+    ctx.fillText(line2.slice(0, 46), 26, 255);
   }
 
   private drawPodAnnotations(ctx: CanvasRenderingContext2D): void { ctx.save(); for (const a of this.annotations) { const x = 22 + Math.max(0, Math.min(1, a.x)) * 468, y = 62 + Math.max(0, Math.min(1, a.y)) * 180; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - 10, y); ctx.lineTo(x + 10, y); ctx.moveTo(x, y - 10); ctx.lineTo(x, y + 10); ctx.stroke(); if (a.label) { ctx.font = '11px ui-monospace, monospace'; ctx.fillText(a.label, x + 10, y - 8); } } ctx.restore(); }
@@ -471,18 +534,57 @@ export class CockpitMfd {
     });
   }
 
-  /** Weapon / loadout page, assembled from the (hidden) dashboard readouts. */
+  /** Weapon / loadout page + per-pod active-mode status (cfs:pod-state). */
   private drawStoresPage(ctx: CanvasRenderingContext2D): void {
-    this.drawFrame(ctx, 'STORES', 'WEAPON / LOADOUT');
+    this.drawFrame(ctx, 'STORES', 'WEAPON / LOADOUT / PODS');
     const readout = this.textOf('#dashboard-readout') || 'NO STORE DATA';
     const parts = readout.split('·').map((part) => part.trim()).filter(Boolean);
-    this.drawLines(ctx, [
-      ['SELECTED STORE 選定武器', parts[0] ?? '—'],
-      ['AMMO / CANNON 彈藥', parts.slice(1, 3).join(' · ') || '—'],
-      ['COUNTERMEASURES 干擾', parts.slice(3).join(' · ') || '—'],
-      ['TARGET 目標', this.textOf('#contact-name') || '—'],
-      ['LOCK 鎖定', this.textOf('#lock-readout') || '—'],
-    ], 76);
+    const rows: Array<[string, string]> = [
+      ['選定武器 STORE', [parts[0], ...parts.slice(1, 3)].filter(Boolean).join(' · ') || '—'],
+      ['干擾 CM', parts.slice(3).join(' · ') || '—'],
+      ['目標/鎖定 TGT', `${this.textOf('#contact-name') || '—'} · ${this.textOf('#lock-readout') || '—'}`],
+    ];
+    ctx.textAlign = 'left';
+    rows.forEach(([label, value], i) => {
+      const y = 74 + i * 22;
+      ctx.fillStyle = '#729783';
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.fillText(label, 26, y);
+      ctx.fillStyle = '#e0ffeb';
+      ctx.font = 'bold 14px ui-monospace, monospace';
+      ctx.fillText(value.slice(0, 40), 170, y);
+    });
+    // Pod section: mode / heat / power / tank fuel per unit. Without the
+    // event, pods are simply at their passive baseline.
+    ctx.fillStyle = '#a8ffc9';
+    ctx.font = 'bold 13px ui-monospace, monospace';
+    const state = this.podState;
+    ctx.fillText(state
+      ? `莢艙 PODS · 電力 ${state.powerDrawKw.toFixed(0)}/${state.powerCapacityKw.toFixed(0)} kW${state.powerFactor < 1 ? ' 過載!' : ''} · 暴露 ${Math.round(state.exposureFactor * 100)}%`
+      : '莢艙 PODS · 被動待命 PASSIVE（主動狀態未啟用）', 26, 152);
+    if (!state || state.pods.length === 0) {
+      ctx.fillStyle = '#789f89';
+      ctx.font = '13px ui-monospace, monospace';
+      ctx.fillText(state ? '未掛載莢艙' : '電戰/標定/偵照/副油箱以被動效果運作', 26, 174);
+      return;
+    }
+    state.pods.slice(0, state.message ? 4 : 5).forEach((pod, i) => {
+      const y = 174 + i * 17;
+      const heat = pod.kind === 'tank' ? '' : ` 熱${Math.round(pod.heat01 * 100)}%`;
+      const power = pod.powerKw > 0 ? ` ${pod.powerKw.toFixed(0)}kW` : '';
+      const tank = pod.kind === 'tank'
+        ? (pod.jettisoned ? ' · 已拋棄' : ` · 燃油 ${Math.round(pod.tankFuelKg ?? 0)}/${Math.round(pod.tankCapacityKg ?? 0)} kg`)
+        : '';
+      const health = pod.failed ? ' · 失效' : pod.degraded ? ` · 效能衰減 ${Math.round(pod.health * 100)}%` : '';
+      ctx.fillStyle = pod.failed ? '#ff7d75' : pod.cooldownLock ? '#ffc56b' : '#c9f5d8';
+      ctx.font = 'bold 12.5px ui-monospace, monospace';
+      ctx.fillText(`${pod.name.split(' ')[0]} ${pod.modeLabel}${heat}${power}${tank}${health}`.slice(0, 52), 26, y);
+    });
+    if (state.message) {
+      ctx.fillStyle = '#ffc56b';
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.fillText(state.message.slice(0, 52), 26, 174 + Math.min(4, state.pods.length) * 17);
+    }
   }
 
   /** ILS / approach page from the landing-guidance event stream. */
@@ -526,24 +628,24 @@ export class CockpitMfd {
     ctx.textAlign = 'left';
     ctx.font = 'bold 15px ui-monospace, monospace';
     ctx.fillStyle = hullPct > 75 ? '#8dffb8' : hullPct > 50 ? '#ffc56b' : '#ff7d75';
-    ctx.fillText(`機身 HULL ${hullPct}% ${dmg?.tierLabel ?? '完整 INTACT'}`, 26, 74);
+    ctx.fillText(`機身 HULL ${hullPct}% ${dmg?.tierLabel ?? '完整 INTACT'}`, 26, 68);
     ctx.strokeStyle = ctx.fillStyle;
     ctx.lineWidth = 2;
-    ctx.strokeRect(26, 82, 300, 10);
-    ctx.fillRect(26, 82, 300 * Math.max(0, Math.min(1, hullPct / 100)), 10);
+    ctx.strokeRect(26, 74, 300, 9);
+    ctx.fillRect(26, 74, 300 * Math.max(0, Math.min(1, hullPct / 100)), 9);
     if (s && (s.structuralStress > 0.03 || s.structuralDamage > 0.01)) {
       ctx.fillStyle = s.structuralStress > 0.55 ? '#ff7d75' : '#ffc56b';
-      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.font = 'bold 12px ui-monospace, monospace';
       ctx.fillText(
-        `結構應力 STRESS ${Math.round(s.structuralStress * 100)}% · 結構損傷 ${Math.round(s.structuralDamage * 100)}%`,
-        26, 112);
+        `應力 ${Math.round(s.structuralStress * 100)}% · 結構損傷 ${Math.round(s.structuralDamage * 100)}%`,
+        340, 68);
     }
     // Subsystem bars (two columns)
     const subs = fx?.subsystems ?? [];
     ctx.font = '12px ui-monospace, monospace';
     subs.forEach((sub, i) => {
       const x = 26 + (i % 2) * 238;
-      const y = 138 + Math.floor(i / 2) * 34;
+      const y = 104 + Math.floor(i / 2) * 27;
       ctx.fillStyle = sub.status === 'OK' ? '#8dffb8' : sub.status === 'DEGRADED' ? '#ffc56b' : '#ff7d75';
       ctx.fillText(`${sub.label} ${sub.status}`, x, y);
       ctx.strokeStyle = ctx.fillStyle;
@@ -565,16 +667,25 @@ export class CockpitMfd {
           fx.smokeLevel >= 3 ? '起火 FIRE' : fx.smokeLevel >= 1 ? '冒煙 SMOKE' : '',
         ].filter(Boolean).join(' · ') || '無故障'
       : '無故障';
-    ctx.font = 'bold 13px ui-monospace, monospace';
+    // Pod summary (detail list lives on STORES): mode/heat/power/tank.
+    const podState = this.podState;
+    const podLine = !podState
+      ? '莢艙 PODS 被動待命 PASSIVE'
+      : podState.pods.length === 0
+        ? '莢艙 PODS 未掛載'
+        : `莢艙 ${podState.pods.map((pod) => pod.kind === 'tank'
+            ? `${pod.name.split(' ')[0]}${pod.jettisoned ? '已拋棄' : `${Math.round(pod.tankFuelKg ?? 0)}kg`}`
+            : `${pod.name.split(' ')[0]}:${pod.modeLabel} 熱${Math.round(pod.heat01 * 100)}%`).join(' · ')} · 電力 ${podState.powerDrawKw.toFixed(0)}/${podState.powerCapacityKw.toFixed(0)}kW`;
+    ctx.font = 'bold 12.5px ui-monospace, monospace';
+    ctx.fillStyle = podState?.pods.some((pod) => pod.failed || pod.cooldownLock) ? '#ffc56b' : '#a8ffc9';
+    ctx.fillText(podLine.slice(0, 58), 26, 216);
+    ctx.font = 'bold 12.5px ui-monospace, monospace';
     ctx.fillStyle = '#e0ffeb';
-    const baseY = subs.length ? 266 : 160;
-    ctx.fillText(perf.slice(0, 58), 26, baseY);
-    ctx.fillStyle = faults === '無故障' ? '#8dffb8' : '#ffc56b';
-    ctx.fillText(faults.slice(0, 58), 26, baseY + 20);
+    ctx.fillText(`${perf} · ${faults}`.slice(0, 58), 26, 232);
     ctx.fillStyle = '#a8ffc9';
     ctx.fillText(
       `ENG ${s ? Math.round(s.power * 100) : '—'}% · FUEL ${s ? Math.round(s.fuel).toLocaleString() : '—'} kg · GEAR ${document.body.dataset.gearDown === 'true' ? 'DOWN' : 'UP'} · AP ${document.body.dataset.autopilot === 'true' ? 'ON' : 'OFF'} · RADAR ${range ?? '—'}km/${sens ?? '—'}%`,
-      26, baseY + 40);
+      26, 246);
   }
 
   private drawRadarPage(ctx: CanvasRenderingContext2D, now: number): void {
@@ -640,6 +751,7 @@ export class CockpitMfd {
     window.removeEventListener('cfs:flight-start', this.onFlightStart);
     window.removeEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
     window.removeEventListener('cfs:player-damage', this.onPlayerDamage);
+    window.removeEventListener(POD_STATE_EVENT, this.onPodState);
     this.leftTexture.dispose();
     this.rightTexture.dispose();
     this.group.traverse((object) => {
