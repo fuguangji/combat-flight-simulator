@@ -39,8 +39,26 @@ fn num(json: &str, key: &str) -> f64 {
 fn hull(json: &str) -> Vec<f64> {
     let at = json.find("\"hull\":").unwrap() + 7;
     let body = &json[at..];
-    let end = body.rfind(']').unwrap();
-    body[..end]
+    // Match the hull array's own closing bracket: later JSON fields (loadout,
+    // aliases) may contain arrays/numbers that are not hull points.
+    let start = body.find('[').unwrap();
+    let mut depth = 0usize;
+    let mut end = None;
+    for (index, ch) in body[start..].char_indices() {
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(start + index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let end = end.unwrap();
+    body[start..end]
         .split(|c: char| !(c.is_ascii_digit() || "+-.eE".contains(c)))
         .filter(|t| !t.is_empty() && *t != "-" && *t != ".")
         .map(|t| t.parse().unwrap())
@@ -182,8 +200,8 @@ fn supplied_profiles_keep_distinct_performance_caps() {
     let viper = params("generic-fighter");
     let atlantic = params("light-trainer");
     let strike = params("heavy-interceptor");
-    assert!(atlantic.max_mach < viper.max_mach, "Viper should have a higher game speed cap than Atlantic");
-    assert!(viper.max_mach < strike.max_mach, "Strike should have a higher game speed cap than Viper");
+    assert!(atlantic.max_mach < viper.max_mach, "Crotalus-21 should have a higher game speed cap than Pelagia-9");
+    assert!(viper.max_mach < strike.max_mach, "Acantha-15 should have a higher game speed cap than Crotalus-21");
     assert!(strike.g_limit_pos < viper.g_limit_pos, "heavy platform should have a lower positive G cap");
     assert!(params("apollo-castle-37").empty_mass > viper.empty_mass);
 }

@@ -39,8 +39,26 @@ fn num(json: &str, key: &str) -> f64 {
 fn hull(json: &str) -> Vec<f64> {
     let at = json.find("\"hull\":").unwrap() + 7;
     let body = &json[at..];
-    let end = body.rfind(']').unwrap();
-    body[..end]
+    // Match the hull array's own closing bracket: later JSON fields (loadout,
+    // aliases) may contain arrays/numbers that are not hull points.
+    let start = body.find('[').unwrap();
+    let mut depth = 0usize;
+    let mut end = None;
+    for (index, ch) in body[start..].char_indices() {
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(start + index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let end = end.unwrap();
+    body[start..end]
         .split(|c: char| !(c.is_ascii_digit() || "+-.eE".contains(c)))
         .filter(|t| !t.is_empty() && *t != "-" && *t != ".")
         .map(|t| t.parse().unwrap())
