@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { realisticModelFor, type RealisticModelEntry, type RealisticModelKind } from './manifest';
+
+/**
+ * Async-swap realistic model loader (batch D1).
+ *
+ * Callers build their existing procedural model synchronously and hand it to
+ * `withRealisticModel`, which returns a placeholder group showing the
+ * procedural model immediately.  When the Blender-authored glTF finishes
+ * loading, the placeholder's children are swapped for the realistic mesh
+ * (scaled to the manifest display length, rotated into game body
+ * coordinates +X forward / +Y up / +Z right).  Any failure — network,
+ * parse, missing file — simply keeps the procedural model, so a broken
+ * asset can never blank the hangar or encyclopedia.
+ *
+ * Parsed scenes are cached per entry; each placeholder gets its own cloned
+ * geometry/materials so existing dispose paths stay safe.
+ */
+
+const cache = new Map<string, Promise<THREE.Group>>();
+let loader: GLTFLoader | null = null;
+
+function modelUrl(entry: RealisticModelEntry): string {
+  const base = import.meta.env.BASE_URL ?? '/';
+  return new URL(`${base}${entry.path}`, location.href).href;
+}
+
+function loadTemplate(entry: RealisticModelEntry): Promise<THREE.Group> {
+  const key = `${entry.kind}:${entry.id}`;
+  let pending = cache.get(key);
+  if (!pending) {
+    loader ??= new GLTFLoader();
+    pending = loader.loadAsync(modelUrl(entry)).then((gltf) => {
+      const scene = gltf.scene;
+      // glTF is Y-up with the nose toward -Z; rotate into body coordinates
+      // (+X forward, +Y up, +Z right) used by every procedural model.
+      const oriented = new THREE.Group();
+      oriented.name = `realistic-${entry.id}`;
+      scene.rotation.y = -Math.PI / 2;
+      oriented.add(scene);
+      // Scale so the longest axis matches the procedural display length.
+      const box = new THREE.Box3().setFromObject(oriented);
+      const size = box.getSize(new THREE.Vector3());
+      const longest = Math.max(size.x, size.y, size.z, 1e-6);
+      oriented.scale.setScalar(entry.displayLength / longest);
+      // Centre on the origin like the procedural models.  The scene's
+      // position is expressed in the oriented (pre-scale) parent space, so
+      // negating the unscaled box centre centres the scaled model too.
+      scene.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-1);
+      return oriented;
+    });
+    // A failed load must not poison the cache for the whole session.
+    pending.catch(() => cache.delete(key));
+    cache.set(key, pending);
+  }
+  return pending;
+}
+
+function cloneForUse(template: THREE.Group): THREE.Group {
+  const clone = template.clone(true);
+  clone.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry = mesh.geometry.clone();
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map((m) => m.clone())
+      : mesh.material.clone();
+  });
+  return clone;
+}
+
+export interface RealisticPlaceholder extends THREE.Group {
+  userData: {
+    realisticModelId?: string;
+    realisticLoaded?: boolean;
+    realisticError?: string;
+    onRealisticSwap?: () => void;
+    [key: string]: unknown;
+  };
+}
+
+/**
+ * Wrap a procedural model with an async realistic replacement when the
+ * manifest has one for (kind, id); otherwise return it unchanged.
+ */
+export function withRealisticModel(
+  kind: RealisticModelKind,
+  id: string,
+  procedural: THREE.Group,
+): THREE.Group {
+  const entry = realisticModelFor(kind, id);
+  if (!entry) return procedural;
+  const placeholder = new THREE.Group() as RealisticPlaceholder;
+  placeholder.name = `realistic-placeholder-${id}`;
+  placeholder.userData.realisticModelId = id;
+  placeholder.userData.realisticLoaded = false;
+  placeholder.add(procedural);
+  loadTemplate(entry)
+    .then((template) => {
+      if (placeholder.userData.realisticDisposed) return;
+      const realistic = cloneForUse(template);
+      // Dispose the procedural stand-in we are replacing.
+      procedural.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh || procedural.userData.shared) return;
+        mesh.geometry?.dispose();
+        if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+        else mesh.material?.dispose();
+      });
+      placeholder.clear();
+      placeholder.add(realistic);
+      placeholder.userData.realisticLoaded = true;
+      placeholder.userData.onRealisticSwap?.();
+    })
+    .catch((error: unknown) => {
+      placeholder.userData.realisticError =
+        error instanceof Error ? error.message : String(error);
+      console.warn(`[RealisticModel] ${id} 載入失敗，保留程序模型：${placeholder.userData.realisticError}`);
+    });
+  return placeholder;
+}
+
+/** Test hook: forget cached templates. */
+export function clearRealisticModelCache(): void {
+  cache.clear();
+}

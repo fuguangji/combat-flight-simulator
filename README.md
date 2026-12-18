@@ -71,6 +71,7 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 | `src/navigation` | 航點／信標、進場幾何、ILS dots 與穩定／決斷／重飛判定（`ils.ts`）、盲降控制律 |
 | `docs/PHYSICS.md` | 座標系、方程式、參數單位與假設 |
 | `docs/OPERATIONS.md` | 設備操作、雷達鎖定、ILS 盲降、簡易計算與響應式 breakpoint 操作手冊 |
+| `scripts/blender` + `src/models` + `public/models` | Blender 寫實模型管線（批次 D）：程序建模腳本、自包含文字 glTF 資產、manifest 預算與 async-swap 載入器（失敗保留程序模型）；資產清單與路線圖見 [docs/MODELS.md](docs/MODELS.md) |
 
 ## 技術決策
 
@@ -123,6 +124,13 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 下一階段建議：① 地面撞擊痕跡變成可保存、可影響地表高度與碰撞的地形變形；② glTF + Meshopt 載入與地形分區／LOD；③ 各機型座艙幾何差異化；④ 戰役擴充（更多章節、任務內檢查點）；⑤ 再評估多人同步。
 
 ## 變更紀錄
+
+### 批次 D1：Blender 資產管線＋旗艦寫實模型（2026-12-18）
+
+- **資產盤點與路線圖**：[docs/MODELS.md](docs/MODELS.md) 列全部模型（16 戰機／16 飛彈／5 莢艙／16 機炮／駕駛艙／場景）現況與品質落差，寫實化分 D1–D6 階段推進，不一次假裝完成。
+- **管線**：`scripts/blender/` 程序建模（放樣機身、翼面、PBR 材質、384² 程序面板紋理）→ 自包含文字 `.gltf`（base64 內嵌；交付路徑只支援 UTF-8、Blender 5.3 無 GLTF_EMBEDDED）；`.blend` 原始檔存 repo 外、可由腳本重建。座標/命名/動畫分件 pivot 規範與體積預算（戰機 ≤600 KB、掛載 ≤250 KB、總量 ≤2 MB）由 `tests/models.test.ts` 強制。
+- **旗艦 5 件**：Crotalus-21、Umbra-35、Stellarine-17、Bolide-88、標定莢艙，含座艙玻璃與內裝、進氣道、控制面分件、噴嘴、起落架、航行燈；圖鑑詳情/縮圖與機庫預覽以 async-swap 載入（程序模型先行、失敗保留後備）。飛行中仍程序模型，換裝列 D3。
+- 未修改 `.github/workflows`；只更新 test。
 
 ### 批次 C：圖鑑視覺化（2026-12-18）
 

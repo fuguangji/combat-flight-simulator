@@ -6,6 +6,7 @@ import { getCannonDefinition } from '../combat/cannonCatalog';
 import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { buildWeaponModel, weaponAnchors } from './weaponModels';
 import { buildCannonModel, buildPodModel } from './storeModels';
+import { withRealisticModel } from '../models/realisticModel';
 import {
   buildEncyclopediaEntries, filterEntries, stationDiagram,
   type EncyclopediaEntry, type EncyclopediaKind, type EncyclopediaSort,
@@ -576,6 +577,19 @@ export class EncyclopediaViewer {
     const scene = this.thumbScene!;
     const camera = this.thumbCamera!;
     const model = this.buildEntryModel(entry);
+    if (model.userData.realisticModelId && !model.userData.realisticLoaded) {
+      const key = entryKey(entry);
+      model.userData.onRealisticSwap = () => {
+        this.thumbCache.delete(key);
+        const img = this.gridEl.querySelector<HTMLImageElement>(
+          `button[data-entry-key="${key}"] img.enc-thumb`);
+        if (img && this.active) {
+          img.dataset.thumbKey = key;
+          this.thumbQueue.push({ key, img });
+          this.scheduleThumbs();
+        }
+      };
+    }
     const wrapper = normalizeModel(model, entry.kind === 'aircraft' ? 6.6 : 6.2);
     wrapper.rotation.y = entry.kind === 'aircraft' ? -0.5 : -0.35;
     scene.add(wrapper);
@@ -857,9 +871,11 @@ export class EncyclopediaViewer {
         return this.buildAircraft(entry.id, definition?.id ?? 0);
       }
       case 'missile':
-        return buildWeaponModel(entry.id, entry.color);
+        // Blender flagship models swap in asynchronously when available;
+        // the procedural model shows immediately and remains the fallback.
+        return withRealisticModel('missile', entry.id, buildWeaponModel(entry.id, entry.color));
       case 'pod':
-        return buildPodModel(entry.id, entry.color);
+        return withRealisticModel('pod', entry.id, buildPodModel(entry.id, entry.color));
       case 'cannon': {
         const aircraftKey = entry.id.startsWith('cannon:')
           ? entry.id.slice('cannon:'.length) : entry.id;
@@ -872,6 +888,7 @@ export class EncyclopediaViewer {
     if (this.detailWrapper) {
       this.modelRoot.remove(this.detailWrapper);
       const source = this.detailWrapper.userData.source as THREE.Group;
+      source.userData.realisticDisposed = true;
       // Cloned (wireframe-safe) materials are ours; shared kit resources and
       // the source geometry of shared models must survive.
       for (const material of this.clonedMaterials) material.dispose();
@@ -911,6 +928,9 @@ export class EncyclopediaViewer {
     });
     this.detailWrapper = normalizeModel(model);
     this.modelRoot.add(this.detailWrapper);
+    if (model.userData.realisticModelId) {
+      model.userData.onRealisticSwap = () => this.applyWireframe();
+    }
     this.applyWireframe();
   }
 
@@ -1090,7 +1110,7 @@ export class EncyclopediaViewer {
       if (loaded.migratedFromLegacy) {
         console.info(`[AircraftVisual] ${key} 已由 V1 遷移為標準 V2`);
       }
-      return loaded.model;
+      return withRealisticModel('aircraft', key, loaded.model);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       console.warn(`[AircraftVisual] ${key} 視覺資料載入失敗，已使用程序模型：${reason}`);
