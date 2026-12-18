@@ -315,34 +315,11 @@ export class AircraftView {
 
   private attachCockpitControls(): void {
     if (!this.model) return;
-    const components = new Map<string, THREE.Object3D>();
-    this.model.traverse((object) => {
-      const id = object.userData.componentId;
-      if (typeof id === 'string') components.set(id, object);
-    });
-    const findAnchor = (preferred: string[]): THREE.Object3D => {
-      for (const id of preferred) {
-        const exact = components.get(id);
-        if (exact) return exact;
-      }
-      const entries = [...components.entries()];
-      const fuzzy = entries.find(([id]) => preferred.some((candidate) => id.toLowerCase().includes(candidate.toLowerCase())));
-      if (fuzzy) return fuzzy[1];
-      const interior = components.get('cockpit-interior') ?? components.get('component-cockpit-interior');
-      return interior ?? this.model!;
-    };
-
-    const anchors: Record<string, { ids: string[]; position: [number, number, number] }> = {
-      dashboard: { ids: ['instrument-panel', 'component-cockpit-panel-body', 'component-instrument-panel'], position: [-0.115, -0.15, 0] },
-      left: { ids: ['left-console', 'component-cockpit-console-left', 'cockpit-console-left'], position: [0, 0.08, 0] },
-      right: { ids: ['right-console', 'component-cockpit-console-right', 'cockpit-console-right'], position: [0, 0.08, 0] },
-    };
+    // Layout coordinates are absolute body-frame metres (src/cockpit/layout.ts);
+    // attach to the model root so no component rotation can shift the controls.
     for (const group of this.cockpitControlGroups) {
-      const key = String(group.userData.cockpitAnchor ?? 'dashboard');
-      const anchor = anchors[key] ?? anchors.dashboard;
       group.removeFromParent();
-      group.position.set(...anchor.position);
-      findAnchor(anchor.ids).add(group);
+      this.model.add(group);
     }
     this.model.updateMatrixWorld(true);
   }

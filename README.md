@@ -2,7 +2,7 @@
 
 瀏覽器內的虛構高速航空器飛行與空中對抗模擬引擎：Rust/WebAssembly 物理、固定 30 Hz 物理步長、60 FPS 以上的插值渲染、WebGPU 為主並以 WebGL 2 後備，第一人稱駕駛艙。
 
-> **狀態：第一個交付版本（骨架可運行，在真實環境完整驗證，見「驗證狀況」）**
+> **狀態：可玩的完整版本（16 機型、AI 航空器、導彈與反制系統、機場／航艦降落、外接 API；驗證範圍見「驗證狀況」）**
 
 ## Scripting API
 
@@ -14,12 +14,12 @@ See [docs/API.md](docs/API.md) for the TypeScript-style `fighterController` API,
 
 ```bash
 rustup target add wasm32-unknown-unknown
-npm install          # 第一次請把產生的 package-lock.json 一併 commit
+npm install          # 依 package-lock.json 安裝固定版本
 npm run dev          # 先編譯 WASM，再啟動 Vite
 ```
 
 開啟後先看到**主頁**（背景是緩慢環繞城市的攝影機），按「起飛」或 `Enter` / 空白鍵開始。
-操作：`↑/↓` 俯仰（↓ = 拉桿抬頭）、`←/→` 滾轉、`A/D` 方向舵、`W/S` 油門；`B` 顯示雷達、點選空中／地面目標並鎖定、`Tab` 切換，`F` 發射已配置裝備，按住 `G` 射擊機砲；雷達的機場／航艦降落信標可啟用進場導引，HUD 與導航面板會顯示 LOC、G/S 和修正提示；按住滑鼠左鍵拖曳或觸控拖曳可環顧，放開後保持視角，`C` / 中鍵手動回正；駕駛艙儀表板可操作裝備及自動駕駛；`Esc`/`P` 暫停、`R` 重新開始。主頁「機庫／機型介紹」可閱讀與選擇機型，「裝備設定」可配置任務裝備。墜毀後會顯示結算卡（原因、飛行時間、撞擊速度、最大過載）。
+操作：`↑/↓` 俯仰（↓ = 拉桿抬頭）、`←/→` 滾轉、`A/D` 方向舵、`W/S` 油門；`B` 顯示雷達、點選空中／地面目標並鎖定、`Tab` 切換，`F` 發射已配置裝備（受最小／最大射程限制），按住 `G` 射擊機砲，`X` 施放干擾絲（反雷達導引）、`Z` 施放熱焰彈（反紅外線導引）；飛行中 AI 會定期發射訓練導彈，來襲時儀表板會警告並顯示反制存量；雷達的機場／航艦降落信標可啟用進場導引，HUD 與導航面板會顯示 LOC、G/S 和修正提示；按住滑鼠左鍵拖曳或觸控拖曳可環顧，放開後保持視角，`C` / 中鍵手動回正；駕駛艙儀表板可操作裝備及自動駕駛；`Esc`/`P` 暫停、`R` 重新開始。主頁「機庫／機型介紹」可閱讀與選擇機型，「裝備設定」可配置任務裝備。墜毀後會顯示結算卡（原因、飛行時間、撞擊速度、最大過載）。
 網址加 `?backend=webgl2` 可強制使用 WebGL 2（用來比較兩個後端）。
 
 其他指令：`npm test`（TS 測試，含 WASM 整合測試）、`npm run test:rust`（Rust 單元測試）、`npm run typecheck`、`npm run build`。
@@ -55,7 +55,9 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 | `src/physics` | 快照格式、插值緩衝區、worker 用戶端 |
 | `src/rendering` | `Renderer` 介面、WebGPU / WebGL 2 後端、測試場景、動態解析度 |
 | `src/cockpit` | 駕駛艙攝影機、姿態計算、HUD、實體化座艙控制 |
-| `src/scene` | 通用 Three.js 場景物件運動、固定步長更新、軌跡與駕駛艙內的 3D 測試視窗 |\n| `src/encyclopedia` | Three.js 程序化 3D 機型與虛構裝備圖鑑模型 |
+| `src/combat` | 戰鬥模擬：導彈飛行／導引、干擾絲與熱焰彈反制、AI 目標、雷達接觸 |
+| `src/cockpit/layout.ts` | 駕駛艙版面單一來源（座標、keep-out、間距，附測試） |
+| `src/encyclopedia` | Three.js 程序化 3D 機型與虛構裝備圖鑑模型 |
 | `src/aircraft` | 機型：`data/*.json`（駕駛艙＋物理參數）、`AircraftDefinition` / `AircraftRegistry`（驗證與註冊） |
 | `src/networking` | 多人協定草案與 `NetworkClient` 介面（第一版為離線實作） |
 | `docs/PHYSICS.md` | 座標系、方程式、參數單位與假設 |
@@ -71,24 +73,22 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 ## 驗證狀況（請先讀）
 
-> 2026-11-26 補充：本輪的 Three.js 模型（圖鑑、機庫預覽）只用模擬的 `three` 跑過建構流程（16 架 + 10 種裝備皆無例外、無 NaN），**尚未在真實 Three.js 下看過畫面**；WASM 未在本環境編譯（Rust 單元測試通過）；WebGPU 路徑未執行。請在本機 `npm run build:wasm && npm test && npm run dev` 後目視確認。
-
-既有版本曾成功部署；**時至2026-12-2，所有commit已部署並通過Cl**請以 GitHub Actions 最新工作流程結果為準。
+> 2026-12-18 本輪更新在本機執行：`npm run typecheck` 通過；`npm test` 187 通過、14 跳過（跳過者為需 WASM 產物的整合測試）；`npx vite build` 通過；駕駛艙版面以座標／不重疊單元測試驗證，**未做 headless 截圖目視確認**。本機環境沒有 Rust 工具鏈，`npm run test:rust` 與 WASM 建置由 GitHub Actions 在 push 後執行（Rust 測試 → 編譯 WASM → 型別檢查 → TS 測試 → Vite 建置 → 部署），結果以 Actions 最新工作流程為準。
 
 ## 已知問題與限制
 
 - 手機版：觸控介面依 `(pointer: coarse)` 偵測（`?touch=1` / `?touch=0` 可強制）；iOS Safari 不支援全螢幕與方向鎖定，只會顯示「請轉橫向」提示。
-- 沒有起降：機身任一碰撞點碰到地面（`y = 0`）或建築即判定墜毀。起始在 2000 m、180 m/s。碰撞是剛性判定（無損傷、無彈跳、無殘骸動畫）；機身以 7 個點的外殼近似，不是網格碰撞。
+- 起降：機場跑道與航艦甲板有降落判定（下沉率、滾轉、俯仰、速度、航向偏差）與評級卡，其餘地面／建築接觸判定墜毀。碰撞是剛性判定（無損傷模型、無彈跳）；機身以 7 個點的外殼近似，不是網格碰撞。
 - `PULL UP` 已會模擬「改平＋以當下可用過載拉起」的逃脫軌跡，但仍是質點近似（不含阻力與推力變化、只考慮向上拉起，不考慮側向閃避）。
-- 氣動係數是手調的「通用輕型戰鬥機」，**不是任何真實機型的資料**；已有燃油、後燃器、馬赫相依氣動與舵面作動器，但沒有地面效應、起落架、襟翼 / 減速板、風切。
+- 氣動係數是依規格表重量／推力／G 限制／極速手調的遊戲參數，**不是任何真實機型的資料**；已有燃油（消耗率依規格表換算 tsfc）、後燃器、馬赫相依氣動與舵面作動器，但沒有地面效應、襟翼 / 減速板、風切。極端機型（Pallas-S Mach 5.2、Noctua-12 Mach 3.3）的氣動模型仍是同一套馬赫修正曲線的外推，極速靠推力／阻力與超速警告約束，不是高超音速氣動模擬。
 - 30 Hz 插值讓畫面比物理狀態晚約 42 ms（`INTERP_DELAY_MS`）。對駕駛艙手感有影響，之後可讓視角輸入繞過插值。
 - GPU 裝置遺失（WebGPU）與 WebGL context lost 目前只提示或停止繪製，沒有自動恢復。
 - 未使用 WASM SIMD：單一剛體的 6-DOF 沒有向量化收益，等多機體或地形查詢進來再評估。
 - Rust 端用單一全域 `static mut` 模擬實例（一個 worker 擁有一個實例，單執行緒下安全）；多實例需要改成 handle。
-- `package.json` 沒有 lockfile，版本範圍為 `^`；請在本機 `npm install` 後 commit `package-lock.json`。
+- `package.json` 版本範圍為 `^`，但已附 `package-lock.json`，CI 依 lockfile 安裝。
 - 尚無遮蔽剔除（Occlusion Culling）、LOD、glTF 載入、可碰撞高度場及地形分區：場景仍有 4000 個固定障礙實例；地面已加入以世界座標生成的無邊界程序化地貌陰影，但高度目前不參與物理碰撞。
 - 新手教學只偵測狀態（不會替你重置位置）；中途墜毀按 R 重來會從第 1 步開始。
-- 戰鬥系統是離線的虛構訓練玩法：雷達接觸點以世界座標更新，具備選取、鎖定、範圍與裝備類別檢查；導彈會追蹤目標，機砲有 600 發彈藥與射程／命中判定。地面站點可被摧毀並留下本次飛行持續可見的撞擊痕跡；目前不會改變地形網格、高度場或飛行碰撞。
+- 戰鬥系統是離線的虛構訓練玩法：導彈射程依規格表縮放（1 km = 100 m）後套用最小／最大射程，極速為 Mach × 295 m/s 並上限 1600 m/s（Astraea-1 的 Mach 6 因此被 clamp）；反制判定為每枚誘餌一次機率擲骰，抗干擾率依彈種。地面站點可被摧毀並留下撞擊痕跡；不會改變地形網格、高度場或飛行碰撞。來襲訓練導彈命中玩家只顯示訊息，不會墜毀。
 
 ## 進度與下一步
 
@@ -96,22 +96,33 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 |---|---|
 | 1 骨架、Vite、TS、Actions | 完成（CI 已驗證） |
 | 2 渲染比較場景 | 部分：兩後端 + 狀態列可比較，尚無自動化基準 |
-| 3 Rust WASM + Worker | 完成（待編譯驗證） |
+| 3 Rust WASM + Worker | 完成（CI 每次 push 編譯驗證） |
 | 4 30 Hz 物理 + 插值渲染 | 完成 |
-| 5 飛機模型與駕駛艙 | 部分：16 架機型已有獨立程序化 3D 圖鑑模型；飛行場景尚未載入機體網格，座艙仍為 CSS 透視結構，需盡快完成各個機型的內飾以及各機型飛行參數設定 |
-| 6 飛行場景 | 部分：天空、霧、網格地面、實例化障礙 |
+| 5 飛機模型與駕駛艙 | 部分：16 架程序化 3D 模型＋實體化座艙（MFD、開關列、AP 旋鈕、圓儀表、油門，版面有座標測試）；各機型共用座艙幾何、只差版型／配色／開關造型 |
+| 6 飛行場景 | 部分：程序化地形（海洋／河流／沙漠／積雪）、機場與航艦、實例化建築；地形高度不參與碰撞 |
 | 7 多人介面 | 僅協定草案與 `NetworkClient` 介面 |
-| 8 裝備互動 | 十種虛構裝備的設定、彈藥與冷卻；鎖定後發射及命中回饋 |
-| 9 AI 航空器 | 尚未實作電腦操控的模擬玩家 |
+| 8 裝備互動 | 完成：10 種飛彈依規格表（導引、射程、極速、彈頭、過載、尺寸）、彈藥／冷卻／射程包絡、命中傷害 |
+| 9 AI 航空器 | 完成：3 架 AI 以 WASM 物理飛行（巡航／編隊）、被擊落後自機場重新派遣、會施放反制誘餌、定期對玩家發射訓練導彈 |
 | 10 雷達與目標資訊 | 世界座標訓練接觸點、雷達範圍／靈敏度、目標選取與鎖定 |
-| 11 空中對抗與任務模式 | 部分：訓練目標、鎖定／發射、命中與摧毀回饋；尚無 AI 對抗任務及勝負結算 |
+| 11 空中對抗與任務模式 | 部分：訓練目標、鎖定／發射、導彈飛行（比例導引、尋標頭視角、推力／阻力、g 限制、loft／掠海／頂攻／滑翔彈道）、干擾絲／熱焰彈反制；尚無任務框架與勝負結算 |
 | 12 多機型 | 完成：JSON 機型定義＋註冊表、16 種機型、獨立機庫介紹與選擇頁 |
 | 13 遠距場景生成 | 部分：程序化建築分布擴展至世界中心 ±40 km，遠距霧化尺度延後至 55 km |
-| 14 外接函式 ｜ 未完成，應可於瀏覽器內直接呼叫函式控制戰鬥機的動作。 |
+| 14 外接函式 | 完成：FighterController 1.2.0（`docs/API.md`），可於瀏覽器內建立／控制外部航空器、讀遙測與雷達 |
 
-下一階段建議（以下均為遊戲內原創、虛構的互動機制）：① 為訓練航空器加入可見的 3D 機體與更完整的 AI 飛行；② 建立任務框架、目標條件及結算；③ 讓地面撞擊痕跡變成可保存、可影響地表高度與碰撞的地形變形；④ 完成 3D 駕駛艙、glTF + Meshopt 載入與地形分區；⑤ 再評估多人同步及地形互動。
+下一階段建議：① 任務框架、目標條件及勝負結算；② 地面撞擊痕跡變成可保存、可影響地表高度與碰撞的地形變形；③ glTF + Meshopt 載入與地形分區／LOD；④ 各機型座艙幾何差異化；⑤ 再評估多人同步。
 
 ## 變更紀錄
+
+### 規格表同步、重新命名、駕駛艙重配置與反制系統（2026-12-18）
+- **英文重新命名**（中文名保留，舊 key/id 留別名，存檔選擇與 `?aircraft=` 連結不失效）：戰機 Crotalus-21、Pelagia-9、Acantha-15、Umbra-35、Borealis-7、Bastion-99、Accipiter-16、Revenant-3、Brontide-97、Aquila-22、Foehn-4、Sirocco-8、Pallas-S、Vespa-18、Noctua-12、Helios Keep-37；飛彈 Stellarine-17、Bolide-88、Emberfall-9、Maelstrom-33、Thornsting-5、Stormlance-66、Astraea-1、Rimefang-12、Anvilfall-20、Emberwing-54。對應關係：16 架與規格表逐一同序對應（原 generic-fighter/light-trainer/heavy-interceptor/aether-vector/stratos-guardian 檔分別為第 1–5 型，其餘檔名與舊名相同）；10 種飛彈與規格表同序對應。資料檔名與 guidance 模組檔名保留舊名，key/id/顯示名全數更新。
+  - 戰機對照（舊 → 新，中文名不變）：ViperT21 → Crotalus-21、Atlantic 9 → Pelagia-9、Strike 15 → Acantha-15、Shadow 35 → Umbra-35、Aurora07 → Borealis-7、Titan99 → Bastion-99、Falcon16 → Accipiter-16、Spectre03 → Revenant-3、Thunder 97 → Brontide-97、Raptor22 → Aquila-22、Tornado04 → Foehn-4、Typhoon08 → Sirocco-8、Athena-S → Pallas-S、Hornet18 → Vespa-18、BlackEagle12 → Noctua-12、Apollo-Castle37 → Helios Keep-37。
+  - 飛彈對照（舊 → 新，中文名不變）：Nova17 → Stellarine-17、Meteor88 → Bolide-88、Hellfire09 → Emberfall-9、Vortex33 → Maelstrom-33、Stinger05 → Thornsting-5、Thunder66 → Stormlance-66、Gungnir01 → Astraea-1、Frostbite12 → Rimefang-12、IronHammer20 → Anvilfall-20、Phoenix54 → Emberwing-54。
+- **戰機規格**：重量／MTOW／淨負載／機內燃油（kg 與 L）／巡航・超巡・後燃器油耗／推力／G 限制／極速／升限／作戰半徑寫入各機型 JSON `specs` 並在機庫與圖鑑顯示；物理端空重、油量、G 限制、極速與規格一致（有測試），`tsfc_mil/tsfc_ab` 由規格油耗反推（巡航 = 80% 軍推、海平面；全後燃器流量 = 規格值），燃油消耗因此逐機型不同。規格表未給的數值（Revenant-3／Pallas-S／Noctua-12 推力、數型作戰半徑）沿用既有遊戲值。反制存量依角色配給（電戰型干擾絲最多等），玩家與 AI 共用。
+- **飛彈規格與飛行**：`weapons.json` 新增導引方式、尋標頭、總重／彈頭重與類型、射程上下限、極速 Mach、最大過載、彈長／彈徑、彈道型式、抗干擾率、尋標頭視角；`missileCatalog.ts` 據此給出推力段（boost／sustain 燃燒時間）、阻力衰減、g 限制轉向（取代固定 turnRate）、傷害（依彈頭重）。彈道依型式：loft 高拋、掠海＋末端蛇形、頂攻、滑翔。尋標頭超出視角即停止導引。射程縮放與速度 clamp 見「已知限制」。
+- **反導彈系統**：干擾絲 `X`（對雷達／反輻射／雙模尋標頭）、熱焰彈 `Z`（對紅外線／雙模），含存量、冷卻、座艙儀表板按鈕、HUD 存量與來襲警告、誘餌視覺效果；AI 被鎖定接近時自動施放對應誘餌；抗干擾率逐彈種（Stellarine-17 抗熱焰彈強、Rimefang-12 ECCM 強、Thornsting-5 弱）。雷射／GPS-INS 導引不受誘餌影響。AI 定期對玩家發射訓練導彈（紅外線／雷達交替）供反制練習，命中只提示不墜毀。機率判定可注入亂數，測試為確定性。
+- **駕駛艙重配置**：新增 `src/cockpit/layout.ts` 為版面單一來源（絕對機體座標，控制群改掛模型根節點，消除面板旋轉造成的 15/16 機型偏移）。儀表板降低、中央顯示器降為中央柱、MFD 下移並依版型（wide/twin/stack/compact）調整間距、開關列下移且 pitch 下限 0.17 m、新增 3D 自動駕駛旋鈕（高度／航向／油門，可點擊調整）與依機型數量的圓儀表、油門改為右控制台水平象限。keep-out：互動元件頂邊在畫面 68% 以下、儀表板頂 63% 以下，`tests/cockpitLayout.test.ts` 逐機型驗證不重疊與間距。DOM 儀表板（發射／干擾絲／熱焰彈／自動駕駛）改至左下角並在飛行中顯示，不再遮擋中央視線與開關列。
+- **README 同步**：進度表、已知限制、驗證狀況更新至實際狀態；附 `package-lock.json`。
+
 
 ### 撥動開關重設計與座艙佈局（2026-12-02）
 - 3D 撥動開關改為每機型獨立造型（蝙蝠柄／槳式／搖臂／滑動／護蓋），設計規則寫入 `editor/docs/aircraft-visual-format.md`「座艙撥動開關設計規範」，資料在 `src/cockpit/switchDesign.ts`。
@@ -255,10 +266,10 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 
 ### 機隊與裝備資料庫（2026-11-23）
-- 機庫擴充為 16 架獨立機型：ViperT21、Atlantic 9、Strike 15、Shadow 35、Aurora07、Titan99、Falcon16、Spectre03、Thunder 97、Raptor22、Tornado04、Typhoon08、Athena-S、Hornet18、BlackEagle12、Apollo-Castle37。
+- 機庫擴充為 16 架獨立機型：Crotalus-21、Pelagia-9、Acantha-15、Umbra-35、Borealis-7、Bastion-99、Accipiter-16、Revenant-3、Brontide-97、Aquila-22、Foehn-4、Sirocco-8、Pallas-S、Vespa-18、Noctua-12、Helios Keep-37。
 - 每架機型都有獨立 JSON 資料、任務定位、特色、空重、最大起飛重量、起飛淨載荷、燃油、油耗摘要、推力、速度級別、G 限制、升限及作戰半徑；機庫頁展示完整規格。
 - 飛行物理使用遊戲平衡參數，與規格展示資料分開；不是現實機型性能預測或工程模型。
-- 新增 10 種虛構武器裝備資料：Nova17、Meteor88、Hellfire09、Vortex33、Stinger05、Thunder66、Gungnir01、Frostbite12、IronHammer20、Phoenix54。裝備設定頁讀取 `src/combat/weapons.json`，依空對空、空對地及空對艦任務分類。
+- 新增 10 種虛構武器裝備資料：Stellarine-17、Bolide-88、Emberfall-9、Maelstrom-33、Thornsting-5、Stormlance-66、Astraea-1、Rimefang-12、Anvilfall-20、Emberwing-54。裝備設定頁讀取 `src/combat/weapons.json`，依空對空、空對地及空對艦任務分類。
 - 目前武器仍使用遊戲化視覺演出，不含現實導引、追蹤、引信、命中或攻擊流程；未把真實武器參數映射為武器模擬參數。
 
 
@@ -299,7 +310,7 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 ### 推力單位與遠距場景修正（2026-11-28）
 - 移除駕駛艙 ORB 球體演出：刪除按鈕、HUD 動畫、事件監聽及操作說明。
 - 修正 16 架機型引擎推力單位：JSON 物理參數以 N 儲存，機庫規格的 `thrustKN` 仍以 kN 顯示；原先物理引擎把 kN 數值當作 N 使用，造成推力縮小 1000 倍。
-- 依規格表補正 Apollo-Castle37 的最大推力：600 kN；原物理值 468 kN 與機庫規格不一致。
+- 依規格表補正 Helios Keep-37 的最大推力：600 kN；原物理值 468 kN 與機庫規格不一致。
 - 程序化建築分布由世界中心 ±25 km 擴展至 ±40 km，實例數由 4,000 增至 6,000；遠距霧化尺度由 30 km 延後至 55 km，WebGL 2 / WebGPU 保持一致。
 - 機場與航艦仍使用既有固定世界座標，沒有複製或改動跑道／碰撞資料。
 - 新增推力單位與機庫規格一致性測試，以及遠距建築分布測試。

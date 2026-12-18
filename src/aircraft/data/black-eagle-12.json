@@ -1,7 +1,7 @@
 {
   "id": 14,
-  "key": "black-eagle-12",
-  "displayName": "BlackEagle12 黑鷹12號",
+  "key": "noctua-12",
+  "displayName": "Noctua-12 黑鷹12號",
   "description": "大型高空偵察平台，遊戲中航程與高速巡航能力突出，轉向較為遲緩。",
   "role": "高空戰略偵察攻擊機",
   "features": "大型平台／高空偵察／長航程",
@@ -17,7 +17,12 @@
     "gNegative": -1.5,
     "thrustKN": 420,
     "ceilingM": 26000,
-    "rangeKm": 1800
+    "rangeKm": 1800,
+    "combatRadiusKm": 1800,
+    "countermeasures": {
+      "chaff": 60,
+      "flare": 30
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +76,8 @@
     "chord": 4.41,
     "max_thrust_sl": 328000,
     "ab_thrust_sl": 420000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 1.77846e-05,
+    "tsfc_ab": 5.97826e-05,
     "spool_up": 0.99,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +166,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "black-eagle-12"
+  ]
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import nova17Appearance from './weapon-visuals/nova17.json';
+import stellarine17Appearance from './weapon-visuals/nova17.json';
 import { createModularAircraft, normalizeAircraftVisualConfig, type AircraftVisualConfig, type AircraftVisualInput } from '../aircraft/builder/modularAircraft';
 
 type SavedMissileVisualAsset = { kind: 'missile-visual'; version: 1; id: string; visual: AircraftVisualInput };
@@ -63,61 +63,61 @@ interface WeaponCfg {
 
 const CFG: Record<string, WeaponCfg> = {
   // short, quick dart with a double set of small fins
-  nova17: {
+  stellarine17: {
     len: 5, r: 0.2, nose: { kind: 'ogive', len: 1.2 }, tail: { len: 0.5, r: 0.14, nozzles: 1 },
     fins: [{ x: 0.9, chord: 0.5, span: 0.42, sweep: 0.25, taper: 0.5, layout: 'cross' }, { x: -1.7, chord: 0.7, span: 0.62, sweep: 0.35, taper: 0.4, layout: 'cross' }],
     rings: [0.2, 1.2], body: 0x74868b, paint: 0.22, stripe: true,
   },
   // long slender body with strakes and large tail fins
-  meteor88: {
+  bolide88: {
     len: 6.4, r: 0.22, nose: { kind: 'ogive', len: 1.8 }, tail: { len: 0.7, r: 0.17, nozzles: 1 },
     fins: [{ x: 0.2, chord: 1.6, span: 0.2, sweep: 0.1, taper: 0.9, layout: 'cross' }, { x: -2.4, chord: 0.9, span: 0.75, sweep: 0.5, taper: 0.35, layout: 'cross' }],
     rings: [-0.8, 0.6, 1.4], body: 0x7b8f95, paint: 0.2,
   },
   // stubby body, flat seeker window, boxy tail fins
-  hellfire09: {
+  emberfall09: {
     len: 4.4, r: 0.27, nose: { kind: 'flat', len: 0.55 }, tail: { len: 0.45, r: 0.2, nozzles: 1 },
     fins: [{ x: -1.55, chord: 0.8, span: 0.55, sweep: 0.0, taper: 1, layout: 'x' }, { x: 0.5, chord: 0.5, span: 0.3, sweep: 0.0, taper: 1, layout: 'x' }],
     rings: [-0.4, 0.5], body: 0x6c7a72, paint: 0.3,
   },
   // torpedo-like body with a ducted fan ring at the tail
-  vortex33: {
+  maelstrom33: {
     len: 5.2, r: 0.3, nose: { kind: 'dome', len: 0.8 }, tail: { len: 0.5, r: 0.22, nozzles: 1 },
     fins: [{ x: -1.3, chord: 0.6, span: 0.4, sweep: 0.15, taper: 0.6, layout: 'tri' }],
     rings: [-0.3, 0.7, 1.5], body: 0x587a82, paint: 0.25, duct: true,
   },
   // tiny three-fin dart
-  stinger05: {
+  thornsting05: {
     len: 3.8, r: 0.15, nose: { kind: 'spike', len: 0.9 }, tail: { len: 0.35, r: 0.1, nozzles: 1 },
     fins: [{ x: -1.3, chord: 0.6, span: 0.5, sweep: 0.3, taper: 0.3, layout: 'tri' }],
     rings: [0.1], body: 0x7f8c84, paint: 0.3, stripe: true,
   },
   // wide emitter pod with antenna blades and stabiliser fins
-  thunder66: {
+  stormlance66: {
     len: 4.4, r: 0.36, nose: { kind: 'blunt', len: 0.6 }, tail: { len: 0.4, r: 0.28, nozzles: 0 },
     fins: [{ x: -1.5, chord: 0.7, span: 0.45, sweep: 0.2, taper: 0.6, layout: 'pair' }],
     rings: [-0.6, 0.0, 0.6, 1.2], body: 0x5f6e78, paint: 0.18, blades: 5,
   },
   // heavy lance: long spike nose, large glowing wings
-  gungnir01: {
+  astraea01: {
     len: 6.6, r: 0.34, nose: { kind: 'spike', len: 2.2 }, tail: { len: 0.6, r: 0.26, nozzles: 1 },
     fins: [{ x: -1.0, chord: 1.9, span: 1.0, sweep: 1.0, taper: 0.25, layout: 'x', glow: true }],
     rings: [0.4, 1.0], body: 0x7d7a68, paint: 0.3, stripe: true,
   },
   // twin parallel bodies joined by a bridge, cold colours
-  frostbite12: {
+  rimefang12: {
     len: 5, r: 0.17, nose: { kind: 'ogive', len: 1.1 }, tail: { len: 0.45, r: 0.12, nozzles: 1 },
     fins: [{ x: -1.6, chord: 0.7, span: 0.5, sweep: 0.3, taper: 0.4, layout: 'pair' }],
     rings: [0.0, 1.0], body: 0x7a9096, paint: 0.3, twin: true,
   },
   // fat drop-shaped body with box fins
-  ironhammer20: {
+  anvilfall20: {
     len: 4.6, r: 0.48, nose: { kind: 'blunt', len: 1.0 }, tail: { len: 0.9, r: 0.22, nozzles: 0 },
     fins: [{ x: -1.7, chord: 0.8, span: 0.65, sweep: 0.0, taper: 1, layout: 'cross' }],
     rings: [-0.3, 0.6], body: 0x6d6a5e, paint: 0.3,
   },
   // large body, winglets and a cluster of glowing tail nozzles
-  phoenix54: {
+  emberwing54: {
     len: 6.8, r: 0.34, nose: { kind: 'ogive', len: 1.9 }, tail: { len: 0.7, r: 0.3, nozzles: 3 },
     fins: [{ x: -0.6, chord: 1.4, span: 0.55, sweep: 0.7, taper: 0.3, layout: 'cross' }, { x: -2.6, chord: 0.8, span: 0.6, sweep: 0.4, taper: 0.4, layout: 'cross' }],
     rings: [0.3, 1.1, 1.9], body: 0x846d6a, paint: 0.3, stripe: true,
@@ -209,15 +209,15 @@ function addBody(b: KitBuilder, cfg: WeaponCfg, accent: number, glow: THREE.Mate
 }
 
 function buildKit(id: string, colorHex: string): ModelKit {
-  const baseCfg = CFG[id] ?? CFG.nova17;
-  const cfg: WeaponCfg = id === 'nova17'
-    ? { ...baseCfg, body: hexToNumber(nova17Appearance.palette.body, baseCfg.body) }
+  const baseCfg = CFG[id] ?? CFG.stellarine17;
+  const cfg: WeaponCfg = id === 'stellarine17'
+    ? { ...baseCfg, body: hexToNumber(stellarine17Appearance.palette.body, baseCfg.body) }
     : baseCfg;
-  const accent = hexToNumber(colorHex || nova17Appearance.palette.accent, 0x73e8ca);
+  const accent = hexToNumber(colorHex || stellarine17Appearance.palette.accent, 0x73e8ca);
   const b = new KitBuilder();
   const glow = glowMat(accent, 1.9);
   const shell = stdMat(mixColor(cfg.body, accent, cfg.paint), 0.6, 0.34);
-  const dark = stdMat(id === 'nova17' ? hexToNumber(nova17Appearance.palette.trim, 0x263235) : 0x263235, 0.85, 0.3);
+  const dark = stdMat(id === 'stellarine17' ? hexToNumber(stellarine17Appearance.palette.trim, 0x263235) : 0x263235, 0.85, 0.3);
 
   if (cfg.twin) {
     const gap = cfg.r * 2.6;
@@ -228,8 +228,8 @@ function buildKit(id: string, colorHex: string): ModelKit {
   } else {
     addBody(b, cfg, accent, glow, shell, dark, [0, 0, 0], 1);
   }
-  if (id === 'nova17' && nova17Appearance.exhaust.enabled) {
-    const exhaust = nova17Appearance.exhaust;
+  if (id === 'stellarine17' && stellarine17Appearance.exhaust.enabled) {
+    const exhaust = stellarine17Appearance.exhaust;
     for (const nozzle of exhaust.nozzles) {
       const centerX = nozzle[0] - exhaust.length / 2;
       const outer = new THREE.ConeGeometry(exhaust.width / 2, exhaust.length, 16, 1);
@@ -381,30 +381,30 @@ export function buildWeaponVisualConfig(id: string, colorHex: string, displayNam
     geometry.dispose();
   });
   if (!parts.length) throw new Error(`「${id}」沒有可匯出的網格`);
-  const hasVisualExhaust = id === 'nova17' && nova17Appearance.exhaust.enabled;
+  const hasVisualExhaust = id === 'stellarine17' && stellarine17Appearance.exhaust.enabled;
   return {
     version: hasVisualExhaust ? 3 : 2,
     ...(hasVisualExhaust ? {
       exhaust: {
-        nozzles: nova17Appearance.exhaust.nozzles as [number, number, number][],
-        flameColor: nova17Appearance.exhaust.outerColor,
-        coreColor: nova17Appearance.exhaust.coreColor,
-        smokeColor: nova17Appearance.exhaust.smoke.color,
-        length: nova17Appearance.exhaust.length,
-        width: nova17Appearance.exhaust.width,
+        nozzles: stellarine17Appearance.exhaust.nozzles as [number, number, number][],
+        flameColor: stellarine17Appearance.exhaust.outerColor,
+        coreColor: stellarine17Appearance.exhaust.coreColor,
+        smokeColor: stellarine17Appearance.exhaust.smoke.color,
+        length: stellarine17Appearance.exhaust.length,
+        width: stellarine17Appearance.exhaust.width,
         afterburnerMultiplier: 1.4,
-        smokeDensity: nova17Appearance.exhaust.smoke.enabled ? nova17Appearance.exhaust.smoke.opacity : 0,
-        smokeOpacity: nova17Appearance.exhaust.smoke.opacity,
+        smokeDensity: stellarine17Appearance.exhaust.smoke.enabled ? stellarine17Appearance.exhaust.smoke.opacity : 0,
+        smokeOpacity: stellarine17Appearance.exhaust.smoke.opacity,
         smokeSize: 24,
         smokeLifetimeSeconds: 9,
         smokeSpread: 1.8,
         smokeDriftDistance: 15,
-        haloColor: nova17Appearance.exhaust.haloColor,
-        coreLengthRatio: nova17Appearance.exhaust.coreLengthRatio,
-        coreWidthRatio: nova17Appearance.exhaust.coreWidthRatio,
-        opacity: nova17Appearance.exhaust.opacity,
-        pulseRate: nova17Appearance.exhaust.pulse.enabled ? nova17Appearance.exhaust.pulse.rate : 0,
-        pulseAmplitude: nova17Appearance.exhaust.pulse.enabled ? nova17Appearance.exhaust.pulse.amplitude : 0,
+        haloColor: stellarine17Appearance.exhaust.haloColor,
+        coreLengthRatio: stellarine17Appearance.exhaust.coreLengthRatio,
+        coreWidthRatio: stellarine17Appearance.exhaust.coreWidthRatio,
+        opacity: stellarine17Appearance.exhaust.opacity,
+        pulseRate: stellarine17Appearance.exhaust.pulse.enabled ? stellarine17Appearance.exhaust.pulse.rate : 0,
+        pulseAmplitude: stellarine17Appearance.exhaust.pulse.enabled ? stellarine17Appearance.exhaust.pulse.amplitude : 0,
         powerThreshold: 0.2,
       },
     } : {}),

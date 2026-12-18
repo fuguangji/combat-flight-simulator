@@ -38,8 +38,8 @@ const snapshot: AircraftSnapshot = {
 
 describe('AI aircraft visual lifecycle', () => {
   it('keeps live entities and turns the last snapshot into a crash visual', () => {
-    const live = [{ id: 'AI-01', aircraftKey: 'falcon-16', snapshot }];
-    const wreck = createAiCrashVisual('AI-02', 'raptor-22', snapshot, 5200);
+    const live = [{ id: 'AI-01', aircraftKey: 'accipiter-16', snapshot }];
+    const wreck = createAiCrashVisual('AI-02', 'aquila-22', snapshot, 5200);
 
     const visuals = collectAiTrafficVisuals(live, [wreck], 1000);
     expect(visuals.map((item) => item.id)).toEqual(['AI-01', 'AI-02']);
@@ -48,7 +48,7 @@ describe('AI aircraft visual lifecycle', () => {
   });
 
   it('removes wreck visuals only after their animation lifetime expires', () => {
-    const wreck = createAiCrashVisual('AI-02', 'raptor-22', snapshot, 5200);
+    const wreck = createAiCrashVisual('AI-02', 'aquila-22', snapshot, 5200);
     expect(collectAiTrafficVisuals([], [wreck], 5199)).toHaveLength(1);
     expect(collectAiTrafficVisuals([], [wreck], 5200)).toHaveLength(0);
   });

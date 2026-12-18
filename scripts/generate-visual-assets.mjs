@@ -32,12 +32,24 @@ try {
       throw new Error(`Invalid aircraft key in ${file}`);
     }
     const destination = resolve(visualDir, `${key}.json`);
-    try {
-      await access(destination);
+    // Hand-authored editor exports always win over generated defaults. Two
+    // assets still carry pre-rename filenames, so check the aircraft aliases
+    // too; otherwise a generated default would shadow the authored model.
+    const candidates = [key, ...(Array.isArray(aircraft.aliases) ? aircraft.aliases : [])]
+      .filter((candidate) => typeof candidate === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(candidate));
+    let existing = false;
+    for (const candidate of candidates) {
+      try {
+        await access(resolve(visualDir, `${candidate}.json`));
+        existing = true;
+        break;
+      } catch {
+        // Try the next candidate filename.
+      }
+    }
+    if (existing) {
       preserved++;
-      continue; // Hand-authored editor exports always win over generated defaults.
-    } catch {
-      // No asset yet: generate a V2 editor-compatible default.
+      continue;
     }
 
     const config = builder.normalizeAircraftVisualConfig(

@@ -1,11 +1,11 @@
 /**
- * phoenix54 guidance program — long-range interceptor AAM: proportional navigation.
- * Tune the constants below; they only affect phoenix54.
+ * emberwing54 guidance program — long-range interceptor AAM: proportional navigation.
+ * Tune the constants below; they only affect emberwing54.
  */
 import type { Vec3 } from '../../core/math';
 import { proNavDirection, type MissileGuidanceInput, type ProNavParams } from './common';
 
-export const PHOENIX54_GUIDANCE: Readonly<ProNavParams & { fallbackLeadTime: number }> = {
+export const EMBERWING54_GUIDANCE: Readonly<ProNavParams & { fallbackLeadTime: number }> = {
   /** Navigation constant N'. */
   navigationConstant: 3.4,
   /** Max commanded lateral acceleration (g). */
@@ -16,6 +16,6 @@ export const PHOENIX54_GUIDANCE: Readonly<ProNavParams & { fallbackLeadTime: num
   fallbackLeadTime: 2.5,
 };
 
-export function guidePhoenix54(input: MissileGuidanceInput): Vec3 {
-  return proNavDirection(input, PHOENIX54_GUIDANCE, PHOENIX54_GUIDANCE.fallbackLeadTime);
+export function guideEmberwing54(input: MissileGuidanceInput): Vec3 {
+  return proNavDirection(input, EMBERWING54_GUIDANCE, EMBERWING54_GUIDANCE.fallbackLeadTime);
 }

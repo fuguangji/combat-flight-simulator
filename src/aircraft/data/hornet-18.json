@@ -1,7 +1,7 @@
 {
   "id": 13,
-  "key": "hornet-18",
-  "displayName": "Hornet18 胡蜂18號",
+  "key": "vespa-18",
+  "displayName": "Vespa-18 胡蜂18號",
   "description": "多用途艦載平台，遊戲中操控均衡、適合多任務與觸控式座艙操作。",
   "role": "艦載全天候戰鬥攻擊機",
   "features": "雙發／艦載／多用途",
@@ -17,7 +17,13 @@
     "gNegative": -2.5,
     "thrustKN": 195,
     "ceilingM": 15200,
-    "rangeKm": 950
+    "rangeKm": 950,
+    "fuelLiters": 8340,
+    "combatRadiusKm": 950,
+    "countermeasures": {
+      "chaff": 90,
+      "flare": 90
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +77,8 @@
     "chord": 3.8,
     "max_thrust_sl": 152000,
     "ab_thrust_sl": 195000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 7.1272e-06,
+    "tsfc_ab": 0.0001104651,
     "spool_up": 1.15,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +167,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "hornet-18"
+  ]
 }

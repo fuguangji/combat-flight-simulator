@@ -2,6 +2,7 @@ import './ui/style.css';
 import { aircraftRegistry, type AircraftDefinition } from './aircraft/registry';
 import { applyLoadoutPreview, getArcadeLoadoutPenalty, type LoadoutMount } from './aircraft/loadout';
 import weaponCatalog from './combat/weapons.json';
+import { resolveWeaponId } from './combat/missileCatalog';
 import { detectCapabilities } from './core/capabilities';
 import { CameraRig, attitudeFromQuat } from './cockpit/camera';
 import { mountCockpitShell } from './cockpit/cockpitShell';
@@ -107,6 +108,7 @@ async function boot(): Promise<void> {
   const specDesc = $<HTMLElement>('aircraft-desc');
   for (const a of aircraftRegistry.list()) aircraftSelect.add(new Option(a.displayName, a.key, false, a.key === aircraft.key));
   const showAircraft = (): void => {
+    document.body.dataset.aircraft = aircraft.key;
     specStart.textContent = `${aircraft.startAltitude.toLocaleString('en-US')} m · ${Math.round(aircraft.startSpeed * MS_TO_KT)} KT · 北向`;
     specDesc.textContent =
       `${aircraft.role} / ${aircraft.description}（空重 ${aircraft.specs.emptyMassKg.toLocaleString()} kg · MTOW ${aircraft.specs.mtowKg.toLocaleString()} kg · 燃油 ${aircraft.specs.fuelKg.toLocaleString()} kg · 最大 M ${aircraft.maxMach} · G ${aircraft.gLimit}）`;
@@ -138,9 +140,9 @@ async function boot(): Promise<void> {
     note: `${weapon.effect} · ${weapon.capacity} 次遊戲額度 · 冷卻 ${weapon.cooldown.toFixed(1)} s`,
   }));
   let selectedEquipment = (() => {
-    try { return localStorage.getItem('cfs.equipment') ?? 'nova17'; } catch { return 'pulse'; }
+    try { return resolveWeaponId(localStorage.getItem('cfs.equipment') ?? 'stellarine17'); } catch { return 'stellarine17'; }
   })();
-  if (!weaponCatalog.some((weapon) => weapon.id === selectedEquipment)) selectedEquipment = 'nova17';
+  if (!weaponCatalog.some((weapon) => weapon.id === selectedEquipment)) selectedEquipment = 'stellarine17';
   document.body.dataset.equipment = selectedEquipment;
   let selectedMount: LoadoutMount = (() => { try { return localStorage.getItem('cfs.loadout.mount') === 'pod' ? 'pod' : 'wing'; } catch { return 'wing'; } })();
   let selectedMountCount = (() => { try { return Math.max(1, Number(localStorage.getItem('cfs.loadout.count')) || 2); } catch { return 2; } })();

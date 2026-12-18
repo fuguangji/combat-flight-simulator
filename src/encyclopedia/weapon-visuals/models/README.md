@@ -6,7 +6,7 @@ Save the JSON exported by the missile appearance editor in this directory as:
 
 For example:
 
-`src/encyclopedia/weapon-visuals/models/nova17.json`
+`src/encyclopedia/weapon-visuals/models/stellarine17.json`
 
 The file must be the complete `missile-visual v1` envelope emitted by the editor:
 
@@ -14,10 +14,10 @@ The file must be the complete `missile-visual v1` envelope emitted by the editor
 {
   "kind": "missile-visual",
   "version": 1,
-  "id": "nova17",
+  "id": "stellarine17",
   "visual": {
     "version": 2,
-    "name": "Nova17",
+    "name": "Stellarine-17",
     "components": [{ "id": "missile-root", "name": "外觀主體" }],
     "parts": []
   }

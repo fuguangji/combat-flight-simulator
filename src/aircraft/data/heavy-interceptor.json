@@ -1,7 +1,7 @@
 {
   "id": 2,
-  "key": "strike-15",
-  "displayName": "Strike 15 棘刺15號",
+  "key": "acantha-15",
+  "displayName": "Acantha-15 棘刺15號",
   "description": "長航時重型平台，具備高空高速飛行與對地任務定位；遊戲中偏向穩定、高載荷與較大慣性。",
   "role": "重型全天候攻擊機",
   "features": "雙發／翼身融合／重型平台",
@@ -17,7 +17,14 @@
     "gNegative": -3,
     "thrustKN": 240,
     "ceilingM": 19000,
-    "rangeKm": 1250
+    "rangeKm": 1250,
+    "fuelLiters": 12125,
+    "supercruiseBurnKgMin": 120,
+    "combatRadiusKm": 1250,
+    "countermeasures": {
+      "chaff": 90,
+      "flare": 60
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +78,8 @@
     "chord": 3.86,
     "max_thrust_sl": 187000,
     "ab_thrust_sl": 240000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 6.9073e-06,
+    "tsfc_ab": 0.0001139937,
     "spool_up": 1.19,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +168,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "strike-15"
+  ]
 }

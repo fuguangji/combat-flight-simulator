@@ -32,7 +32,7 @@ T     = throttle · Tmax · (ρ/ρ0)^0.8    （機頭方向）
 - 積分：RK4（位置、速度、姿態、角速度）；30 Hz 外層步長拆成 4 個 1/120 s 子步。舵面與引擎為一階落後，每子步以精確指數更新；燃油每子步扣除。結果對相同輸入逐位元可重現（有測試）。
 - 質量 `m = m_empty + fuel`；慣量乘以 `m / m_gross`。轉動方程含慣量積 Ixy（x 機頭、y 機頂的對稱面）：`[Ixx −Ixy; −Ixy Iyy][ω̇x; ω̇y] = M − ω×Iω`。
 - 馬赫相依：`CLα(M) = CLα · f(M)`，`f` 為 Prandtl-Glauert（M ≤ 0.8）→ 平滑過渡 → `1.1/√(M²−1)`（M ≥ 1.2）；波阻 `CDw` 在 M 0.85–1.1 以 smoothstep 升至 `cd_wave`，之後 `∝ M^-0.6`；M 0.85–1.3 `Cmα × (1 + 0.7s)`，M 0.9–1.5 升降舵效 × `(1 − 0.35s)`。
-- 推力：`power`（油門經 τ 1.1 s / 0.7 s 落後）→ 乾推力 `Tmil · (0.05 + 0.95 power/0.85) · (ρ/ρ0)^0.8 · (1 + 0.4M…)`；power > 0.88 起混入後燃器推力（到 120 kN）。燃油流量 = 乾推力 × 2.3e-5 + 後燃器增量 × 5.6e-5 kg/(N·s)。
+- 推力：`power`（油門經 τ 1.1 s / 0.7 s 落後）→ 乾推力 `Tmil · (0.05 + 0.95 power/0.85) · (ρ/ρ0)^0.8 · (1 + 0.4M…)`；power > 0.88 起混入後燃器推力（到 120 kN）。燃油流量 = 乾推力 × `tsfc_mil` + 後燃器增量 × `tsfc_ab` kg/(N·s)；兩者逐機型由規格表油耗反推（巡航 = 80% 軍推、海平面流量 = 規格巡航 kg/min；全後燃器流量 = 規格後燃器 kg/min，見 README 2026-12-18 變更紀錄）。
 - 交叉耦合：反向偏航 `Cnδa`、方向舵滾轉 `Clδr`、偏航率滾轉 `Clr`。
 - 飛控保護：拉桿指令乘以 `clamp((9 − nz_pred)/1.5)` 與 `clamp((0.95 α_stall − α_pred)/0.06)` 的較小者（推桿對稱，限 −3 g）；`nz_pred = nz + 0.2 ωz V/g`、`α_pred = α + 0.3 ωz`。
 - 風 / 紊流：`Sim.wind` + 以正弦和構成的確定性紊流（強度隨高度指數衰減），預設關閉。
@@ -41,7 +41,7 @@ T     = throttle · Tmax · (ρ/ρ0)^0.8    （機頭方向）
 - 警告（`warnings.rs`）：位元遮罩，位元序即優先序（0 最高）。`PULL UP` 另外模擬逃脫軌跡：反應延遲 0.7 s + 改平時間（傾角 / 2 rad/s）後，以 `0.85 × g_avail` 朝世界向上拉起（質點、14 s、0.1 s 步長），若仍碰地面或建築才觸發；`g_avail = min(9, q S CLmax(M) / (m g))`。拉得起來時只顯示 `TERRAIN`。其餘條件：失速角、`0.85 α_stall`、q > 62 kPa 或 M > 2.0、過載超限 0.5 g、SINK RATE（高度 < 1000 m 且下降率 > max(15, 0.12 h) m/s）、坡度 > 69° 且高度 < 400 m、燃油 < 25 % / 10 % / 0。
 - 數值出現 NaN/∞ 時自動重置。
 
-## 參數（generic-fighter）
+## 參數（Rust 內建 generic_fighter，僅作預設/測試基準）
 
 | 參數 | 值 | 說明 |
 |---|---|---|
@@ -65,15 +65,14 @@ T     = throttle · Tmax · (ρ/ρ0)^0.8    （機頭方向）
 
 ## 機型資料與新增機型
 
-每個機型是 `src/aircraft/data/<key>.json`（`id`、`key`、`displayName`、`description`、`cockpit`、`physics`）。物理參數不再寫死在 Rust：瀏覽器端的 `AircraftDefinition.fromJson` 驗證後，以扁平陣列（`physics-keys.json` 的鍵順序，再接機身碰撞點 x y z…）經 `sim_param_alloc` / `sim_aircraft_commit`（API v4）送進 WASM，`AircraftParams::from_slice` 再做一次範圍檢查（拒絕 NaN、負質量、非正定慣量張量等，被拒時保留原機型）。
+每個機型是 `src/aircraft/data/*.json`（檔名保留 2026-12-18 重新命名前的舊名，`key` 為新名，舊 key 以 `aliases` 相容）（`id`、`key`、`displayName`、`description`、`cockpit`、`physics`）。物理參數不再寫死在 Rust：瀏覽器端的 `AircraftDefinition.fromJson` 驗證後，以扁平陣列（`physics-keys.json` 的鍵順序，再接機身碰撞點 x y z…）經 `sim_param_alloc` / `sim_aircraft_commit`（API v4）送進 WASM，`AircraftParams::from_slice` 再做一次範圍檢查（拒絕 NaN、負質量、非正定慣量張量等，被拒時保留原機型）。
 
 內建機型：
 
 | key | 特色 |
 |---|---|
-| `generic-fighter` | 預設；與 Rust 內建的 `generic_fighter()` 數值完全相同（有測試比對） |
-| `light-trainer` | 5.7 t、24 kN、無後燃器、最大 M 0.95、過載 7 g、起始 1500 m / 110 m/s |
-| `heavy-interceptor` | 19 t、110 / 195 kN、最大 M 2.3、過載 7.5 g、油門回應慢 |
+| `crotalus-21`（檔名 generic-fighter.json） | 預設機型；輕型單發空優，M 2.05、+9 g |
+| 其餘 15 型 | 見各 JSON 的 `specs`（重量／油耗／推力／G／極速／升限／作戰半徑）與 README 機型表；物理空重、油量、G 限制、極速與規格一致（TS 測試比對） |
 
 新增機型：複製一份 JSON、改 `id`（唯一）與 `key`（kebab-case）、調整數值，不需要改程式碼——`registry.ts` 以 `import.meta.glob` 自動收錄，主頁選單會列出。`cargo test` 的 `tests/aircraft_data.rs` 會自動載入 `data/` 下已登記的檔案（測試裡的 `FILES` 清單要補一行，漏補會有測試提醒）檢查：能飛（放手 30 s 不墜毀、四個操縱方向正確）、G 限制、性能排序；`tests/aircraft.test.ts` 檢查驗證與註冊表。
 注意：氣動係數是無因次量，換機型時主要改幾何、質量、慣量、推力；慣量可用 `Ixx ≈ 0.013 m b²`、`Iyy ≈ 0.032 m L²`、`Izz ≈ 0.028 m L²` 估。

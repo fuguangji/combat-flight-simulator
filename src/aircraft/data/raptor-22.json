@@ -1,7 +1,7 @@
 {
   "id": 9,
-  "key": "raptor-22",
-  "displayName": "Raptor22 猛禽22號",
+  "key": "aquila-22",
+  "displayName": "Aquila-22 猛禽22號",
   "description": "高機動雙發制空平台，遊戲中具備高推力、靈敏轉向與高階座艙資訊顯示。",
   "role": "雙發超機動匿蹤制空戰機",
   "features": "雙發／向量噴嘴風格／高機動",
@@ -17,7 +17,15 @@
     "gNegative": -3.5,
     "thrustKN": 312,
     "ceilingM": 20000,
-    "rangeKm": 1100
+    "rangeKm": 1100,
+    "fuelLiters": 10250,
+    "supercruiseBurnKgMin": 105,
+    "supercruiseMach": 1.82,
+    "combatRadiusKm": 1100,
+    "countermeasures": {
+      "chaff": 60,
+      "flare": 60
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +79,8 @@
     "chord": 4.04,
     "max_thrust_sl": 243000,
     "ab_thrust_sl": 312000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 4.7154e-06,
+    "tsfc_ab": 9.45048e-05,
     "spool_up": 1.3,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +169,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "raptor-22"
+  ]
 }

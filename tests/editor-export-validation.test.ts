@@ -9,11 +9,11 @@ const aircraftModules = import.meta.glob('../src/aircraft/data/*.json', {
 
 describe('editor JSON export validation', () => {
   it('accepts complete aircraft JSON with the visual model nested under visual', () => {
-    const source = Object.values(aircraftModules).find((aircraft) => aircraft.key === 'apollo-castle-37');
+    const source = Object.values(aircraftModules).find((aircraft) => aircraft.key === 'helios-keep-37');
     expect(source).toBeDefined();
-    const visual = loadAircraftVisualConfig('apollo-castle-37');
+    const visual = loadAircraftVisualConfig('helios-keep-37');
     expect(visual).not.toBeNull();
-    const exportPayload = { ...source!, visual: { ...visual!, aircraftKey: 'apollo-castle-37' } };
+    const exportPayload = { ...source!, visual: { ...visual!, aircraftKey: 'helios-keep-37' } };
 
     expect(() => validateEditorImportPayload(JSON.parse(JSON.stringify(exportPayload)))).not.toThrow();
   });
@@ -29,7 +29,7 @@ describe('editor JSON export validation', () => {
   });
 
   it('rejects complete aircraft JSON when the nested visual payload is malformed', () => {
-    const source = Object.values(aircraftModules).find((aircraft) => aircraft.key === 'apollo-castle-37');
+    const source = Object.values(aircraftModules).find((aircraft) => aircraft.key === 'helios-keep-37');
     expect(source).toBeDefined();
     const malformed = { ...source!, visual: { version: 2, name: 'Broken', components: [], parts: [] } };
 

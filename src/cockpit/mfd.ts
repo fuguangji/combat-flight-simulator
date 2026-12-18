@@ -4,6 +4,7 @@ import type { AircraftSnapshot } from '../physics/stateLayout';
 import type { CameraState } from '../rendering/Renderer';
 import type { Renderer } from '../rendering/Renderer';
 import type { AircraftDefinition } from '../aircraft/registry';
+import { layoutFor } from './layout';
 
 type LeftMode = 'MAP' | 'POD';
 type RightMode = 'RADAR' | 'FLIGHT';
@@ -21,6 +22,8 @@ export class CockpitMfd {
   private readonly rightTexture: THREE.CanvasTexture;
   private leftScreen!: THREE.Mesh;
   private rightScreen!: THREE.Mesh;
+  private leftHousing!: THREE.Group;
+  private rightHousing!: THREE.Group;
   private leftMode: LeftMode = 'MAP';
   private rightMode: RightMode = 'RADAR';
   private snapshot: AircraftSnapshot | null = null;
@@ -65,8 +68,10 @@ export class CockpitMfd {
     this.rightTexture = new THREE.CanvasTexture(this.rightCanvas);
     this.leftTexture.colorSpace = this.rightTexture.colorSpace = THREE.SRGBColorSpace;
     this.leftTexture.anisotropy = this.rightTexture.anisotropy = 2;
-    this.leftScreen = this.addScreen('MFD-NAV', this.leftTexture, -0.39);
-    this.rightScreen = this.addScreen('MFD-RADAR', this.rightTexture, 0.39);
+    this.leftScreen = this.addScreen('MFD-NAV', this.leftTexture, -0.42);
+    this.rightScreen = this.addScreen('MFD-RADAR', this.rightTexture, 0.42);
+    this.leftHousing = this.leftScreen.parent as THREE.Group;
+    this.rightHousing = this.rightScreen.parent as THREE.Group;
     this.drawLeft();
     this.drawRight(performance.now());
     window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
@@ -80,14 +85,14 @@ export class CockpitMfd {
   private addScreen(name: string, texture: THREE.CanvasTexture, lateral: number): THREE.Mesh {
     const housing = new THREE.Group();
     housing.name = name;
-    housing.position.set(0.775, 0.56, lateral);
+    housing.position.set(0.775, 0.50, lateral);
     const glass = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.40, 0.28),
+      new THREE.PlaneGeometry(0.38, 0.26),
       new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, toneMapped: false }),
     );
     glass.userData.cockpitMfd = true;
     glass.rotation.set(0, -Math.PI / 2, 0);
-    glass.position.x = -0.029;
+    glass.position.x = -0.031; // glass plane at layout x = 0.744
     housing.add(glass);
     this.group.add(housing);
     return glass;
@@ -137,7 +142,19 @@ export class CockpitMfd {
   }
 
   setWorldRenderer(renderer: Renderer): void { this.worldRenderer = renderer; }
-  setAircraft(definition: AircraftDefinition): void { this.podOffset = [...definition.podCamera.offset]; this.podBaseFov = definition.podCamera.fovY; this.podFov = this.podBaseFov; this.frame(); }
+  setAircraft(definition: AircraftDefinition): void {
+    this.podOffset = [...definition.podCamera.offset];
+    this.podBaseFov = definition.podCamera.fovY;
+    this.podFov = this.podBaseFov;
+    const layout = layoutFor(definition.key);
+    this.leftHousing.position.set(...layout.mfdLeft.center);
+    this.rightHousing.position.set(...layout.mfdRight.center);
+    const scaleX = layout.mfdGlass.width / 0.38;
+    const scaleY = layout.mfdGlass.height / 0.26;
+    this.leftScreen.scale.set(scaleX, scaleY, 1);
+    this.rightScreen.scale.set(scaleX, scaleY, 1);
+    this.frame();
+  }
   isPodMode(): boolean { return this.leftMode === 'POD'; }
   isPodScreen(raycaster: THREE.Raycaster): boolean { const hit = raycaster.intersectObject(this.leftScreen, false)[0]; return this.leftMode === 'POD' && Boolean(hit?.uv && hit.uv.y > 0.175); }
   adjustPodZoom(scale: number): void { if (this.leftMode === 'POD' && Number.isFinite(scale) && scale > 0) { this.podFov = Math.max(25 * Math.PI / 180, Math.min(100 * Math.PI / 180, this.podFov / scale)); this.frame(); } }

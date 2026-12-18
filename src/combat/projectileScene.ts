@@ -41,7 +41,7 @@ const IMPACT_PROFILES: Record<string, ImpactVisualProfile> = {
   'SKY LANCE': { rings: 1, rays: 6, particles: 10, beam: true },
   'FROST TRACE': { rings: 2, rays: 6, particles: 20 },
   'IMPACT HALO': { rings: 2, rays: 4, particles: 16, flattened: true },
-  'PHOENIX WAKE': { rings: 1, rays: 16, particles: 32 },
+  'EMBERWING WAKE': { rings: 1, rays: 16, particles: 32 },
   'CANNON BURST': { rings: 0, rays: 8, particles: 8 },
   'AIRCRAFT EXPLOSION': { rings: 2, rays: 12, particles: 28 },
 };
@@ -232,7 +232,7 @@ export class CombatProjectileScene {
     const trailMaterial = new THREE.LineBasicMaterial({
       color,
       transparent: true,
-      opacity: missile.effect === 'COMET TRAIL' || missile.effect === 'PHOENIX WAKE' ? 0.8 : 0.52,
+      opacity: missile.effect === 'COMET TRAIL' || missile.effect === 'EMBERWING WAKE' ? 0.8 : 0.52,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });

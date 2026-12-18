@@ -55,7 +55,7 @@ describe('autoland control law', () => {
 
 describe('autoland availability', () => {
   it('computes stall and approach speed from the aircraft physics', () => {
-    const def = aircraftRegistry.find('falcon-16')!;
+    const def = aircraftRegistry.find('accipiter-16')!;
     const vs = stallSpeed(def.physics, 0.25 * Number(def.physics.fuel_capacity));
     expect(vs).toBeGreaterThan(60);
     expect(vs).toBeLessThan(80);
@@ -63,10 +63,10 @@ describe('autoland availability', () => {
     expect(approachSpeed(200)).toBe(APPROACH_SPEED_CAP);
   });
   it('locks the heaviest aircraft and keeps light ones available', () => {
-    const heavy = aircraftRegistry.find('black-eagle-12')!;
+    const heavy = aircraftRegistry.find('noctua-12')!;
     expect(autolandAvailable(stallSpeed(heavy.physics, Number(heavy.physics.fuel_capacity)))).toBe(false);
     expect(autolandAvailable(stallSpeed(heavy.physics, 0.25 * Number(heavy.physics.fuel_capacity)))).toBe(false);
-    const light = aircraftRegistry.find('falcon-16')!;
+    const light = aircraftRegistry.find('accipiter-16')!;
     expect(autolandAvailable(stallSpeed(light.physics, 0.5 * Number(light.physics.fuel_capacity)))).toBe(true);
   });
 });

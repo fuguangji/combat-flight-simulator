@@ -1,7 +1,7 @@
 {
   "id": 6,
-  "key": "falcon-16",
-  "displayName": "Falcon16 遊隼16號",
+  "key": "accipiter-16",
+  "displayName": "Accipiter-16 遊隼16號",
   "description": "高性價比輕型平台，強調快速反應與靈敏操控；遊戲中易於上手且轉向反應快。",
   "role": "多功能輕型格鬥戰機",
   "features": "單發／輕型／快速反應",
@@ -17,7 +17,13 @@
     "gNegative": -3,
     "thrustKN": 131,
     "ceilingM": 15240,
-    "rangeKm": 900
+    "rangeKm": 900,
+    "fuelLiters": 4060,
+    "combatRadiusKm": 900,
+    "countermeasures": {
+      "chaff": 60,
+      "flare": 60
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -66,8 +72,8 @@
     "chord": 3.42,
     "max_thrust_sl": 102000,
     "ab_thrust_sl": 131000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 6.1275e-06,
+    "tsfc_ab": 9.62644e-05,
     "spool_up": 0.99,
     "spool_down": 0.7,
     "cl0": 0,
@@ -156,5 +162,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "falcon-16"
+  ]
 }

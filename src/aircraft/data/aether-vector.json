@@ -1,7 +1,7 @@
 {
   "id": 3,
-  "key": "shadow-35",
-  "displayName": "Shadow 35 暗影35",
+  "key": "umbra-35",
+  "displayName": "Umbra-35 暗影35號",
   "description": "第五代風格虛構制空平台，具有內埋式裝備艙與全景座艙顯示；遊戲中強調資訊顯示、均衡操控與低可視外型。",
   "role": "匿蹤制空戰機",
   "features": "單發／低可視外型／全景顯示",
@@ -17,7 +17,13 @@
     "gNegative": -3,
     "thrustKN": 191,
     "ceilingM": 15500,
-    "rangeKm": 1100
+    "rangeKm": 1100,
+    "fuelLiters": 10500,
+    "combatRadiusKm": 1100,
+    "countermeasures": {
+      "chaff": 60,
+      "flare": 60
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -66,8 +72,8 @@
     "chord": 3.72,
     "max_thrust_sl": 149000,
     "ab_thrust_sl": 191000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 6.7114e-06,
+    "tsfc_ab": 9.92063e-05,
     "spool_up": 0.99,
     "spool_down": 0.7,
     "cl0": 0,
@@ -156,5 +162,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "shadow-35"
+  ]
 }

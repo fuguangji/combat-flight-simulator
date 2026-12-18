@@ -45,7 +45,7 @@ describe('aircraft equipment world entities', () => {
     aircraftRoot.add(new THREE.Mesh(new THREE.BoxGeometry(16, 3, 12), new THREE.MeshBasicMaterial()));
     const entities = new AircraftEquipmentEntities(aircraftRoot);
     const mount = definition.loadout.wing.enabled ? 'wing' : 'pod';
-    entities.setLoadout(definition, { id: 'nova17', color: '#ffc56b' }, mount, 1);
+    entities.setLoadout(definition, { id: 'stellarine17', color: '#ffc56b' }, mount, 1);
 
     const world = entities.getWorldEntities(snapshot([100, 200, 300], [0, 0, 0, 1]));
     expect(world.filter((entity) => entity.kind === 'decorative-emitter')).toHaveLength(2);
@@ -62,7 +62,7 @@ describe('aircraft equipment world entities', () => {
     const aircraftRoot = new THREE.Group();
     aircraftRoot.add(new THREE.Mesh(new THREE.BoxGeometry(16, 3, 12), new THREE.MeshBasicMaterial()));
     const entities = new AircraftEquipmentEntities(aircraftRoot);
-    entities.setLoadout(definition, { id: 'nova17', color: '#ffc56b' }, 'wing', 1);
+    entities.setLoadout(definition, { id: 'stellarine17', color: '#ffc56b' }, 'wing', 1);
 
     const level = entities.getWorldEntities(snapshot([0, 0, 0], [0, 0, 0, 1]));
     const turned = entities.getWorldEntities(snapshot([0, 0, 0], [0, Math.sin(Math.PI / 4), 0, Math.cos(Math.PI / 4)]));

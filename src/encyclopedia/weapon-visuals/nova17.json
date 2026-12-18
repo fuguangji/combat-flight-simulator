@@ -1,10 +1,10 @@
 {
   "schema": "cfs.weapon-appearance.v1",
-  "id": "nova17",
-  "displayName": "Nova17 超新星17號",
+  "id": "stellarine17",
+  "displayName": "Stellarine-17 超新星17號",
   "visualOnly": true,
   "description": "原創虛構遊戲外觀資產；不包含或代表現實裝備的結構、導引、推進、攻擊或性能資料。",
-  "modelPreset": "nova17",
+  "modelPreset": "stellarine17",
   "palette": {
     "body": "#74868b",
     "accent": "#ffc56b",

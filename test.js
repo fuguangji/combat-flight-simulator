@@ -13,7 +13,7 @@
   }
 
   const WINGMAN_ID = 'test-wingman';
-  const AIRCRAFT = 'viper-t21';
+  const AIRCRAFT = 'crotalus-21';
   const STATION_DISTANCE = 20;
   const CONTROL_INTERVAL_MS = 100;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));

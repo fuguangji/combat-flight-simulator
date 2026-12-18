@@ -1,7 +1,7 @@
 {
   "id": 11,
-  "key": "typhoon-08",
-  "displayName": "Typhoon08 暴風08號",
+  "key": "sirocco-8",
+  "displayName": "Sirocco-8 暴風08號",
   "description": "三角翼與前翼布局，遊戲中具有高爬升與敏捷轉向，適合空中競技任務。",
   "role": "高機動三角翼制空戰鬥機",
   "features": "雙發／前翼三角翼／高爬升",
@@ -17,7 +17,15 @@
     "gNegative": -3,
     "thrustKN": 180,
     "ceilingM": 19800,
-    "rangeKm": 1000
+    "rangeKm": 1000,
+    "fuelLiters": 6245,
+    "supercruiseBurnKgMin": 78,
+    "supercruiseMach": 1.5,
+    "combatRadiusKm": 1000,
+    "countermeasures": {
+      "chaff": 90,
+      "flare": 90
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +79,8 @@
     "chord": 3.59,
     "max_thrust_sl": 140000,
     "ab_thrust_sl": 180000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 5.9524e-06,
+    "tsfc_ab": 0.0001,
     "spool_up": 1.06,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +169,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "typhoon-08"
+  ]
 }

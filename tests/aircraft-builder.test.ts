@@ -165,23 +165,23 @@ describe('modular aircraft component hierarchy', () => {
   });
 
   it('loads the editor asset by aircraft key through the shared game repository', () => {
-    const config = loadAircraftVisualConfig('viper-t21');
+    const config = loadAircraftVisualConfig('crotalus-21');
     expect(config).not.toBeNull();
     expect(config?.version).toBe(3);
     expect(config?.components[0].id).toBe('aircraft-root');
-    expect(config?.aircraftKey).toBe('viper-t21');
+    expect(config?.aircraftKey).toBe('crotalus-21');
     expect(config?.components.some((component) => component.id === 'cockpit-interior')).toBe(true);
     expect(config?.components.find((component) => component.id === 'control-stick')?.animation?.channel).toBe('pitch');
-    const viperCanopy = config?.components.find((component) => component.id === 'cockpit-canopy');
-    expect(viperCanopy?.parent).toBe('cockpit-interior');
-    expect(viperCanopy?.position).toEqual([-0.35, 0.55, 0]);
-    expect(viperCanopy?.animation?.channel).toBe('canopy');
-    expect(viperCanopy?.animation?.max).toBeCloseTo(0.8377580409572781);
+    const sampleCanopy = config?.components.find((component) => component.id === 'cockpit-canopy');
+    expect(sampleCanopy?.parent).toBe('cockpit-interior');
+    expect(sampleCanopy?.position).toEqual([-0.35, 0.55, 0]);
+    expect(sampleCanopy?.animation?.channel).toBe('canopy');
+    expect(sampleCanopy?.animation?.max).toBeCloseTo(0.8377580409572781);
     expect(config?.components.find((component) => component.id === 'component-canopy')?.position).toEqual([0.95, 0.3, 0]);
     expect(config?.components.find((component) => component.id === 'gear-lever')?.animation?.channel).toBe('gear');
-    const loaded = loadAircraftVisual('viper-t21', 0);
+    const loaded = loadAircraftVisual('crotalus-21', 0);
     expect(loaded.config.version).toBe(3);
-    expect(loaded.model.userData.aircraftKey).toBe('viper-t21');
+    expect(loaded.model.userData.aircraftKey).toBe('crotalus-21');
     expect(loaded.model.userData.visualSchemaVersion).toBe(3);
   });
 

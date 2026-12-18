@@ -5,8 +5,8 @@ const style = document.createElement('style');
 style.textContent = `
   #projectile-effects { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
   #cockpit-dashboard { display:block;
-    position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%);
-    z-index: 8; width: min(430px, calc(100vw - 28px)); box-sizing: border-box; padding: 9px 12px;
+    position: fixed; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom));
+    z-index: 8; width: min(340px, calc(100vw - 28px)); box-sizing: border-box; padding: 9px 12px;
     border: 1px solid color-mix(in srgb, var(--equipment-color, #7dff9a) 48%, transparent);
     border-radius: 5px; color: #d9f7e1; background: rgba(0,10,7,.84);
     font: 11px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .045em;
@@ -14,7 +14,7 @@ style.textContent = `
   }
   #cockpit-dashboard .dashboard-heading { display:flex; justify-content:space-between; color:#7dff9a; font-size:9px; letter-spacing:.12em; }
   #cockpit-dashboard .dashboard-readout { margin:7px 0; color:var(--equipment-color,#ffc56b); font-weight:700; }
-  #cockpit-dashboard .dashboard-controls { display:flex; gap:8px; }
+  #cockpit-dashboard .dashboard-controls { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   #cockpit-dashboard button { flex:1; min-height:38px; border:1px solid rgba(125,255,154,.4); border-radius:3px; color:#e6fff0; background:rgba(125,255,154,.09); font:600 12px ui-monospace,Menlo,Consolas,monospace; cursor:pointer; touch-action:manipulation; }
   #cockpit-dashboard button:disabled,#contact-status button:disabled { opacity:.45; cursor:not-allowed; }
   #cockpit-dashboard button[data-active="true"] { color:#06130a; background:#7dff9a; }

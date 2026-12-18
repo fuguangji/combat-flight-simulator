@@ -48,7 +48,7 @@ const X1 = 4.15;
 const TWIN = (z: number, cant: number, pts: P2[], y = 0): FinCfg[] => [{ pts, z, cant, y, kind: 'twin' }];
 
 const CFG: AircraftCfg[] = [
-  // 0 viper-t21: light single-engine, close-coupled canard delta, chin intake.
+  // 0 crotalus-21: light single-engine, close-coupled canard delta, chin intake.
   {
     base: 0x6f8794, wingCol: 0x5d727d, accent: 0xf0a04b, dark: 0x1c2a2e,
     fus: { w: 0.36, top: 0.34, bot: 0.28, noseL: 0.26, noseQ: 1.5, tail: 0.6, n: 2.4, blend: 0.1 },
@@ -61,7 +61,7 @@ const CFG: AircraftCfg[] = [
     pylons: [{ x: -0.9, z: 1.0, kind: 'tank' }, { x: -1.2, z: 1.9, kind: 'pod' }],
     extras: ['pitot', 'tips', 'blade'], bands: [[-3.3, -2.8], [2.5, 2.8]], gear: true, ab: true, numX: -2.3,
   },
-  // 1 atlantic-9: carrier twin, forward-swept folding wing, side box intakes, upright twin fins.
+  // 1 pelagia-9: carrier twin, forward-swept folding wing, side box intakes, upright twin fins.
   {
     base: 0x9aa8ad, wingCol: 0x879899, accent: 0x2fb8a8, dark: 0x1d2b2d,
     fus: { w: 0.4, top: 0.36, bot: 0.34, noseL: 0.3, noseQ: 1.8, tail: 0.55, n: 2.2, blend: 0.15 },
@@ -74,7 +74,7 @@ const CFG: AircraftCfg[] = [
     pylons: [{ x: 0.1, z: 1.1, kind: 'tank' }, { x: 0.4, z: 1.9, kind: 'pod' }, { x: 0.6, z: 2.6, kind: 'rail' }],
     extras: ['hook', 'fold', 'pitot', 'tips'], bands: [[-3.4, -2.9], [0.0, 0.25]], gear: true, ab: true, numX: -2.2,
   },
-  // 2 strike-15: heavy attack twin, wide blended body, cheek intakes, big fins, many pylons.
+  // 2 acantha-15: heavy attack twin, wide blended body, cheek intakes, big fins, many pylons.
   {
     base: 0x7f7a5c, wingCol: 0x6d694f, accent: 0xe0b23c, dark: 0x25241b,
     fus: { w: 0.55, top: 0.42, bot: 0.4, noseL: 0.32, noseQ: 1.3, tail: 0.75, n: 2.6, blend: 0.35 },
@@ -90,7 +90,7 @@ const CFG: AircraftCfg[] = [
     ],
     extras: ['pitot', 'spine', 'blade', 'speedbrake', 'camera'], bands: [[-3.5, -3.0], [1.0, 1.3]], gear: true, ab: true, numX: -2.6,
   },
-  // 3 shadow-35: faceted chined single, bump intakes, canted fins, big flush bays, no pylons.
+  // 3 umbra-35: faceted chined single, bump intakes, canted fins, big flush bays, no pylons.
   {
     base: 0x3a444b, wingCol: 0x333c42, accent: 0x7a8fa0, dark: 0x0f1518,
     fus: { w: 0.5, top: 0.26, bot: 0.22, noseL: 0.38, noseQ: 0.9, tail: 0.5, n: 3.8, blend: 0.2 },
@@ -102,7 +102,7 @@ const CFG: AircraftCfg[] = [
     canopy: { x: 1.7, len: 1.7, h: 0.3, w: 0.5, style: 'faceted', seats: 1 },
     pylons: [], extras: ['blade'], bands: [[-3.6, -3.2]], gear: true, ab: true, numX: -2.5,
   },
-  // 4 aurora-07: high-altitude long-span wing, slim needle body, V tail, belly engine pods.
+  // 4 borealis-7: high-altitude long-span wing, slim needle body, V tail, belly engine pods.
   {
     base: 0xcfd6d8, wingCol: 0xbcc5c8, accent: 0x3b82c4, dark: 0x1e2a33,
     fus: { w: 0.3, top: 0.3, bot: 0.28, noseL: 0.4, noseQ: 0.7, tail: 0.45, n: 2.2, blend: 0.1 },
@@ -113,7 +113,7 @@ const CFG: AircraftCfg[] = [
     canopy: { x: 1.6, len: 2.0, h: 0.26, w: 0.36, style: 'long', seats: 2, seatGap: 0.55 },
     pylons: [], extras: ['pitot', 'camera', 'spine'], bands: [[-3.0, -2.5], [2.7, 3.0]], gear: true, ab: true, numX: -2.0,
   },
-  // 5 titan-99: big two-seat twin, huge rectangular intakes, giant twin fins, twelve stations.
+  // 5 bastion-99: big two-seat twin, huge rectangular intakes, giant twin fins, twelve stations.
   {
     base: 0x6a7073, wingCol: 0x5a6063, accent: 0xe8c22b, dark: 0x1b1f22,
     fus: { w: 0.6, top: 0.45, bot: 0.4, noseL: 0.3, noseQ: 1.4, tail: 0.7, n: 2.8, blend: 0.3 },
@@ -129,7 +129,7 @@ const CFG: AircraftCfg[] = [
     ],
     extras: ['pitot', 'spine', 'blade', 'speedbrake', 'probe'], bands: [[-3.5, -3.1], [1.1, 1.5]], gear: true, ab: true, numX: -2.7,
   },
-  // 6 falcon-16: light single, swept wing with strakes, big chin scoop, tall single fin.
+  // 6 accipiter-16: light single, swept wing with strakes, big chin scoop, tall single fin.
   {
     base: 0xa89a78, wingCol: 0x978a6a, accent: 0x2a9d8f, dark: 0x2a2519,
     fus: { w: 0.38, top: 0.33, bot: 0.28, noseL: 0.3, noseQ: 1.3, tail: 0.6, n: 2.2, blend: 0.1 },
@@ -142,7 +142,7 @@ const CFG: AircraftCfg[] = [
     pylons: [{ x: -0.4, z: 0.9, kind: 'tank' }, { x: -0.7, z: 1.7, kind: 'pod' }],
     extras: ['pitot', 'tips', 'speedbrake'], bands: [[-3.3, -2.9], [2.4, 2.7]], gear: true, ab: true, numX: -2.4,
   },
-  // 7 spectre-03: electronic-mission twin, long radome, wingtip pods, dorsal blisters.
+  // 7 revenant-3: electronic-mission twin, long radome, wingtip pods, dorsal blisters.
   {
     base: 0x2c3350, wingCol: 0x262c46, accent: 0x9a7bd8, dark: 0x0d1020,
     fus: { w: 0.46, top: 0.32, bot: 0.28, noseL: 0.42, noseQ: 1.0, tail: 0.5, n: 3.0, blend: 0.25 },
@@ -154,7 +154,7 @@ const CFG: AircraftCfg[] = [
     canopy: { x: 1.7, len: 1.7, h: 0.3, w: 0.46, style: 'faceted', seats: 1 },
     pylons: [], extras: ['bigtips', 'spine', 'blade', 'camera', 'tailcone'], bands: [[-3.5, -3.1], [3.0, 3.3]], gear: true, ab: true, numX: -2.4,
   },
-  // 8 thunder-97: low-slow attack, thick straight wing, engines in dorsal pods, end-plate fins.
+  // 8 brontide-97: low-slow attack, thick straight wing, engines in dorsal pods, end-plate fins.
   {
     base: 0x5f7048, wingCol: 0x52613e, accent: 0xd9d28a, dark: 0x1a2013,
     fus: { w: 0.5, top: 0.5, bot: 0.35, noseL: 0.2, noseQ: 1.1, tail: 0.55, n: 2.4, blend: 0.1 },
@@ -169,7 +169,7 @@ const CFG: AircraftCfg[] = [
     ],
     extras: ['gun', 'blade'], bands: [[-1.0, -0.6], [2.8, 3.1]], gear: true, ab: false, numX: -1.6,
   },
-  // 9 raptor-22: wide flat twin, 2D flat nozzles, canted fins, wrap canopy.
+  // 9 aquila-22: wide flat twin, 2D flat nozzles, canted fins, wrap canopy.
   {
     base: 0x9aa5ad, wingCol: 0x8a959d, accent: 0xd65a4a, dark: 0x1d2328,
     fus: { w: 0.55, top: 0.26, bot: 0.25, noseL: 0.36, noseQ: 1.0, tail: 0.7, n: 3.4, blend: 0.35 },
@@ -181,7 +181,7 @@ const CFG: AircraftCfg[] = [
     canopy: { x: 1.9, len: 1.9, h: 0.36, w: 0.52, style: 'wrap', seats: 1 },
     pylons: [], extras: ['blade', 'speedbrake'], bands: [[-3.5, -3.0], [2.8, 3.1]], gear: true, ab: true, numX: -2.5,
   },
-  // 10 tornado-04: variable-sweep wing (shown swept) with glove and pivot, tall single fin.
+  // 10 foehn-4: variable-sweep wing (shown swept) with glove and pivot, tall single fin.
   {
     base: 0x70808a, wingCol: 0x607079, accent: 0x6fd0e0, dark: 0x1c262c,
     fus: { w: 0.45, top: 0.38, bot: 0.34, noseL: 0.32, noseQ: 1.7, tail: 0.6, n: 2.3, blend: 0.15 },
@@ -194,7 +194,7 @@ const CFG: AircraftCfg[] = [
     pylons: [{ x: 0.2, z: 1.0, kind: 'tank' }, { x: 0.0, z: 1.6, kind: 'pod' }, { x: 0.6, z: 0.55, kind: 'rail', y: -0.5 }],
     extras: ['pivot', 'pitot', 'probe', 'spine'], bands: [[-3.4, -3.0], [2.7, 3.0]], gear: true, ab: true, numX: -2.2,
   },
-  // 11 typhoon-08: large delta wing plus large foreplanes, wide chin intake, twin engines.
+  // 11 sirocco-8: large delta wing plus large foreplanes, wide chin intake, twin engines.
   {
     base: 0x8c9a86, wingCol: 0x7b8976, accent: 0xf2d16b, dark: 0x1f261c,
     fus: { w: 0.45, top: 0.34, bot: 0.3, noseL: 0.34, noseQ: 1.2, tail: 0.6, n: 2.4, blend: 0.2 },
@@ -207,7 +207,7 @@ const CFG: AircraftCfg[] = [
     pylons: [{ x: -0.5, z: 1.0, kind: 'tank' }, { x: -0.9, z: 1.8, kind: 'pod' }, { x: -1.3, z: 2.5, kind: 'rail' }],
     extras: ['pitot', 'irst', 'tips'], bands: [[-3.4, -3.0], [2.6, 2.9]], gear: true, ab: true, numX: -2.3,
   },
-  // 12 athena-s: experimental flat waverider body, needle nose, huge belly duct, wide nozzle.
+  // 12 pallas-s: experimental flat waverider body, needle nose, huge belly duct, wide nozzle.
   {
     base: 0xe6e8ea, wingCol: 0xd5d9dc, accent: 0xff7a2f, dark: 0x22262a,
     fus: { w: 0.85, top: 0.2, bot: 0.17, noseL: 0.6, noseQ: 0.6, tail: 0.75, n: 4, blend: 0.2 },
@@ -218,7 +218,7 @@ const CFG: AircraftCfg[] = [
     canopy: { x: 2.0, len: 1.0, h: 0.18, w: 0.4, style: 'faceted', seats: 1 },
     pylons: [], extras: ['blade'], bands: [[2.8, 3.4], [-1.0, -0.7]], gear: true, ab: true, numX: -2.0,
   },
-  // 13 hornet-18: carrier multirole, LERX strakes, canted fins, under-strake intakes, folding wing.
+  // 13 vespa-18: carrier multirole, LERX strakes, canted fins, under-strake intakes, folding wing.
   {
     base: 0x7d8c99, wingCol: 0x6c7b88, accent: 0xe35d5b, dark: 0x1c242c,
     fus: { w: 0.42, top: 0.36, bot: 0.3, noseL: 0.3, noseQ: 1.6, tail: 0.6, n: 2.3, blend: 0.15 },
@@ -231,7 +231,7 @@ const CFG: AircraftCfg[] = [
     pylons: [{ x: 0.0, z: 1.0, kind: 'tank' }, { x: -0.2, z: 1.9, kind: 'pod' }, { x: -0.4, z: 2.6, kind: 'rail' }],
     extras: ['hook', 'fold', 'pitot', 'probe', 'tips'], bands: [[-3.3, -2.9], [3.0, 3.3]], gear: true, ab: true, numX: -2.3,
   },
-  // 14 black-eagle-12: very long-span high flyer, dorsal intakes, tall fin, ventral fins, belly camera.
+  // 14 noctua-12: very long-span high flyer, dorsal intakes, tall fin, ventral fins, belly camera.
   {
     base: 0x2e3236, wingCol: 0x282c30, accent: 0x9fb1a8, dark: 0x0e1113,
     fus: { w: 0.52, top: 0.36, bot: 0.35, noseL: 0.45, noseQ: 0.8, tail: 0.6, n: 2.8, blend: 0.3 },
@@ -243,7 +243,7 @@ const CFG: AircraftCfg[] = [
     canopy: { x: 2.4, len: 2.0, h: 0.28, w: 0.42, style: 'long', seats: 2, seatGap: 0.6 },
     pylons: [], extras: ['camera', 'spine', 'blade', 'tailcone', 'ventral', 'tips'], bands: [[-3.5, -3.1], [-0.8, -0.5]], gear: true, ab: true, numX: -2.4,
   },
-  // 15 apollo-castle-37: four wing nacelles, thick armoured body, raised bubble, T-tail.
+  // 15 helios-keep-37: four wing nacelles, thick armoured body, raised bubble, T-tail.
   {
     base: 0x6b6258, wingCol: 0x5b5349, accent: 0xd96f32, dark: 0x1e1b17,
     fus: { w: 0.7, top: 0.55, bot: 0.5, noseL: 0.22, noseQ: 2.2, tail: 0.6, n: 2.8, blend: 0.1 },

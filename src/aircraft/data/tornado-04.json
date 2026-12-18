@@ -1,7 +1,7 @@
 {
   "id": 10,
-  "key": "tornado-04",
-  "displayName": "Tornado04 狂風04號",
+  "key": "foehn-4",
+  "displayName": "Foehn-4 狂風04號",
   "description": "可變翼重型平台，遊戲中可切換高速與穩定操控預設；任務定位偏向低空高速航線。",
   "role": "可變後掠翼低空突防攻擊機",
   "features": "雙發／可變翼／高速型",
@@ -17,7 +17,13 @@
     "gNegative": -3,
     "thrustKN": 142,
     "ceilingM": 15200,
-    "rangeKm": 1390
+    "rangeKm": 1390,
+    "fuelLiters": 6875,
+    "combatRadiusKm": 1390,
+    "countermeasures": {
+      "chaff": 90,
+      "flare": 60
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +77,8 @@
     "chord": 3.76,
     "max_thrust_sl": 111000,
     "ab_thrust_sl": 142000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 9.3844e-06,
+    "tsfc_ab": 0.0001706989,
     "spool_up": 1.14,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +167,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "tornado-04"
+  ]
 }

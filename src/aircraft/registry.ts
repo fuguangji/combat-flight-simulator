@@ -1,6 +1,7 @@
 import type { Vec3 } from '../core/math';
 import { degToRad } from '../core/math';
 import physicsKeys from './physics-keys.json';
+import { resolveAircraftKey } from './aliases';
 import type { AircraftVisualInput } from './builder/modularAircraft';
 
 /**
@@ -76,8 +77,24 @@ export interface AircraftJson {
   role?: string;
   features?: string;
   loadout?: AircraftLoadoutConfig;
-  specs?: { emptyMassKg: number; mtowKg: number; payloadKg: number; fuelKg: number; cruiseBurnKgMin: number; boostBurnKgMin: number; maxMach: number; gPositive: number; gNegative: number; thrustKN: number; ceilingM: number; rangeKm: number };
+  /** Legacy keys accepted for saved selections / URL parameters after the 2026-12-18 rename. */
+  aliases?: string[];
+  specs?: AircraftSpecs;
 }
+
+/** Specification-table figures (2026-12-18). Burn rates drive physics tsfc; see README. */
+export interface AircraftSpecs {
+  emptyMassKg: number; mtowKg: number; payloadKg: number; fuelKg: number;
+  /** Internal fuel volume; omitted where the spec table gives a special fuel without litres. */
+  fuelLiters?: number;
+  cruiseBurnKgMin: number; boostBurnKgMin: number;
+  supercruiseBurnKgMin?: number; supercruiseMach?: number;
+  maxMach: number; gPositive: number; gNegative: number; thrustKN: number;
+  ceilingM: number; rangeKm: number; combatRadiusKm?: number;
+  countermeasures?: { chaff: number; flare: number };
+}
+
+export { AIRCRAFT_KEY_ALIASES } from './aliases';
 
 export class AircraftDataError extends Error {
   constructor(
@@ -101,7 +118,8 @@ export class AircraftDefinition {
   readonly features: string;
   readonly visual?: AircraftVisualInput;
   readonly loadout: AircraftLoadoutConfig;
-  readonly specs: NonNullable<AircraftJson['specs']>;
+  readonly specs: AircraftSpecs;
+  readonly aliases: readonly string[];
   /** Pilot eye position in the body frame (x forward, y up, z right), metres from the CG. */
   readonly eyeOffset: Vec3;
   /** Vertical field of view of the cockpit camera, radians. */
@@ -143,6 +161,7 @@ export class AircraftDefinition {
       ...exhaust,
       nozzles: exhaust.nozzles.map((point) => [...point] as Vec3),
     };
+    this.aliases = json.aliases ?? [];
     this.specs = json.specs ?? { emptyMassKg: p.empty_mass as number, mtowKg: p.empty_mass as number, payloadKg: 0, fuelKg: p.fuel_capacity as number, cruiseBurnKgMin: 0, boostBurnKgMin: 0, maxMach: p.max_mach as number, gPositive: p.g_limit_pos as number, gNegative: p.g_limit_neg as number, thrustKN: (p.max_thrust_sl as number) / 1000, ceilingM: 0, rangeKm: 0 };
     this.eyeOffset = [...json.cockpit.eyeOffset];
     this.fovY = degToRad(json.cockpit.fovDeg);
@@ -202,6 +221,19 @@ export class AircraftDefinition {
       if (!isNum(exhaust.smokeDensity) || exhaust.smokeDensity < 0 || exhaust.smokeDensity > 1) problems.push('effects.exhaust.smokeDensity must be 0..1');
       if (!isNum(exhaust.powerThreshold) || exhaust.powerThreshold < 0 || exhaust.powerThreshold > 0.9) problems.push('effects.exhaust.powerThreshold must be 0..0.9');
     }
+    if (o.aliases !== undefined && (!Array.isArray(o.aliases) || !o.aliases.every((a) => typeof a === 'string'))) {
+      problems.push('aliases must be an array of strings');
+    }
+    if (o.specs) {
+      const s = o.specs;
+      for (const k of ['emptyMassKg','mtowKg','payloadKg','fuelKg','cruiseBurnKgMin','boostBurnKgMin','maxMach','gPositive','gNegative','thrustKN','ceilingM','rangeKm'] as const) {
+        if (!isNum(s[k])) problems.push(`specs.${k} must be a finite number`);
+      }
+      if (isNum(s.mtowKg) && isNum(s.emptyMassKg) && s.mtowKg < s.emptyMassKg) problems.push('specs.mtowKg must be >= emptyMassKg');
+      if (s.countermeasures && (!Number.isInteger(s.countermeasures.chaff) || s.countermeasures.chaff < 0 || !Number.isInteger(s.countermeasures.flare) || s.countermeasures.flare < 0)) {
+        problems.push('specs.countermeasures must hold non-negative integer chaff/flare counts');
+      }
+    }
     const p = o.physics;
     if (!p || typeof p !== 'object') {
       problems.push('physics block missing');
@@ -244,7 +276,7 @@ export class AircraftRegistry {
   }
 
   find(key: string): AircraftDefinition | undefined {
-    return this.byKey.get(key);
+    return this.byKey.get(resolveAircraftKey(key));
   }
 
   /** All aircraft sorted by id. */

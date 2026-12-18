@@ -204,15 +204,15 @@ V3 範例：
 裝備外觀使用獨立 JSON，例如 `src/encyclopedia/weapon-visuals/nova17.json`。這份資料描述圖鑑／模型展示所需的視覺識別、配色、模型預設與尾焰；它不是機型資料，也不應放進 `physics`、玩法欄位或任何現實裝備參數表。
 
 - `schema`:固定為 `cfs.weapon-appearance.v1`。
-- `id`:對應圖鑑模型 ID；Nova17 的顯示名稱為「Nova17 超新星17號」。
+- `id`:對應圖鑑模型 ID；Stellarine-17 的顯示名稱為「Stellarine-17 超新星17號」。
 - `visualOnly`:必須為 `true`，表示此檔案只供外觀渲染。
 - `modelPreset`:選擇 `weaponModels.ts` 中的原創程序化造型。
 - `palette`、`style`:外殼配色與美術描述。
 - `exhaust`:同一份外觀資產中的尾焰設定，包括噴口視覺位置、外焰／焰心／光暈顏色、長寬、焰心比例、透明度、脈動與煙霧顯示選項。這些值只控制圖鑑動畫與匯出的視覺網格。
 
-編輯器匯出的完整可編輯模型 JSON，請存為 `src/encyclopedia/weapon-visuals/models/<id>.json`（例如 `models/nova17.json`）。這個檔案使用 `{"kind":"missile-visual","version":1,"id":"nova17","visual":{...}}` 外層格式；原本的 `src/encyclopedia/weapon-visuals/<id>.json` 仍保留配色、預設造型與圖鑑尾焰美術設定，兩者用途不同。共用模型載入器會優先讀取 `models/` 中的編輯器模型，沒有該檔案時才使用程序化預設。
+編輯器匯出的完整可編輯模型 JSON，請存為 `src/encyclopedia/weapon-visuals/models/<id>.json`（例如 `models/stellarine17.json`）。這個檔案使用 `{"kind":"missile-visual","version":1,"id":"stellarine17","visual":{...}}` 外層格式；原本的 `src/encyclopedia/weapon-visuals/<id>.json` 仍保留配色、預設造型與圖鑑尾焰美術設定，兩者用途不同。共用模型載入器會優先讀取 `models/` 中的編輯器模型，沒有該檔案時才使用程序化預設。
 
-Nova17 範例的尾焰由外焰、焰心與光暈三層組成；圖鑑預覽會以時間脈動動畫呈現。煙霧目前關閉。若將外觀匯出至編輯器相容格式，會使用 V3 視覺結構保存尾焰描述，並把可見尾焰網格一併匯出。
+Stellarine-17 範例的尾焰由外焰、焰心與光暈三層組成；圖鑑預覽會以時間脈動動畫呈現。煙霧目前關閉。若將外觀匯出至編輯器相容格式，會使用 V3 視覺結構保存尾焰描述，並把可見尾焰網格一併匯出。
 
 **重要界線：** 裝備尾焰是美術效果，不代表真實推進系統；不得將此 JSON 的顏色、長度、位置、脈動或煙霧欄位解讀成推力、燃燒、導引、速度、射程、命中或其他物理／武器參數。裝備玩法資料仍與外觀 JSON 分離。
 
@@ -303,7 +303,7 @@ V2/V3 的結構驗證會拒絕多個根節點、孤兒組件、循環父子關�
 
 1. **只放飛行操作**：AUTO 自動駕駛、GEAR 起落架、CANOPY 座艙罩、WPT 下一航點、FIELD 機場/航艦、APP 降落引導。暫停、視角回正、武器等非飛行按鈕不得出現在撥動開關列。
 2. **固定順序**：由左至右依上列順序排成單排，沿面板中線置中、等間距。
-3. **位置不遮擋**：開關底板高度 y = 0.27 m，最高點 ≤ 0.39 m（MFD 下緣 0.42 m 再留 0.03 m 間隙）；總寬不得超出面板半寬 0.74 m；間距 ≥ 底板寬 + 0.04 m。
+3. **位置不遮擋**：開關底板高度 y = 0.21 m，最高點 ≤ 0.31 m（MFD 外殼下緣最低 0.33 m 再留 0.02 m 間隙，含底板傾角的真實最高點）；總寬不得超出面板半寬 0.74 m；間距 pitch ≥ 0.17 m。版面座標以 `src/cockpit/layout.ts` 為單一來源，`tests/cockpitLayout.test.ts` 逐機型驗證視線 keep-out 與不重疊。
 4. **依機型選造型**（`SwitchStyle`）：`bat` 蝙蝠柄（戰鬥機）、`paddle` 槳式（匿蹤/高性能）、`rocker` 搖臂（運輸/巡邏/偵察）、`slide` 滑動（無人/太空）、`guarded` 護蓋（重型機，防誤觸）。
 5. **護蓋規則**：重型機的 GEAR、CANOPY（超大型機再加 AUTO）使用紅色翻蓋；開關 ON 時護蓋掀起。
 6. **標示**：底板上以細白字雙語標示（英文在上、中文在下），朝向飛行員。

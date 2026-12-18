@@ -1,7 +1,7 @@
 {
   "id": 4,
-  "key": "aurora-07",
-  "displayName": "Aurora07 極光07號",
+  "key": "borealis-7",
+  "displayName": "Borealis-7 極光07號",
   "description": "高空高速偵察平台，具有長航程與高空任務定位；遊戲中速度突出，但低速操控與轉向能力較受限制。",
   "role": "高空超音速偵察截擊機",
   "features": "雙發／高空型／長航程",
@@ -17,7 +17,13 @@
     "gNegative": -2,
     "thrustKN": 290,
     "ceilingM": 23000,
-    "rangeKm": 1500
+    "rangeKm": 1500,
+    "fuelLiters": 20000,
+    "combatRadiusKm": 1500,
+    "countermeasures": {
+      "chaff": 60,
+      "flare": 30
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +77,8 @@
     "chord": 3.94,
     "max_thrust_sl": 226000,
     "ab_thrust_sl": 290000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 6.9137e-06,
+    "tsfc_ab": 0.0001110026,
     "spool_up": 0.99,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +167,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "aurora-07"
+  ]
 }

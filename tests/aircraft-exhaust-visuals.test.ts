@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { AircraftExhaustEffect, averageFlameTipDistance } from '../src/rendering/aircraftExhaust';
 import type { AircraftExhaustParameters } from '../src/aircraft/registry';
 import type { AircraftSnapshot } from '../src/physics/stateLayout';
-import viperVisual from '../src/aircraft/visuals/viper-t21.json';
+import sampleVisual from '../src/aircraft/visuals/viper-t21.json';
 
 describe('aircraft exhaust smoke visuals', () => {
   it('anchors smoke to the averaged flame tip instead of frame-to-frame flicker', () => {
@@ -17,7 +17,7 @@ describe('aircraft exhaust smoke visuals', () => {
   it('creates a real shadowless exhaust point light and scales it with engine power', () => {
     const parent = new THREE.Group();
     const parameters = {
-      ...viperVisual.exhaust,
+      ...sampleVisual.exhaust,
       nozzles: [[-3, 0.2, -0.4], [-3, 0.2, 0.4]],
       lightIntensity: 5,
       lightRange: 32,
@@ -41,13 +41,13 @@ describe('aircraft exhaust smoke visuals', () => {
 
   it('keeps a dense, long-lived smoke trail outside the flame cone', () => {
     const parent = new THREE.Group();
-    const effect = new AircraftExhaustEffect(parent, viperVisual.exhaust as unknown as AircraftExhaustParameters);
+    const effect = new AircraftExhaustEffect(parent, sampleVisual.exhaust as unknown as AircraftExhaustParameters);
     const smoke = parent.getObjectByName('aircraft-exhaust-effects')?.getObjectByName('aircraft-exhaust-smoke') as THREE.Points;
     expect(smoke).toBeDefined();
     expect(smoke.geometry.getAttribute('position').count).toBe(128);
     expect(smoke.geometry.getAttribute('aAge').count).toBe(128);
-    expect(viperVisual.exhaust.smokeColor).toBe('#555B60');
-    expect(viperVisual.exhaust.smokeLifetimeSeconds).toBeGreaterThan(8);
+    expect(sampleVisual.exhaust.smokeColor).toBe('#555B60');
+    expect(sampleVisual.exhaust.smokeLifetimeSeconds).toBeGreaterThan(8);
     effect.dispose();
   });
 });

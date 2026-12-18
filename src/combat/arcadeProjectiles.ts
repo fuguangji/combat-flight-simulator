@@ -3,7 +3,8 @@ import { attitudeFromQuat } from '../cockpit/camera';
 import { aircraftRegistry, type AircraftDefinition } from '../aircraft/registry';
 import type { CameraState } from '../rendering/Renderer';
 import type { AircraftSnapshot } from '../physics/stateLayout';
-import { CombatSimulation, distanceBetween, type CombatContact, type CombatTargetKind } from './simulation';
+import { CombatSimulation, PLAYER_TARGET_ID, distanceBetween, launchEnvelope, type CombatContact, type CombatTargetKind, type DecoyKind } from './simulation';
+import { getMissileDefinition, resolveWeaponId } from './missileCatalog';
 import { CombatAircraftEntity, type AIFlightBehavior } from './aircraftEntity';
 import { collectAiTrafficVisuals, createAiCrashVisual, type AiCrashVisual } from './aiAircraftVisuals';
 import { CombatProjectileScene } from './projectileScene';
@@ -46,7 +47,7 @@ export class ArcadeProjectileSystem {
   private readonly crashedAirVisuals = new Map<string, AiCrashVisual>();
   private readonly pendingAiRespawns = new Map<string, number>();
   private readonly wasmUrl: string;
-  private equipment: EquipmentId = 'nova17';
+  private equipment: EquipmentId = 'stellarine17';
   private ammo: Record<EquipmentId, number> = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, weapon.capacity]));
   private cooldowns: Record<EquipmentId, number> = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, 0]));
   private selectedTargetId: string | null = null;
@@ -76,11 +77,13 @@ export class ArcadeProjectileSystem {
   private airEntitiesStarting: Promise<void> | null = null;
   private airEntityGeneration = 0;
   private aiActive = false;
+  private hostileTimer = 20;
+  private hostileLaunches = 0;
 
   constructor() {
     this.wasmUrl = new URL(`${import.meta.env.BASE_URL}wasm/physics_engine.wasm`, location.href).href;
     const initial = document.body.dataset.equipment as EquipmentId | undefined;
-    if (initial && EQUIPMENT[initial]) this.equipment = initial;
+    if (initial && EQUIPMENT[resolveWeaponId(initial)]) this.equipment = resolveWeaponId(initial);
 
     this.canvas = document.createElement('canvas');
     this.canvas.id = 'projectile-effects';
@@ -91,9 +94,11 @@ export class ArcadeProjectileSystem {
       <div class="dashboard-readout" id="dashboard-readout"></div>
       <div class="dashboard-controls">
         <button type="button" data-fire>MISSILE / 導彈發射</button>
+        <button type="button" data-chaff>CHAFF 干擾絲 (X)</button>
+        <button type="button" data-flare>FLARE 熱焰彈 (Z)</button>
         <button type="button" data-autopilot>自動駕駛：OFF</button>
       </div>
-      <div class="dashboard-note" id="combat-feedback">F 發射 · 按住 G 機砲 · Tab 切換目標</div>
+      <div class="dashboard-note" id="combat-feedback">F 發射 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標</div>
     `;
     this.status = document.createElement('div');
     this.status.id = 'contact-status';
@@ -119,6 +124,8 @@ export class ArcadeProjectileSystem {
       const target = event.target;
       if (!(target instanceof HTMLButtonElement)) return;
       if (target.hasAttribute('data-fire')) this.launch();
+      if (target.hasAttribute('data-chaff')) this.dispenseCountermeasure('chaff');
+      if (target.hasAttribute('data-flare')) this.dispenseCountermeasure('flare');
       if (target.hasAttribute('data-autopilot')) window.dispatchEvent(new Event('cfs:autopilot-toggle'));
     });
     this.status.addEventListener('click', (event) => {
@@ -157,7 +164,8 @@ export class ArcadeProjectileSystem {
     window.addEventListener('cfs:missile-launch', () => this.launch());
     window.addEventListener('cfs:cannon-trigger', () => { this.cannonBurstUntil = performance.now() + 260; });
     window.addEventListener('cfs:equipment-select', (event) => {
-      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      const rawId = (event as CustomEvent<{ id?: string }>).detail?.id;
+      const id = rawId ? resolveWeaponId(rawId) : undefined;
       if (id && EQUIPMENT[id]) {
         this.equipment = id;
         this.lastUiSignature = '';
@@ -189,6 +197,12 @@ export class ArcadeProjectileSystem {
       } else if (event.code === 'KeyG' && document.body.dataset.mode === 'flying') {
         event.preventDefault();
         this.cannonHeld = true;
+      } else if (event.code === 'KeyX' && !event.repeat && document.body.dataset.mode === 'flying') {
+        event.preventDefault();
+        this.dispenseCountermeasure('chaff');
+      } else if (event.code === 'KeyZ' && !event.repeat && document.body.dataset.mode === 'flying') {
+        event.preventDefault();
+        this.dispenseCountermeasure('flare');
       } else if (event.code === 'Tab' && !event.repeat && document.body.dataset.mode === 'flying') {
         event.preventDefault();
         this.cycleContact();
@@ -214,6 +228,11 @@ export class ArcadeProjectileSystem {
     this.ammo = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, weapon.capacity]));
     this.cooldowns = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, 0]));
     this.autopilotEnabled = false;
+    this.hostileTimer = 20;
+    this.hostileLaunches = 0;
+    const playerAircraft = aircraftRegistry.find(document.body.dataset.aircraft ?? '');
+    const cm = playerAircraft?.specs.countermeasures ?? { chaff: 60, flare: 60 };
+    this.simulation.configureCountermeasures(PLAYER_TARGET_ID, cm.chaff, cm.flare);
     this.notifiedDestroyed.clear();
     this.pendingAiRespawns.clear();
     this.lastContactsSignature = '';
@@ -240,8 +259,15 @@ export class ArcadeProjectileSystem {
     if (mode === 'flying') {
       const dt = clamp(snapshot.time - this.lastSimTime, 0, 0.05);
       this.lastSimTime = snapshot.time;
+      this.simulation.setPlayerState(snapshot.position, snapshot.velocity);
       this.simulation.update(dt);
+      this.updateHostileLaunches(dt, snapshot);
       for (const hit of this.simulation.drainProjectileHits()) {
+        if (hit.targetId === PLAYER_TARGET_ID) {
+          this.setMessage('訓練導彈命中本機 · 用 X 干擾絲 / Z 熱焰彈反制', 2600);
+          window.dispatchEvent(new Event('cfs:player-hit'));
+          continue;
+        }
         const contact = this.simulation.getContact(hit.targetId);
         const weapon = hit.weapon === 'missile' ? '導彈' : '機砲';
         this.setMessage(contact?.alive ? `${hit.targetId} · ${weapon}命中` : `${hit.targetId} · 目標摧毀`, 1000);
@@ -304,6 +330,8 @@ export class ArcadeProjectileSystem {
       );
       this.airEntities.set(contact.id, entity);
       this.airframeById.set(contact.id, aircraft);
+      const cm = aircraft.specs.countermeasures ?? { chaff: 30, flare: 30 };
+      this.simulation.configureCountermeasures(contact.id, cm.chaff, cm.flare);
       await entity.start(this.wasmUrl, aircraft);
     });
 
@@ -399,6 +427,8 @@ export class ArcadeProjectileSystem {
     const entity = new CombatAircraftEntity(id, position, heading, 0.025 + Math.random() * 0.02, altitude, aircraft.startSpeed, 0, 0.65 + Math.random() * 0.3, behavior, ground);
     this.airEntities.set(id, entity);
     this.airframeById.set(id, aircraft);
+    const cm = aircraft.specs.countermeasures ?? { chaff: 30, flare: 30 };
+    this.simulation.configureCountermeasures(id, cm.chaff, cm.flare);
     try {
       await entity.start(this.wasmUrl, aircraft);
       this.notifiedDestroyed.delete(id);
@@ -661,6 +691,14 @@ export class ArcadeProjectileSystem {
       window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
+    const envelope = launchEnvelope(this.equipment, distanceBetween(contact.position, this.latestSnapshot.position));
+    if (!envelope.ok) {
+      this.setMessage(envelope.reason === 'too-close'
+        ? `${spec.name} 距離過近 · 最小射程 ${(envelope.minRangeM / 1000).toFixed(1)} km（遊戲縮放）`
+        : `${spec.name} 超出最大射程 ${(envelope.maxRangeM / 1000).toFixed(1)} km（遊戲縮放）`, 1800);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      return;
+    }
     const kind = this.equipmentKind(spec.category);
     if (kind !== contact.kind) {
       this.setMessage(kind === 'air' ? '此裝備僅適用空中接觸點' : '此裝備僅適用地面接觸點', 1800);
@@ -683,6 +721,63 @@ export class ArcadeProjectileSystem {
     this.lastUiSignature = '';
     this.updatePanel(true);
     window.dispatchEvent(new CustomEvent('cfs:equipment-fire', { detail: { id: this.equipment, targetId: contact.id } }));
+  }
+
+  private dispenseCountermeasure(kind: DecoyKind): void {
+    if (document.body.dataset.mode !== 'flying' || !this.latestSnapshot) return;
+    const ok = this.simulation.dispense(
+      PLAYER_TARGET_ID, kind, this.latestSnapshot.position, this.latestSnapshot.velocity,
+    );
+    if (!ok) {
+      const state = this.simulation.countermeasures(PLAYER_TARGET_ID);
+      this.setMessage(kind === 'chaff'
+        ? (state.chaff <= 0 ? '干擾絲耗盡' : '干擾絲冷卻中')
+        : (state.flare <= 0 ? '熱焰彈耗盡' : '熱焰彈冷卻中'), 1100);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      return;
+    }
+    this.setMessage(kind === 'chaff' ? 'CHAFF 干擾絲施放' : 'FLARE 熱焰彈施放', 900);
+    window.dispatchEvent(new CustomEvent('cfs:countermeasure', { detail: { kind } }));
+    this.lastUiSignature = '';
+    this.updatePanel(true);
+  }
+
+  /**
+   * Training threat: periodically an AI contact launches a practice missile at
+   * the player (alternating IR / radar seekers) so chaff/flare use is exercised.
+   */
+  private updateHostileLaunches(dt: number, snapshot: AircraftSnapshot): void {
+    if (this.simulation.incomingMissiles().length > 0) return;
+    this.hostileTimer -= dt;
+    if (this.hostileTimer > 0) return;
+    this.hostileTimer = 30;
+    const shooter = this.simulation.contacts.find((contact) =>
+      contact.kind === 'air' && contact.alive
+      && distanceBetween(contact.position, snapshot.position) < 7000
+      && distanceBetween(contact.position, snapshot.position) > 1200);
+    if (!shooter) return;
+    const equipmentId = this.hostileLaunches % 2 === 0 ? 'thornsting05' : 'bolide88';
+    this.hostileLaunches += 1;
+    const toPlayer = relative(snapshot.position, shooter.position);
+    const heading = Math.atan2(toPlayer[0], -toPlayer[2]);
+    // Body +X forward: rotating +X about Y by (PI/2 - heading) gives [sin h, 0, -cos h].
+    const theta = Math.PI / 2 - heading;
+    const orientation: [number, number, number, number] = [0, Math.sin(theta / 2), 0, Math.cos(theta / 2)];
+    const fired = this.simulation.fireMissileAtPlayer(
+      { position: shooter.position, velocity: shooter.velocity, orientation },
+      '#ff7d75',
+      { id: equipmentId, effect: 'COMET TRAIL', life: 1.2 },
+    );
+    if (fired) {
+      const seeker = getMissileDefinition(equipmentId).seeker;
+      this.setMessage(
+        `⚠ 來襲導彈（${seeker === 'infrared' ? '紅外線 · 按 Z 熱焰彈' : '雷達 · 按 X 干擾絲'}）`,
+        3200,
+      );
+      window.dispatchEvent(new CustomEvent('cfs:incoming-missile', { detail: { equipmentId, seeker } }));
+      this.lastUiSignature = '';
+      this.updatePanel(true);
+    }
   }
 
   private equipmentKind(category: string): CombatTargetKind {
@@ -736,6 +831,9 @@ export class ArcadeProjectileSystem {
     const signature = [
       this.equipment, remaining, state, this.selectedTargetId, this.focused,
       contact?.health, contact?.alive, this.simulation.cannonRounds, this.simulation.destroyedCount,
+      this.simulation.countermeasures(PLAYER_TARGET_ID).chaff,
+      this.simulation.countermeasures(PLAYER_TARGET_ID).flare,
+      this.simulation.incomingMissiles().length,
       this.landingSiteId, this.landingApproachActive,
     ].join('|');
     if (!force && signature === this.lastUiSignature && performance.now() - this.lastUiTime < 150) return;
@@ -743,7 +841,9 @@ export class ArcadeProjectileSystem {
     this.lastUiTime = performance.now();
 
     const readout = this.panel.querySelector<HTMLElement>('#dashboard-readout');
-    if (readout) readout.textContent = `${spec.name} · ${remaining}/${spec.capacity} · ${state} · 機砲 ${this.simulation.cannonRounds}`;
+    const cmState = this.simulation.countermeasures(PLAYER_TARGET_ID);
+    const incoming = this.simulation.incomingMissiles();
+    if (readout) readout.textContent = `${spec.name} · ${remaining}/${spec.capacity} · ${state} · 機砲 ${this.simulation.cannonRounds} · 干擾絲 ${cmState.chaff} · 熱焰彈 ${cmState.flare}${incoming.length ? ` · ⚠ 來襲 ×${incoming.length}` : ''}`;
     this.panel.style.setProperty('--equipment-color', spec.color);
     this.panel.dataset.state = remaining > 0 && cooldown <= 0 ? 'ready' : 'busy';
     const fire = this.panel.querySelector<HTMLButtonElement>('[data-fire]');
@@ -772,7 +872,7 @@ export class ArcadeProjectileSystem {
     const feedback = this.panel.querySelector<HTMLElement>('#combat-feedback');
     if (feedback) feedback.textContent = performance.now() < this.messageUntil
       ? this.message
-      : 'F 發射 · 按住 G 機砲 · Tab 切換目標';
+      : 'F 發射 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標';
 
     const actions = this.status.querySelector<HTMLElement>('#contact-actions');
     const contactSignature = this.simulation.contacts.map((item) => `${item.id}:${item.alive}`).join('|');
@@ -983,6 +1083,24 @@ export class ArcadeProjectileSystem {
           ctx.beginPath();
           ctx.arc(point.x, point.y, size + 8, -Math.PI * 0.75, Math.PI * 0.75);
           ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    for (const decoy of this.simulation.decoys) {
+      const point = this.project(decoy.position, camera, w, h);
+      if (!point || point.x < -20 || point.x > w + 20 || point.y < -20 || point.y > h + 20) continue;
+      ctx.save();
+      if (decoy.kind === 'flare') {
+        ctx.fillStyle = '#ffb36b';
+        ctx.shadowColor = '#ff8a3c';
+        ctx.shadowBlur = 12;
+        ctx.beginPath(); ctx.arc(point.x, point.y, 3.5, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(200,215,225,.8)';
+        for (let k = 0; k < 5; k++) {
+          ctx.fillRect(point.x + Math.sin(decoy.id * 7 + k * 2.4) * 7, point.y + Math.cos(decoy.id * 5 + k * 1.9) * 5, 2, 2);
         }
       }
       ctx.restore();

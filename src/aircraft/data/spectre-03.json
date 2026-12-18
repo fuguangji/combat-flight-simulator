@@ -1,7 +1,7 @@
 {
   "id": 7,
-  "key": "spectre-03",
-  "displayName": "Spectre03 幽靈03號",
+  "key": "revenant-3",
+  "displayName": "Revenant-3 幽靈03號",
   "description": "專用電子任務平台，遊戲中以資訊干擾視覺效果、任務支援與較均衡飛行性能為特色。",
   "role": "穿透型電子作戰戰鬥機",
   "features": "雙發／電子任務／支援型",
@@ -17,7 +17,13 @@
     "gNegative": -2.5,
     "thrustKN": 180,
     "ceilingM": 15000,
-    "rangeKm": 900
+    "rangeKm": 900,
+    "fuelLiters": 8125,
+    "combatRadiusKm": 900,
+    "countermeasures": {
+      "chaff": 180,
+      "flare": 90
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +77,8 @@
     "chord": 3.81,
     "max_thrust_sl": 140000,
     "ab_thrust_sl": 180000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 7.7381e-06,
+    "tsfc_ab": 0.0001229167,
     "spool_up": 1.16,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +167,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "spectre-03"
+  ]
 }

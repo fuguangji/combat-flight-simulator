@@ -1,7 +1,7 @@
 {
   "id": 12,
-  "key": "athena-s",
-  "displayName": "Athena-S 雅典娜S",
+  "key": "pallas-s",
+  "displayName": "Pallas-S 雅典娜S",
   "description": "實驗性高空高速驗證平台；遊戲中以特殊高速任務模式呈現，不採用現實極音速武器或攻擊模擬。",
   "role": "遠程極音速突擊驗證機",
   "features": "組合動力風格／實驗機／高空高速",
@@ -17,7 +17,12 @@
     "gNegative": -1.5,
     "thrustKN": 360,
     "ceilingM": 32000,
-    "rangeKm": 2500
+    "rangeKm": 2500,
+    "combatRadiusKm": 2500,
+    "countermeasures": {
+      "chaff": 30,
+      "flare": 30
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -66,8 +71,8 @@
     "chord": 4.2,
     "max_thrust_sl": 281000,
     "ab_thrust_sl": 360000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 8.8968e-06,
+    "tsfc_ab": 0.0001476793,
     "spool_up": 1.42,
     "spool_down": 0.7,
     "cl0": 0,
@@ -156,5 +161,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "athena-s"
+  ]
 }

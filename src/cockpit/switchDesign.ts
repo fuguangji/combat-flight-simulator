@@ -1,4 +1,6 @@
 import { variantFor } from './panelVariants';
+import { layoutFor } from './layout';
+import { resolveAircraftKey } from '../aircraft/aliases';
 
 /**
  * Physical toggle-switch design for the 3D cockpit, one look per aircraft.
@@ -26,29 +28,27 @@ export const FLIGHT_SWITCHES: readonly SwitchSpec[] = [
   { id: 'APPROACH', en: 'APP', zh: '降落引導', toggle: true },
 ];
 
-/** Switch bank envelope, in aircraft-body metres (+X forward, +Y up, +Z right). */
+/** Switch bank envelope, from the shared cockpit layout (src/cockpit/layout.ts). */
+const BANK = layoutFor('').switchBank;
 export const SWITCH_BANK = {
-  /** Absolute height of the plate centre. The MFD glass starts at y = 0.42, so the whole bank stays below it. */
-  plateY: 0.27,
-  plateX: 0.765,
-  plateHeight: 0.03,
-  plateDepth: 0.12,
-  plateWidth: 0.1,
+  plateY: BANK.plateY,
+  plateX: BANK.plateX,
+  plateHeight: BANK.plateHeight,
+  plateDepth: BANK.plateDepth,
+  plateWidth: BANK.plateWidth,
+  tilt: BANK.tilt,
   /** Lowest edge of the MFD housings; nothing of the bank may reach above `mfdBottomY - clearance`. */
-  /** Rotation about the lateral axis (rad) that tips each plate back so its lettering faces the pilot's eye. */
-  tilt: 0.85,
-  mfdBottomY: 0.42,
-  clearance: 0.03,
-  /** Instrument panel half width (z). */
-  panelHalfWidth: 0.74,
+  mfdBottomY: 0.33,
+  clearance: 0.02,
+  panelHalfWidth: BANK.panelHalfWidth,
 } as const;
 
 /** Height of the lever / paddle above the plate top (m). */
 export const STYLE_HEIGHT: Record<SwitchStyle, number> = {
-  bat: 0.085,
+  bat: 0.07,
   paddle: 0.07,
   rocker: 0.045,
-  guarded: 0.085,
+  guarded: 0.07,
   slide: 0.03,
 };
 
@@ -56,28 +56,30 @@ const D = (style: SwitchStyle, pitch: number, guarded: readonly string[] = []): 
 
 /** Role → look. Heavy, long-range types get guarded gear/canopy switches; stealth types use flat paddles. */
 export const SWITCH_DESIGNS: Readonly<Record<string, SwitchDesign>> = {
-  'viper-t21': D('bat', 0.16),
-  'falcon-16': D('bat', 0.16),
-  'hornet-18': D('bat', 0.165),
-  'atlantic-9': D('rocker', 0.165),
-  'raptor-22': D('paddle', 0.155),
-  'shadow-35': D('paddle', 0.15),
-  'typhoon-08': D('rocker', 0.16),
-  'spectre-03': D('rocker', 0.155),
-  'aurora-07': D('rocker', 0.16),
-  'athena-s': D('slide', 0.15),
-  'black-eagle-12': D('slide', 0.155),
-  'tornado-04': D('bat', 0.17, ['GEAR']),
-  'strike-15': D('guarded', 0.175, ['GEAR', 'CANOPY']),
-  'thunder-97': D('guarded', 0.175, ['GEAR', 'CANOPY']),
-  'titan-99': D('guarded', 0.18, ['GEAR', 'CANOPY', 'AUTO']),
-  'apollo-castle-37': D('guarded', 0.18, ['GEAR', 'CANOPY', 'AUTO']),
+  'crotalus-21': D('bat', 0.16),
+  'accipiter-16': D('bat', 0.16),
+  'vespa-18': D('bat', 0.165),
+  'pelagia-9': D('rocker', 0.165),
+  'aquila-22': D('paddle', 0.155),
+  'umbra-35': D('paddle', 0.15),
+  'sirocco-8': D('rocker', 0.16),
+  'revenant-3': D('rocker', 0.155),
+  'borealis-7': D('rocker', 0.16),
+  'pallas-s': D('slide', 0.15),
+  'noctua-12': D('slide', 0.155),
+  'foehn-4': D('bat', 0.17, ['GEAR']),
+  'acantha-15': D('guarded', 0.175, ['GEAR', 'CANOPY']),
+  'brontide-97': D('guarded', 0.175, ['GEAR', 'CANOPY']),
+  'bastion-99': D('guarded', 0.18, ['GEAR', 'CANOPY', 'AUTO']),
+  'helios-keep-37': D('guarded', 0.18, ['GEAR', 'CANOPY', 'AUTO']),
 };
 
 const FALLBACK: SwitchDesign = D('bat', 0.16);
 
 export function switchDesignFor(key: string): SwitchDesign {
-  return SWITCH_DESIGNS[key] ?? FALLBACK;
+  const design = SWITCH_DESIGNS[resolveAircraftKey(key)] ?? FALLBACK;
+  // Pitch floor from the layout envelope: plates keep >= 0.07 m clearance.
+  return { ...design, pitch: Math.max(design.pitch, layoutFor(key).switchBank.pitch) };
 }
 
 export interface ResolvedSwitchLook extends SwitchDesign {
@@ -102,5 +104,11 @@ export function switchZ(count: number, pitch: number): number[] {
 
 /** Highest point of any switch of this style, as an absolute body-frame height. */
 export function switchTopY(style: SwitchStyle): number {
-  return SWITCH_BANK.plateY + SWITCH_BANK.plateHeight / 2 + STYLE_HEIGHT[style];
+  // True highest point including plate tilt: half the tilted plate depth plus
+  // the lever height projected through the tilt.
+  const { plateY, plateHeight, plateDepth, tilt } = SWITCH_BANK;
+  return plateY
+    + (plateHeight / 2) * Math.cos(tilt)
+    + (plateDepth / 2) * Math.sin(tilt)
+    + STYLE_HEIGHT[style] * Math.cos(tilt);
 }

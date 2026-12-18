@@ -1,7 +1,7 @@
 {
   "id": 15,
-  "key": "apollo-castle-37",
-  "displayName": "Apollo-Castle37 太陽神堡壘37",
+  "key": "helios-keep-37",
+  "displayName": "Helios Keep-37 太陽神堡壘37",
   "description": "重型支援平台，遊戲中強調耐久、載荷與多引擎冗餘風格，機動性較低。",
   "role": "重型攻擊機",
   "features": "四發風格／重裝甲外觀／重載荷",
@@ -17,7 +17,13 @@
     "gNegative": -2,
     "thrustKN": 600,
     "ceilingM": 17000,
-    "rangeKm": 1400
+    "rangeKm": 1400,
+    "fuelLiters": 16927,
+    "combatRadiusKm": 1400,
+    "countermeasures": {
+      "chaff": 150,
+      "flare": 120
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -81,8 +87,8 @@
     "chord": 4.23,
     "max_thrust_sl": 600000,
     "ab_thrust_sl": 600000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 2.9167e-06,
+    "tsfc_ab": 2.9167e-06,
     "spool_up": 0.99,
     "spool_down": 0.7,
     "cl0": 0,
@@ -171,5 +177,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "apollo-castle-37"
+  ]
 }

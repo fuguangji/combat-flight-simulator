@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import weaponCatalog from '../combat/weapons.json';
 import { buildWeaponVisualConfig } from '../encyclopedia/weaponModels';
 import { evaluateVisualBoolean } from '../aircraft/builder/visualBoolean';
-import viperSample from '../aircraft/visuals/viper-t21.json';
+import sampleAircraft from '../aircraft/visuals/viper-t21.json';
 import { aircraftRegistry, AircraftDefinition, type AircraftJson } from '../aircraft/registry';
 import { loadAircraftVisualConfig } from '../aircraft/builder/visualRepository';
+import { AIRCRAFT_KEY_ALIASES } from '../aircraft/aliases';
+import { WEAPON_ID_ALIASES } from '../combat/missileCatalog';
 const aircraftDataModules = import.meta.glob('../aircraft/data/*.json', { eager: true, import: 'default' }) as Record<string, AircraftJson>;
 const aircraftDataByKey = new Map(Object.values(aircraftDataModules).map((aircraft) => [aircraft.key, aircraft]));
 import { AircraftModelController } from '../aircraft/builder/aircraftAnimation';
@@ -38,6 +40,14 @@ const toast = $('toast');
 const IS_MISSILE_EDITOR = new URLSearchParams(window.location.search).get('mode') === 'missile';
 const ROOT_COMPONENT_ID = IS_MISSILE_EDITOR ? 'missile-root' : 'aircraft-root';
 const STORAGE_KEY = IS_MISSILE_EDITOR ? 'cfs-missile-visual-editor-v1' : 'cfs-aircraft-visual-editor-v1';
+const storedVisual = (id: string): string | null => {
+  const direct = localStorage.getItem(`${STORAGE_KEY}:${id}`);
+  if (direct) return direct;
+  // Pre-rename saves are keyed by the legacy aircraft/weapon id.
+  const legacy = Object.entries({ ...AIRCRAFT_KEY_ALIASES, ...WEAPON_ID_ALIASES })
+    .find(([, current]) => current === id)?.[0];
+  return legacy ? localStorage.getItem(`${STORAGE_KEY}:${legacy}`) : null;
+};
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const radians = Math.PI / 180;
 const degrees = 180 / Math.PI;
@@ -50,7 +60,7 @@ const defaultConfig = (): AircraftVisualConfig => ({
 });
 let config: AircraftVisualConfig = defaultConfig();
 let activeAircraft: AircraftJson | null = null;
-let activeMissileId = 'nova17';
+let activeMissileId = 'stellarine17';
 let previewController: AircraftModelController | MissileVisualController | null = null;
 let previewExhaust: AircraftExhaustEffect | null = null;
 let selectedId: string | null = null;
@@ -469,7 +479,7 @@ const loadMissileVisual = (weaponId: string): void => {
   try {
     activeMissileId = weapon.id;
     activeAircraft = null;
-    const stored = localStorage.getItem(`${STORAGE_KEY}:${weapon.id}`);
+    const stored = storedVisual(weapon.id);
     const visual = stored
       ? normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput)
       : buildWeaponVisualConfig(weapon.id, weapon.color, weapon.name);
@@ -803,7 +813,7 @@ const makeAircraftVisual = (aircraft: AircraftJson): AircraftVisualConfig => {
   return visual;
 };
 const loadAircraftRecord = (aircraft: AircraftJson, message = ''): void => {
-  const stored = localStorage.getItem(`${STORAGE_KEY}:${aircraft.key}`);
+  const stored = storedVisual(aircraft.key);
   const next = stored
     ? applyLegacyAircraftExhaust(normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput), aircraft)
     : makeAircraftVisual(aircraft);
@@ -818,7 +828,7 @@ const loadAircraftRecord = (aircraft: AircraftJson, message = ''): void => {
 
 const aircraftSelect = $('aircraft-select') as HTMLSelectElement;
 const missileSelect = $('missile-select') as HTMLSelectElement;
-const populateMissileSelector = (selectedId = 'nova17'): void => {
+const populateMissileSelector = (selectedId = 'stellarine17'): void => {
   missileSelect.replaceChildren();
   for (const weapon of weaponCatalog) {
     const option = document.createElement('option');
@@ -947,7 +957,7 @@ $('clear-model').addEventListener('click', () => {
   persist();
   selectPart(null);
 });
-$('load-viper').addEventListener('click', () => { if (IS_MISSILE_EDITOR) return; activeAircraft = null; loadConfig(viperSample as AircraftVisualInput, '已載入獨立 Viper T21 範例（非註冊機型資料）'); });
+$('load-sample').addEventListener('click', () => { if (IS_MISSILE_EDITOR) return; activeAircraft = null; loadConfig(sampleAircraft as AircraftVisualInput, '已載入獨立 Crotalus-21 範例（非註冊機型資料）'); });
 $('undo').addEventListener('click', () => {
   if (historyIndex <= 0) return;
   historyIndex--;
@@ -1033,7 +1043,7 @@ $('model-name-input').addEventListener('change', () => {
 $('model-key-input').addEventListener('change', () => {
   const key = ($('model-key-input') as HTMLInputElement).value.trim();
   if (key && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(key)) {
-    notify('機型 Key 必須使用小寫英數與連字號，例如 viper-t21');
+    notify('機型 Key 必須使用小寫英數與連字號，例如 crotalus-21');
     setValue('model-key-input', config.aircraftKey ?? '');
     return;
   }
@@ -1123,13 +1133,13 @@ resize();
 animate();
 
 populateAircraftSelector(aircraftRegistry.default.key);
-populateMissileSelector('nova17');
+populateMissileSelector('stellarine17');
 if (IS_MISSILE_EDITOR) {
-  document.title = '導彈外觀編輯器'; document.querySelector('.brand strong')!.textContent = '導彈外觀編輯器'; document.querySelector('.brand small')!.textContent = 'MISSILE VISUAL WORKBENCH'; $('editor-switch').textContent = '飛機模型編輯器 ↗'; ($('editor-switch') as HTMLAnchorElement).href = '?mode=aircraft'; $('export').textContent = '匯出導彈外觀 JSON'; $('data-mode-label').textContent = '導彈外觀資料'; $('aircraft-data-tools').setAttribute('hidden', ''); $('missile-data-tools').removeAttribute('hidden'); $('aircraft-animation-tools').setAttribute('hidden', ''); $('aircraft-animation-axis-tools').setAttribute('hidden', ''); $('aircraft-animation-range-tools').setAttribute('hidden', ''); $('aircraft-animation-sliders').setAttribute('hidden', ''); $('missile-animation-tools').removeAttribute('hidden'); $('missile-animation-axis-tools').removeAttribute('hidden'); $('missile-animation-sliders').removeAttribute('hidden'); $('add-cockpit').setAttribute('hidden', ''); $('add-cannon').setAttribute('hidden', ''); $('load-viper').setAttribute('hidden', ''); $('model-key-input').setAttribute('hidden', ''); document.querySelector('.modeling-notice ul')!.innerHTML = '<li><b>座標：</b>+X 前方、+Y 上方、+Z 右側；僅供外觀建模。</li><li><b>動畫：</b>旋轉、脈動、微振僅為外觀預覽。</li><li><b>資料：</b>僅匯入／匯出 missile-visual v1 外觀 JSON。</li><li><b>隔離：</b>不讀取或修改導引、飛行、武器系統資料。</li>'; activeMissileId = 'nova17'; const missileStored = localStorage.getItem(`${STORAGE_KEY}:${activeMissileId}`); const defaultWeapon = weaponCatalog.find((weapon) => weapon.id === activeMissileId)!; config = missileStored ? normalizeAircraftVisualConfig(JSON.parse(missileStored) as AircraftVisualInput) : buildWeaponVisualConfig(defaultWeapon.id, defaultWeapon.color, defaultWeapon.name); config.name = config.name || defaultWeapon.name; missileSelect.value = activeMissileId;
+  document.title = '導彈外觀編輯器'; document.querySelector('.brand strong')!.textContent = '導彈外觀編輯器'; document.querySelector('.brand small')!.textContent = 'MISSILE VISUAL WORKBENCH'; $('editor-switch').textContent = '飛機模型編輯器 ↗'; ($('editor-switch') as HTMLAnchorElement).href = '?mode=aircraft'; $('export').textContent = '匯出導彈外觀 JSON'; $('data-mode-label').textContent = '導彈外觀資料'; $('aircraft-data-tools').setAttribute('hidden', ''); $('missile-data-tools').removeAttribute('hidden'); $('aircraft-animation-tools').setAttribute('hidden', ''); $('aircraft-animation-axis-tools').setAttribute('hidden', ''); $('aircraft-animation-range-tools').setAttribute('hidden', ''); $('aircraft-animation-sliders').setAttribute('hidden', ''); $('missile-animation-tools').removeAttribute('hidden'); $('missile-animation-axis-tools').removeAttribute('hidden'); $('missile-animation-sliders').removeAttribute('hidden'); $('add-cockpit').setAttribute('hidden', ''); $('add-cannon').setAttribute('hidden', ''); $('load-sample').setAttribute('hidden', ''); $('model-key-input').setAttribute('hidden', ''); document.querySelector('.modeling-notice ul')!.innerHTML = '<li><b>座標：</b>+X 前方、+Y 上方、+Z 右側；僅供外觀建模。</li><li><b>動畫：</b>旋轉、脈動、微振僅為外觀預覽。</li><li><b>資料：</b>僅匯入／匯出 missile-visual v1 外觀 JSON。</li><li><b>隔離：</b>不讀取或修改導引、飛行、武器系統資料。</li>'; activeMissileId = 'stellarine17'; const missileStored = storedVisual(activeMissileId); const defaultWeapon = weaponCatalog.find((weapon) => weapon.id === activeMissileId)!; config = missileStored ? normalizeAircraftVisualConfig(JSON.parse(missileStored) as AircraftVisualInput) : buildWeaponVisualConfig(defaultWeapon.id, defaultWeapon.color, defaultWeapon.name); config.name = config.name || defaultWeapon.name; missileSelect.value = activeMissileId;
 } else try {
   const initialAircraft = aircraftDataByKey.get(aircraftRegistry.default.key)!;
   activeAircraft = clone(initialAircraft);
-  const stored = localStorage.getItem(`${STORAGE_KEY}:${initialAircraft.key}`);
+  const stored = storedVisual(initialAircraft.key);
   config = stored
     ? applyLegacyAircraftExhaust(normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput), initialAircraft)
     : makeAircraftVisual(initialAircraft);

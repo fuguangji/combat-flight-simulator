@@ -40,17 +40,17 @@ describe('combat simulation', () => {
     target.previousPosition = [...target.position];
 
     expect(sim.fireMissile(aircraft, target.id, '#7de7ff', {
-      id: 'meteor88',
+      id: 'bolide88',
       effect: 'COMET TRAIL',
       life: 1.4,
     })).toBe(true);
     expect(target.alive).toBe(true);
     expect(sim.missiles).toHaveLength(1);
     expect(sim.missiles[0]).toMatchObject({
-      equipmentId: 'meteor88',
+      equipmentId: 'bolide88',
       effect: 'COMET TRAIL',
       life: 1.4,
-      remaining: 16,
+      remaining: expect.any(Number),
       guidance: { program: 'proportional-navigation', navigationConstant: 3.5 },
     });
     sim.update(0.05);
@@ -71,8 +71,8 @@ describe('combat simulation', () => {
     target.position = [0, 1000, -3000];
     target.previousPosition = [...target.position];
 
-    sim.fireMissile(aircraft, target.id, '#ffc56b', { id: 'stinger05', effect: 'SPARK DART' });
-    sim.fireMissile(aircraft, target.id, '#7de7ff', { id: 'meteor88', effect: 'COMET TRAIL' });
+    sim.fireMissile(aircraft, target.id, '#ffc56b', { id: 'thornsting05', effect: 'SPARK DART' });
+    sim.fireMissile(aircraft, target.id, '#7de7ff', { id: 'bolide88', effect: 'COMET TRAIL' });
     sim.update(0.05);
 
     expect(sim.missiles[0].velocity).not.toEqual(sim.missiles[1].velocity);

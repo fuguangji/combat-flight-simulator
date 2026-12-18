@@ -1,7 +1,7 @@
 {
   "id": 1,
-  "key": "atlantic-9",
-  "displayName": "Atlantic 9 亞特蘭提斯9號",
+  "key": "pelagia-9",
+  "displayName": "Pelagia-9 亞特蘭提斯9號",
   "description": "艦載多用途平台，兼顧攔截、巡邏與海上任務；遊戲中強調穩定性、耐久與多任務配置。",
   "role": "多用途雙發艦載戰鬥機",
   "features": "雙發／折疊翼／艦載型",
@@ -17,7 +17,13 @@
     "gNegative": -2.5,
     "thrustKN": 200,
     "ceilingM": 15000,
-    "rangeKm": 950
+    "rangeKm": 950,
+    "fuelLiters": 9125,
+    "combatRadiusKm": 950,
+    "countermeasures": {
+      "chaff": 90,
+      "flare": 90
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +77,8 @@
     "chord": 3.78,
     "max_thrust_sl": 156000,
     "ab_thrust_sl": 200000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 7.7457e-06,
+    "tsfc_ab": 0.0001202652,
     "spool_up": 1.14,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +167,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "atlantic-9"
+  ]
 }

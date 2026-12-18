@@ -204,15 +204,15 @@ V3 範例：
 裝備外觀使用獨立 JSON，例如 `src/encyclopedia/weapon-visuals/nova17.json`。這份資料描述圖鑑／模型展示所需的視覺識別、配色、模型預設與尾焰；它不是機型資料，也不應放進 `physics`、玩法欄位或任何現實裝備參數表。
 
 - `schema`:固定為 `cfs.weapon-appearance.v1`。
-- `id`:對應圖鑑模型 ID；Nova17 的顯示名稱為「Nova17 超新星17號」。
+- `id`:對應圖鑑模型 ID；Stellarine-17 的顯示名稱為「Stellarine-17 超新星17號」。
 - `visualOnly`:必須為 `true`，表示此檔案只供外觀渲染。
 - `modelPreset`:選擇 `weaponModels.ts` 中的原創程序化造型。
 - `palette`、`style`:外殼配色與美術描述。
 - `exhaust`:同一份外觀資產中的尾焰設定，包括噴口視覺位置、外焰／焰心／光暈顏色、長寬、焰心比例、透明度、脈動與煙霧顯示選項。這些值只控制圖鑑動畫與匯出的視覺網格。
 
-編輯器匯出的完整可編輯模型 JSON，請存為 `src/encyclopedia/weapon-visuals/models/<id>.json`（例如 `models/nova17.json`）。這個檔案使用 `{"kind":"missile-visual","version":1,"id":"nova17","visual":{...}}` 外層格式；原本的 `src/encyclopedia/weapon-visuals/<id>.json` 仍保留配色、預設造型與圖鑑尾焰美術設定，兩者用途不同。共用模型載入器會優先讀取 `models/` 中的編輯器模型，沒有該檔案時才使用程序化預設。
+編輯器匯出的完整可編輯模型 JSON，請存為 `src/encyclopedia/weapon-visuals/models/<id>.json`（例如 `models/stellarine17.json`）。這個檔案使用 `{"kind":"missile-visual","version":1,"id":"stellarine17","visual":{...}}` 外層格式；原本的 `src/encyclopedia/weapon-visuals/<id>.json` 仍保留配色、預設造型與圖鑑尾焰美術設定，兩者用途不同。共用模型載入器會優先讀取 `models/` 中的編輯器模型，沒有該檔案時才使用程序化預設。
 
-Nova17 範例的尾焰由外焰、焰心與光暈三層組成；圖鑑預覽會以時間脈動動畫呈現。煙霧目前關閉。若將外觀匯出至編輯器相容格式，會使用 V3 視覺結構保存尾焰描述，並把可見尾焰網格一併匯出。
+Stellarine-17 範例的尾焰由外焰、焰心與光暈三層組成；圖鑑預覽會以時間脈動動畫呈現。煙霧目前關閉。若將外觀匯出至編輯器相容格式，會使用 V3 視覺結構保存尾焰描述，並把可見尾焰網格一併匯出。
 
 **重要界線：** 裝備尾焰是美術效果，不代表真實推進系統；不得將此 JSON 的顏色、長度、位置、脈動或煙霧欄位解讀成推力、燃燒、導引、速度、射程、命中或其他物理／武器參數。裝備玩法資料仍與外觀 JSON 分離。
 

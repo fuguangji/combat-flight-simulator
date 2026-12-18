@@ -15,6 +15,16 @@ type WeaponDefinition = {
   cooldown: number;
   color: string;
   life: number;
+  guidance?: string;
+  massKg?: number;
+  warheadKg?: number;
+  warheadType?: string;
+  minRangeKm?: number;
+  maxRangeKm?: number;
+  maxMach?: number;
+  maxG?: number;
+  lengthM?: number;
+  diameterMm?: number;
 };
 
 type Elements = {
@@ -210,14 +220,16 @@ export class EncyclopediaViewer {
       `空重 ${s.emptyMassKg.toLocaleString()} kg`,
       `最大起飛重量 ${s.mtowKg.toLocaleString()} kg`,
       `載荷 ${s.payloadKg.toLocaleString()} kg`,
-      `燃油 ${s.fuelKg.toLocaleString()} kg`,
+      `燃油 ${s.fuelKg.toLocaleString()} kg${s.fuelLiters ? `（${s.fuelLiters.toLocaleString()} L）` : ''}`,
       `推力 ${s.thrustKN} kN`,
       `巡航油耗 ${s.cruiseBurnKgMin} kg/min`,
       `高推力油耗 ${s.boostBurnKgMin} kg/min`,
       `最大 Mach ${item.maxMach}`,
       `G 限制 +${s.gPositive} / ${s.gNegative}`,
       `升限 ${s.ceilingM.toLocaleString()} m`,
-      `作戰半徑 ${s.rangeKm.toLocaleString()} km`,
+      `作戰半徑 ${(s.combatRadiusKm ?? s.rangeKm).toLocaleString()} km`,
+      ...(s.supercruiseBurnKgMin ? [`超巡油耗 ${s.supercruiseBurnKgMin} kg/min`] : []),
+      ...(s.countermeasures ? [`干擾絲 ${s.countermeasures.chaff} · 熱焰彈 ${s.countermeasures.flare}`] : []),
     ].join('　·　');
     this.replaceModel(this.buildAircraft(item));
     if (this.elements.chart) this.elements.chart.innerHTML = this.aircraftChart(item);
@@ -227,13 +239,18 @@ export class EncyclopediaViewer {
   private showWeapon(item: WeaponDefinition, button: HTMLButtonElement): void {
     this.selectEntry(button);
     this.elements.title.textContent = item.name;
-    this.elements.description.textContent = `${item.role}。 ${item.description} 模型為本作原創的虛構外觀，只用於遊戲圖鑑與視覺展示，不對應任何現實裝備，也不模擬真實結構或導引。`;
+    this.elements.description.textContent = `${item.role}。 ${item.description} 模型為本作原創的虛構外觀與遊戲化導引，不對應任何現實裝備。`;
     this.elements.specs.textContent = [
       item.category,
-      `視覺效果 ${item.effect}`,
-      `展示額度 ${item.capacity}`,
+      ...(item.guidance ? [`導引 ${item.guidance}`] : []),
+      ...(item.minRangeKm !== undefined ? [`射程 ${item.minRangeKm}–${item.maxRangeKm} km（遊戲內縮放 1 km = 100 m）`] : []),
+      ...(item.maxMach ? [`極速 Mach ${item.maxMach}`] : []),
+      ...(item.maxG ? [`最大過載 ${item.maxG}G`] : []),
+      ...(item.massKg ? [`總重 ${item.massKg} kg · 彈頭 ${item.warheadKg} kg`] : []),
+      ...(item.warheadType ? [item.warheadType] : []),
+      ...(item.lengthM ? [`彈長 ${item.lengthM} m · 彈徑 ${item.diameterMm} mm`] : []),
+      `額度 ${item.capacity}`,
       `冷卻 ${item.cooldown.toFixed(1)} s`,
-      `演出時間 ${item.life.toFixed(2)} s`,
     ].join('　·　');
     this.replaceModel(buildWeaponModel(item.id, item.color));
     if (this.elements.chart) this.elements.chart.innerHTML = this.weaponChart(item);

@@ -1,7 +1,7 @@
 {
   "id": 5,
-  "key": "titan-99",
-  "displayName": "Titan99 泰坦99號",
+  "key": "bastion-99",
+  "displayName": "Bastion-99 泰坦99號",
   "description": "並列雙座的重型多用途平台，強調載荷、耐久與長航程；遊戲中轉向慣性較大。",
   "role": "雙發重型前線戰鬥轟炸機",
   "features": "雙座／雙發／12 個裝備站位",
@@ -17,7 +17,13 @@
     "gNegative": -2,
     "thrustKN": 270,
     "ceilingM": 17000,
-    "rangeKm": 1400
+    "rangeKm": 1400,
+    "fuelLiters": 15625,
+    "combatRadiusKm": 1400,
+    "countermeasures": {
+      "chaff": 120,
+      "flare": 90
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +77,8 @@
     "chord": 4.14,
     "max_thrust_sl": 211000,
     "ab_thrust_sl": 270000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 8.0964e-06,
+    "tsfc_ab": 0.000115113,
     "spool_up": 1.38,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +167,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "titan-99"
+  ]
 }

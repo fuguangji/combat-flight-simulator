@@ -1,7 +1,7 @@
 {
   "id": 8,
-  "key": "thunder-97",
-  "displayName": "Thunder 97 雷暴97號",
+  "key": "brontide-97",
+  "displayName": "Brontide-97 雷暴97號",
   "description": "低速支援型平台，強調低速穩定、耐久與低空任務；遊戲中速度較低但操控平穩。",
   "role": "近距密接支援攻擊機",
   "features": "雙發／低速支援／短距起降風格",
@@ -17,7 +17,13 @@
     "gNegative": -2,
     "thrustKN": 80,
     "ceilingM": 13700,
-    "rangeKm": 500
+    "rangeKm": 500,
+    "fuelLiters": 6125,
+    "combatRadiusKm": 500,
+    "countermeasures": {
+      "chaff": 90,
+      "flare": 120
+    }
   },
   "cockpit": {
     "eyeOffset": [
@@ -71,8 +77,8 @@
     "chord": 3.61,
     "max_thrust_sl": 62000,
     "ab_thrust_sl": 80000,
-    "tsfc_mil": 0.000023,
-    "tsfc_ab": 0.000056,
+    "tsfc_mil": 8.0645e-06,
+    "tsfc_ab": 1.85185e-05,
     "spool_up": 1.06,
     "spool_down": 0.7,
     "cl0": 0,
@@ -161,5 +167,8 @@
       "handlingPenaltyPerUnit": 0.004,
       "maxPenalty": 0.12
     }
-  }
+  },
+  "aliases": [
+    "thunder-97"
+  ]
 }

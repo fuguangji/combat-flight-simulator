@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AircraftView } from './aircraftView';
 import { FLIGHT_SWITCHES, STYLE_HEIGHT, SWITCH_BANK, switchLookFor, switchZ, type ResolvedSwitchLook } from './switchDesign';
+import { layoutFor } from './layout';
 
 type Control = {
   label: string;
@@ -24,13 +25,17 @@ export class CockpitSceneControls {
   private activeThrottle: { pointerId: number; startY: number; startValue: number } | null = null;
 
   private bank: THREE.Group;
+  private centerColumn: THREE.Group;
   private controls: Control[] = [];
+  private apAltitude = 3000;
+  private apHeading = 0;
+  private apThrottleIndex = 1;
 
   constructor(private readonly host: HTMLElement, private readonly aircraftView: AircraftView, aircraftKey = '') {
     this.bank = this.buildBank(aircraftKey);
-    this.groups.push(this.bank);
+    this.centerColumn = this.createCenterColumn(aircraftKey);
+    this.groups.push(this.bank, this.centerColumn);
     const throttle = this.createThrottleLever();
-    throttle.userData.cockpitAnchor = 'right';
     this.groups.push(throttle);
     window.addEventListener('cfs:throttle-state', this.onThrottleState);
     window.addEventListener('cfs:aircraft', this.onAircraft);
@@ -50,7 +55,6 @@ export class CockpitSceneControls {
       body[data-mode="flying"] #contact-status,
       body[data-mode="flying"] #landing-guidance-ui,
       body[data-mode="flying"] #panel-toggles,
-      body[data-mode="flying"] #cockpit-dashboard,
       body[data-mode="flying"] #status,
       body[data-mode="crashed"] #cockpit-shell,
       body[data-mode="crashed"] #navigation-display,
@@ -79,37 +83,101 @@ export class CockpitSceneControls {
   }
 
   private createThrottleLever(): THREE.Group {
+    const layout = layoutFor('').throttle;
     const group = new THREE.Group();
     group.name = 'cockpit-throttle-lever';
+    group.position.set(...layout.center);
     const plate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 0.34, 0.13),
+      new THREE.BoxGeometry(layout.size[0], layout.size[1], layout.size[2]),
       new THREE.MeshStandardMaterial({ color: 0x1b2922, metalness: 0.62, roughness: 0.4 }),
     );
     group.add(plate);
     const rail = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.012, 0.25, 8),
+      new THREE.CylinderGeometry(0.01, 0.01, layout.travel, 8),
       new THREE.MeshStandardMaterial({ color: 0x87958c, metalness: 0.86, roughness: 0.25 }),
     );
-    rail.position.set(0, 0, 0.078);
+    rail.rotation.z = Math.PI / 2;
+    rail.position.y = 0.03;
     group.add(rail);
     const handle = new THREE.Group();
     handle.name = 'throttle-grip';
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.016, 0.07, 8),
+      new THREE.MeshStandardMaterial({ color: 0x59665f, metalness: 0.82, roughness: 0.28 }),
+    );
+    stem.position.y = 0.05;
     const grip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.055, 0.07),
+      new THREE.BoxGeometry(0.07, 0.045, 0.09),
       new THREE.MeshStandardMaterial({ color: 0x303b34, metalness: 0.38, roughness: 0.62 }),
     );
+    grip.position.y = 0.1;
     grip.userData.control = { label: 'THROTTLE', action: () => undefined, kind: 'throttle' } satisfies Control;
-    handle.add(grip);
+    stem.userData.control = grip.userData.control;
+    handle.add(stem, grip);
     group.add(handle);
     this.throttleHandle = handle;
     this.setThrottleVisual(Number(document.body.dataset.throttle ?? 0.5));
     return group;
   }
 
+  /** Centre column: autopilot knobs + round dials, all inside the layout envelope. */
+  private createCenterColumn(aircraftKey: string): THREE.Group {
+    const layout = layoutFor(aircraftKey);
+    const look = switchLookFor(aircraftKey);
+    const group = new THREE.Group();
+    group.name = 'cockpit-center-column';
+    const knobMat = new THREE.MeshStandardMaterial({ color: 0x252d28, metalness: 0.55, roughness: 0.3 });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: look.accent, emissive: look.accent, emissiveIntensity: 0.55, metalness: 0.2, roughness: 0.4,
+    });
+    const labels = ['AP ALT', 'AP HDG', 'AP THR'];
+    const actions = [
+      () => {
+        this.apAltitude = this.apAltitude >= 8000 ? 1000 : this.apAltitude + 500;
+        window.dispatchEvent(new CustomEvent('cfs:autopilot-config', { detail: { targetAltitude: this.apAltitude } }));
+      },
+      () => {
+        this.apHeading = (this.apHeading + Math.PI / 6) % (Math.PI * 2);
+        window.dispatchEvent(new CustomEvent('cfs:autopilot-config', { detail: { targetHeading: this.apHeading } }));
+      },
+      () => {
+        const values = [0.4, 0.55, 0.7, 0.85];
+        this.apThrottleIndex = (this.apThrottleIndex + 1) % values.length;
+        window.dispatchEvent(new CustomEvent('cfs:autopilot-config', { detail: { throttle: values[this.apThrottleIndex] } }));
+      },
+    ];
+    layout.knobs.forEach((knob, index) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(knob.radius, knob.radius, 0.04, 20), knobMat);
+      mesh.rotation.z = Math.PI / 2;
+      mesh.position.set(...knob.center);
+      mesh.name = `ap-knob-${index}`;
+      const marker = new THREE.Mesh(new THREE.BoxGeometry(0.006, knob.radius * 0.9, 0.008), accentMat);
+      marker.position.set(knob.center[0] - 0.022, knob.center[1] + knob.radius * 0.45, knob.center[2]);
+      const control: Control = { label: labels[index], action: actions[index] };
+      mesh.userData.control = control;
+      marker.userData.control = control;
+      group.add(mesh, marker);
+    });
+    for (const dial of layout.dials) {
+      const face = new THREE.Mesh(
+        new THREE.CylinderGeometry(dial.radius, dial.radius, 0.03, 24),
+        new THREE.MeshStandardMaterial({ color: 0x10181a, metalness: 0.3, roughness: 0.35 }),
+      );
+      face.rotation.z = Math.PI / 2;
+      face.position.set(...dial.center);
+      const needle = new THREE.Mesh(new THREE.BoxGeometry(0.006, dial.radius * 1.5, 0.006), accentMat);
+      needle.position.set(dial.center[0] - 0.017, dial.center[1], dial.center[2]);
+      needle.rotation.x = 0.7;
+      group.add(face, needle);
+    }
+    return group;
+  }
+
   private setThrottleVisual(value: number): void {
     if (!this.throttleHandle) return;
     const safe = THREE.MathUtils.clamp(Number.isFinite(value) ? value : 0.5, 0, 1);
-    this.throttleHandle.position.y = -0.12 + safe * 0.24;
+    const travel = layoutFor('').throttle.travel;
+    this.throttleHandle.position.x = -travel / 2 + safe * travel;
   }
 
   private onThrottleState = (event: Event): void => {
@@ -151,9 +219,13 @@ export class CockpitSceneControls {
   private onAircraft = (event: Event): void => {
     const key = String((event as CustomEvent<string>).detail ?? '');
     const old = this.bank;
+    const oldCenter = this.centerColumn;
     this.bank = this.buildBank(key);
+    this.centerColumn = this.createCenterColumn(key);
     this.groups[0] = this.bank;
+    this.groups[1] = this.centerColumn;
     this.disposeGroup(old);
+    this.disposeGroup(oldCenter);
     this.aircraftView.setCockpitControls(this.groups);
   };
 
@@ -169,9 +241,9 @@ export class CockpitSceneControls {
   private createSwitchBank(controls: Control[], look: ResolvedSwitchLook): THREE.Group {
     const group = new THREE.Group();
     group.name = 'cockpit-physical-switches';
-    group.userData.cockpitAnchor = 'dashboard';
-    // The dashboard anchor sits at body (0.765, 0.33); the plates go below the MFD glass.
-    const localY = SWITCH_BANK.plateY - 0.33;
+    // Absolute body-frame coordinates from the shared layout; the group attaches
+    // to the model root so panel rotation can never shift the bank.
+    const localY = SWITCH_BANK.plateY;
     const plateMat = new THREE.MeshStandardMaterial({ color: look.plate, metalness: 0.7, roughness: 0.36 });
     const metal = new THREE.MeshStandardMaterial({ color: 0xc3cbc5, metalness: 0.9, roughness: 0.22 });
     const darkMetal = new THREE.MeshStandardMaterial({ color: 0x59665f, metalness: 0.82, roughness: 0.28 });
@@ -182,14 +254,14 @@ export class CockpitSceneControls {
     const zs = switchZ(controls.length, look.pitch);
     const railWidth = (zs[zs.length - 1] - zs[0]) + SWITCH_BANK.plateWidth + 0.06;
     const rail = new THREE.Mesh(new THREE.BoxGeometry(SWITCH_BANK.plateDepth + 0.04, 0.03, railWidth), new THREE.MeshStandardMaterial({ color: look.trim, metalness: 0.6, roughness: 0.45 }));
-    rail.position.set(0, localY - 0.03, 0);
+    rail.position.set(SWITCH_BANK.plateX, localY - 0.045, 0);
     group.add(rail);
 
     controls.forEach((control, index) => {
       const spec = FLIGHT_SWITCHES[index];
       const base = new THREE.Group();
       base.name = `toggle-${control.label.toLowerCase()}`;
-      base.position.set(0, localY, zs[index]);
+      base.position.set(SWITCH_BANK.plateX, localY, zs[index]);
       // Tip the plate toward the pilot (+rotation about Z lifts the forward edge) so labels read face-on.
       base.rotation.z = SWITCH_BANK.tilt;
 

@@ -103,9 +103,49 @@ describe('validation and registry', () => {
   });
 
   it('derived facts follow the data (trainer has no afterburner, fighter does)', () => {
-    const heavy = aircraftRegistry.find('apollo-castle-37');
-    const fighter = aircraftRegistry.find('viper-t21');
+    const heavy = aircraftRegistry.find('helios-keep-37');
+    const fighter = aircraftRegistry.find('crotalus-21');
     expect(heavy?.hasAfterburner).toBe(false);
     expect(fighter?.hasAfterburner).toBe(true);
+  });
+});
+
+describe('2026-12-18 spec table and rename', () => {
+  it('registers exactly the 16 renamed aircraft and resolves legacy keys', () => {
+    expect(aircraftRegistry.list()).toHaveLength(16);
+    expect(aircraftRegistry.find('viper-t21')?.key).toBe('crotalus-21');
+    expect(aircraftRegistry.find('apollo-castle-37')?.key).toBe('helios-keep-37');
+    for (const aircraft of aircraftRegistry.list()) {
+      expect(aircraft.aliases.length, aircraft.key).toBe(1);
+      expect(aircraftRegistry.find(aircraft.aliases[0])?.key).toBe(aircraft.key);
+    }
+  });
+
+  it('specs agree with the physics block (mass, fuel, G, Mach)', () => {
+    for (const aircraft of aircraftRegistry.list()) {
+      const p = aircraft.physics as Record<string, number>;
+      expect(p.empty_mass, aircraft.key).toBe(aircraft.specs.emptyMassKg);
+      expect(p.fuel_capacity, aircraft.key).toBe(aircraft.specs.fuelKg);
+      expect(p.g_limit_pos, aircraft.key).toBe(aircraft.specs.gPositive);
+      expect(p.g_limit_neg, aircraft.key).toBe(aircraft.specs.gNegative);
+      expect(p.max_mach, aircraft.key).toBe(aircraft.specs.maxMach);
+      expect(aircraft.specs.mtowKg, aircraft.key).toBeGreaterThan(aircraft.specs.emptyMassKg);
+      expect(aircraft.specs.countermeasures?.chaff, aircraft.key).toBeGreaterThan(0);
+      expect(aircraft.specs.countermeasures?.flare, aircraft.key).toBeGreaterThan(0);
+    }
+  });
+
+  it('tsfc reproduces the spec burn rates at sea level', () => {
+    for (const aircraft of aircraftRegistry.list()) {
+      const p = aircraft.physics as Record<string, number>;
+      // Cruise = 80% military thrust; full AB flow adds the AB increment.
+      const cruiseKgMin = 0.8 * p.max_thrust_sl * p.tsfc_mil * 60;
+      expect(cruiseKgMin, aircraft.key).toBeCloseTo(aircraft.specs.cruiseBurnKgMin, 0);
+      if (p.ab_thrust_sl > p.max_thrust_sl * 1.001) {
+        const boostKgMin = (p.max_thrust_sl * p.tsfc_mil
+          + (p.ab_thrust_sl - p.max_thrust_sl) * p.tsfc_ab) * 60;
+        expect(boostKgMin, aircraft.key).toBeCloseTo(aircraft.specs.boostBurnKgMin, 0);
+      }
+    }
   });
 });

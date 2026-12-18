@@ -15,7 +15,7 @@
 ```ts
 const fc = window.fighterController!;
 
-const wingman = await fc.addNew('viper-t21', {
+const wingman = await fc.addNew('crotalus-21', {
   id: 'wing-1',
   pos: [0, 900, 0],
 });
@@ -149,7 +149,7 @@ export interface RadarContact {
 
 建立一架獨立控制的飛機。
 
-- `aircraftNameOrKey`：註冊表鍵值或機型顯示名稱，例如 `viper-t21`
+- `aircraftNameOrKey`：註冊表鍵值或機型顯示名稱，例如 `crotalus-21`；2026-12-18 重新命名前的舊 key（如 `viper-t21`）仍可作為別名使用
 - `options.id`：唯一腳本 ID
 - `options.pos`：世界座標 `[x, y, z])，公尺
 - `options.headingRad`：初始航向，弧度
@@ -163,7 +163,7 @@ Promise 在 WASM Worker 初始化並取得第一筆遙測後解析。失敗時�
 import { FighterControllerError } from '../src/api/fighterController';
 
 try {
-  await fc.addNew('viper-t21', {
+  await fc.addNew('crotalus-21', {
     id: 'wing-1',
     pos: [0, 900, 0],
   });

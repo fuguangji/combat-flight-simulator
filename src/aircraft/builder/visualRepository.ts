@@ -7,6 +7,7 @@ import {
 } from './modularAircraft';
 import * as THREE from 'three';
 import { aircraftRegistry } from '../registry';
+import { AIRCRAFT_KEY_ALIASES, resolveAircraftKey } from '../aliases';
 
 /** The editor's exported V2 JSON is the canonical visual asset format. */
 const visualModules: Record<string, unknown> = import.meta.glob('../visuals/*.json', {
@@ -15,16 +16,16 @@ const visualModules: Record<string, unknown> = import.meta.glob('../visuals/*.js
 });
 
 /**
- * Apply the Apollo-Castle37 canopy as the shared visual standard.
+ * Apply the Helios Keep-37 canopy as the shared visual standard.
  * Aircraft-specific canopy anchor positions are retained; geometry, frame,
  * rails and the 70-degree opening animation come from the canonical asset.
  */
 function applyStandardCanopy(config: AircraftVisualConfig): AircraftVisualConfig {
   const canonicalRaw = visualModules['../visuals/apollo-castle-37.json'] as AircraftVisualInput | undefined;
-  if (!canonicalRaw) throw new Error('缺少 Apollo-Castle37 標準座艙罩模型');
+  if (!canonicalRaw) throw new Error('缺少 Helios Keep-37 標準座艙罩模型');
   const canonical = normalizeAircraftVisualConfig(canonicalRaw);
   const source = canonical.components.find((component) => component.id === 'component-canopy');
-  if (!source) throw new Error('Apollo-Castle37 標準模型缺少 component-canopy');
+  if (!source) throw new Error('Helios Keep-37 標準模型缺少 component-canopy');
 
   // Prefer the aircraft's original animated canopy anchor over a static legacy shell.
   const existing = config.components.find((component) => component.id === 'cockpit-canopy')
@@ -37,7 +38,7 @@ function applyStandardCanopy(config: AircraftVisualConfig): AircraftVisualConfig
   canopy.parent = existing?.parent ?? root.id;
   canopy.position = existing?.position ? [...existing.position] as [number, number, number] : [...source.position ?? [0, 0, 0]];
   canopy.rotation = existing?.rotation ? [...existing.rotation] as [number, number, number] : [...source.rotation ?? [0, 0, 0]];
-  // Keep Apollo-Castle37's canonical proportions and animation range.
+  // Keep Helios Keep-37's canonical proportions and animation range.
   canopy.scale = [...source.scale ?? [1, 1, 1]];
   // Keep the original aircraft-specific canopy motion when available.
   canopy.animation = existing?.animation
@@ -55,9 +56,9 @@ function applyStandardCanopy(config: AircraftVisualConfig): AircraftVisualConfig
   return config;
 }
 
-/** Only Apollo-Castle37 uses the shared canopy asset; all other aircraft retain their own model data. */
+/** Only Helios Keep-37 uses the shared canopy asset; all other aircraft retain their own model data. */
 function preserveAircraftModel(key: string, config: AircraftVisualConfig): AircraftVisualConfig {
-  return key === 'apollo-castle-37' ? applyStandardCanopy(config) : config;
+  return key === 'helios-keep-37' ? applyStandardCanopy(config) : config;
 }
 
 export interface AircraftVisualLoadResult {
@@ -78,8 +79,16 @@ function addFallbackAnimations(config: AircraftVisualConfig): AircraftVisualConf
   return config;
 }
 
+/** Visual asset files keep pre-rename filenames; match by current or legacy key. */
+function findVisualPath(key: string): string | undefined {
+  const legacy = Object.entries(AIRCRAFT_KEY_ALIASES).find(([, current]) => current === key)?.[0];
+  return Object.keys(visualModules).find((candidate) =>
+    candidate.endsWith(`/${key}.json`) || (legacy !== undefined && candidate.endsWith(`/${legacy}.json`)));
+}
+
 /** Every registered aircraft resolves to a validated editor V2 configuration. */
-export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | null {
+export function loadAircraftVisualConfig(rawKey: string): AircraftVisualConfig | null {
+  const key = resolveAircraftKey(rawKey);
   const definition = aircraftRegistry.find(key);
   if (definition?.visual) {
     const config = preserveAircraftModel(key, normalizeAircraftVisualConfig(definition.visual));
@@ -88,7 +97,7 @@ export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | nu
     config.name = config.name ?? definition.displayName;
     return config;
   }
-  const path = Object.keys(visualModules).find((candidate) => candidate.endsWith(`/${key}.json`));
+  const path = findVisualPath(key);
   if (path) {
     const config = preserveAircraftModel(key, normalizeAircraftVisualConfig(visualModules[path] as AircraftVisualInput));
     if (config.aircraftKey && config.aircraftKey !== key) {
@@ -110,9 +119,10 @@ export function loadAircraftVisualConfig(key: string): AircraftVisualConfig | nu
 }
 
 /** Shared model factory: hangar, encyclopedia and flight view use the same V2 parser. */
-export function loadAircraftVisual(key: string, id: number): AircraftVisualLoadResult {
+export function loadAircraftVisual(rawKey: string, id: number): AircraftVisualLoadResult {
+  const key = resolveAircraftKey(rawKey);
   const definition = aircraftRegistry.find(key);
-  const path = Object.keys(visualModules).find((candidate) => candidate.endsWith(`/${key}.json`));
+  const path = findVisualPath(key);
   const embedded = definition?.visual;
   const raw: AircraftVisualInput = embedded ?? (path
     ? visualModules[path] as AircraftVisualInput
