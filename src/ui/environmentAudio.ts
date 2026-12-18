@@ -2,11 +2,21 @@
  * Procedural environmental soundscape.
  *
  * External ambience is spatially attenuated by source distance and altitude, then filtered
- * by canopy state. The current world has coastline/water biomes and airport facilities,
+ * by canopy state, plus airspeed-driven wind noise and stall-buffet / over-g airframe
+ * sounds from the flight snapshot. Level follows the `engine` channel x master
+ * (see audioSettings.ts); unlock() is idempotent and resumes a suspended context.
+ * The current world has coastline/water biomes and airport facilities,
  * but no authored city districts; the urban bed therefore represents ground activity around
  * airport terminal/building zones until proper settlement zones are added.
  */
 import type { AircraftSnapshot } from '../physics/stateLayout';
+import {
+  channelGain,
+  clampAudioSettings,
+  DEFAULT_AUDIO_SETTINGS,
+  SoundThrottle,
+  type AudioSettings,
+} from './audioSettings';
 import { RUNWAYS } from '../world/sites';
 import { sampleTerrain } from '../terrain/procedural';
 
@@ -25,10 +35,14 @@ export class EnvironmentAudio {
   private urbanGain: GainNode | null = null;
   private seaFilter: BiquadFilterNode | null = null;
   private urbanFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private buffetGain: GainNode | null = null;
+  private settings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
+  private readonly throttle = new SoundThrottle({ 'over-g': 1100 });
   private unlocked = false;
   private enabled = false;
   private canopyOpen = false;
-  private muted = false;
   private player: AircraftSnapshot | null = null;
   private lastSpatialUpdate = 0;
   private lastCrash = false;
@@ -43,21 +57,50 @@ export class EnvironmentAudio {
     });
     window.addEventListener('cfs:aircraft-collision', (event) => {
       const detail = (event as CustomEvent<{ position?: [number, number, number] }>).detail;
-      if (!detail?.position || !this.player || !this.unlocked || this.muted) return;
+      if (!detail?.position || !this.player || !this.unlocked || this.settings.muted) return;
       const d = distance3(this.player.position, detail.position);
       if (d < 1800) this.playImpact(clamp(1 - d / 2200, 0.18, 0.8));
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.fadeAmbience(0);
-      else if (this.enabled && this.player && !this.player.crashed) this.refreshSpatial(true);
+      else {
+        if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+        if (this.enabled && this.player && !this.player.crashed) this.refreshSpatial(true);
+      }
     });
   }
 
-  /** Call synchronously from a Start button gesture to satisfy autoplay restrictions. */
+  /** Call from any user gesture to satisfy autoplay restrictions; safe to repeat. */
   unlock(): void {
     if (!this.ctx && !this.createGraph()) return;
     this.unlocked = true;
-    if (this.ctx?.state === 'suspended') void this.ctx.resume();
+    if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+    this.applyVolumes();
+  }
+
+  /** Apply volume settings live (engine channel x master; muted silences ambience + wind). */
+  setVolumes(settings: AudioSettings): void {
+    this.settings = clampAudioSettings(settings);
+    this.applyVolumes();
+    if (this.player && !this.player.crashed) this.refreshSpatial(true);
+  }
+
+  get volumes(): AudioSettings {
+    return { ...this.settings };
+  }
+
+  toggleMuted(): boolean {
+    this.settings = { ...this.settings, muted: !this.settings.muted };
+    this.applyVolumes();
+    if (this.settings.muted) this.fadeAmbience(0);
+    else if (this.player && !this.player.crashed) this.refreshSpatial(true);
+    return this.settings.muted;
+  }
+
+  private applyVolumes(): void {
+    if (!this.ctx || !this.master) return;
+    this.master.gain.setTargetAtTime(
+      0.62 * channelGain(this.settings, 'engine'), this.ctx.currentTime, 0.05);
   }
 
   resetFlight(): void {
@@ -101,6 +144,31 @@ export class EnvironmentAudio {
       return;
     }
     if (performance.now() - this.lastSpatialUpdate >= 250) this.refreshSpatial(false);
+    this.updateWindAndBuffet(snapshot);
+  }
+
+  /** Wind rush follows airspeed/mach + canopy; buffet shakes on stall warning; creak on over-g. */
+  private updateWindAndBuffet(snapshot: AircraftSnapshot): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const speed = Math.max(0, snapshot.airspeed);
+    const canopyFactor = this.canopyOpen ? 1 : 0.42;
+    const windLevel = this.settings.muted || !this.enabled
+      ? 0
+      : 0.16 * Math.pow(smoothstep(25, 320, speed), 1.4) * canopyFactor
+        + 0.05 * smoothstep(0.85, 1.6, snapshot.mach) * canopyFactor;
+    this.windGain?.gain.setTargetAtTime(windLevel, now, 0.18);
+    this.windFilter?.frequency.setTargetAtTime(
+      (this.canopyOpen ? 900 : 480) + speed * 4.2 + snapshot.mach * 650, now, 0.2);
+    // Stall buffet: low-frequency shudder, pulsed so it reads as shaking, not a tone.
+    const buffet = snapshot.stallWarning && this.enabled && !this.settings.muted
+      ? 0.1 + 0.07 * Math.sin(performance.now() / 55)
+      : 0;
+    this.buffetGain?.gain.setTargetAtTime(Math.max(0, buffet), now, 0.03);
+    if (Math.abs(snapshot.loadFactor) >= 7.5 && this.enabled && !this.settings.muted
+      && this.throttle.tryAcquire('over-g', performance.now())) {
+      this.playTransient(0.16, 0.45, 420, 55); // airframe creak under load
+    }
   }
 
   private createGraph(): boolean {
@@ -109,8 +177,11 @@ export class EnvironmentAudio {
       if (!Ctor) return false;
       const ctx = new Ctor();
       const master = ctx.createGain();
-      master.gain.value = 0.62;
-      master.connect(ctx.destination);
+      master.gain.value = 0.62 * channelGain(this.settings, 'engine');
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -12;
+      limiter.ratio.value = 12;
+      master.connect(limiter).connect(ctx.destination);
 
       const seaSource = ctx.createBufferSource();
       seaSource.buffer = this.makeSurfBuffer(ctx, 7);
@@ -138,8 +209,36 @@ export class EnvironmentAudio {
       urbanSource.connect(urbanFilter).connect(urbanGain).connect(master);
       urbanSource.start();
 
+      // Wind rush: looped noise through a speed-tracked bandpass.
+      const windSource = ctx.createBufferSource();
+      windSource.buffer = this.makeNoiseBuffer(ctx, 4);
+      windSource.loop = true;
+      const windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 700;
+      windFilter.Q.value = 0.45;
+      const windGain = ctx.createGain();
+      windGain.gain.value = 0;
+      windSource.connect(windFilter).connect(windGain).connect(master);
+      windSource.start();
+
+      // Stall buffet: deep low-passed noise, gain pulsed from update().
+      const buffetSource = ctx.createBufferSource();
+      buffetSource.buffer = this.makeNoiseBuffer(ctx, 3);
+      buffetSource.loop = true;
+      const buffetFilter = ctx.createBiquadFilter();
+      buffetFilter.type = 'lowpass';
+      buffetFilter.frequency.value = 160;
+      const buffetGain = ctx.createGain();
+      buffetGain.gain.value = 0;
+      buffetSource.connect(buffetFilter).connect(buffetGain).connect(master);
+      buffetSource.start();
+
       this.ctx = ctx;
       this.master = master;
+      this.windGain = windGain;
+      this.windFilter = windFilter;
+      this.buffetGain = buffetGain;
       this.seaGain = seaGain;
       this.urbanGain = urbanGain;
       this.seaFilter = seaFilter;
@@ -171,7 +270,7 @@ export class EnvironmentAudio {
   }
 
   private refreshSpatial(force: boolean): void {
-    if (!this.ctx || !this.player || !this.enabled || this.muted) {
+    if (!this.ctx || !this.player || !this.enabled || this.settings.muted) {
       this.fadeAmbience(0);
       return;
     }
@@ -185,8 +284,8 @@ export class EnvironmentAudio {
     const airport3d = Math.hypot(airportDistance, Math.max(0, altitude) * 1.45);
     const urbanProximity = Math.pow(1 - smoothstep(120, 3300, airport3d), 1.35);
     const canopyFactor = this.canopyOpen ? 1 : 0.19;
-    const seaLevel = this.muted ? 0 : 0.27 * seaProximity * canopyFactor;
-    const urbanLevel = this.muted ? 0 : 0.14 * urbanProximity * canopyFactor;
+    const seaLevel = this.settings.muted ? 0 : 0.27 * seaProximity * canopyFactor;
+    const urbanLevel = this.settings.muted ? 0 : 0.14 * urbanProximity * canopyFactor;
     const now = this.ctx.currentTime;
     const timeConstant = force ? 0.08 : 0.55;
     this.seaGain?.gain.setTargetAtTime(seaLevel, now, timeConstant);
@@ -210,7 +309,7 @@ export class EnvironmentAudio {
   }
 
   private onTraffic(traffic: Array<{ id: string; snapshot: AircraftSnapshot }>): void {
-    if (!this.player || !this.unlocked || this.muted) return;
+    if (!this.player || !this.unlocked || this.settings.muted) return;
     const activeIds = new Set<string>();
     for (const item of traffic) {
       const { id, snapshot } = item;
@@ -230,7 +329,7 @@ export class EnvironmentAudio {
     const delay = clamp(distance / 343, 0.04, 24) * 1000;
     const timer = window.setTimeout(() => {
       this.boomTimers.delete(timer);
-      if (!this.enabled || !this.ctx || this.muted) return;
+      if (!this.enabled || !this.ctx || this.settings.muted) return;
       const canopyFactor = this.canopyOpen ? 1 : 0.22;
       const distanceGain = 1 / (1 + Math.pow(distance / 1500, 1.7));
       this.playBoom(0.72 * canopyFactor * distanceGain);
@@ -247,7 +346,7 @@ export class EnvironmentAudio {
   }
 
   private playTransient(intensity: number, seconds: number, lowpassHz: number, highpassHz: number): void {
-    if (!this.ctx || !this.master || !this.unlocked || this.muted || intensity <= 0.01) return;
+    if (!this.ctx || !this.master || !this.unlocked || this.settings.muted || intensity <= 0.01) return;
     const ctx = this.ctx;
     const source = ctx.createBufferSource();
     source.buffer = this.makeNoiseBuffer(ctx, seconds);
@@ -272,5 +371,9 @@ export class EnvironmentAudio {
     const now = this.ctx.currentTime;
     this.seaGain?.gain.setTargetAtTime(level, now, 0.22);
     this.urbanGain?.gain.setTargetAtTime(level, now, 0.22);
+    if (level === 0) {
+      this.windGain?.gain.setTargetAtTime(0, now, 0.22);
+      this.buffetGain?.gain.setTargetAtTime(0, now, 0.1);
+    }
   }
 }

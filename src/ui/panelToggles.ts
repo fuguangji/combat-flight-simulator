@@ -49,6 +49,8 @@ export class PanelToggles {
       body.touch #panel-toggles button { min-height:44px; padding:4px 12px; }
       body.touch #panel-toggles kbd { display:none; }
       body[data-mode="menu"] #panel-toggles, body[data-mode="loading"] #panel-toggles, body[data-mode="paused"] #panel-toggles { display:none; }
+      /* 飛行中面板開關改由實體 NAV/RADAR 鍵操作，懸浮按鈕不顯示也不攔截 */
+      body[data-mode="flying"] #panel-toggles { display:none !important; pointer-events:none !important; }
       body[data-show-radar="0"] #contact-status { display:none; }
     `;
     document.head.append(style);

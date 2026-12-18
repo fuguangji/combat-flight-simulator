@@ -168,34 +168,64 @@ export class AircraftView {
 
   adjustPodZoom(scale: number): void { this.mfd.adjustPodZoom(scale); }
 
-  /** Handle taps on the left/right MFD glass and their integrated soft keys. */
-  handleMfdPointer(clientX: number, clientY: number): boolean {
+  private setRayFromNdc(ndc: { x: number; y: number }): boolean {
     if (!this.model) return false;
-    const rect = this.host.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
-    this.cockpitPointer.set(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
-    );
+    this.cockpitPointer.set(ndc.x, ndc.y);
     this.camera.updateMatrixWorld(true);
     this.cockpitRaycaster.setFromCamera(this.cockpitPointer, this.camera);
+    return true;
+  }
+
+  private ndcFromClient(clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = this.host.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: ((clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((clientY - rect.top) / rect.height) * 2 + 1,
+    };
+  }
+
+  /** Handle taps on the left/right MFD glass (NDC aim; {0,0} = crosshair). */
+  handleMfdAt(ndc: { x: number; y: number }): boolean {
+    if (!this.setRayFromNdc(ndc)) return false;
     return this.mfd.handlePointer(this.cockpitRaycaster);
+  }
+
+  /** Handle taps on the left/right MFD glass and their integrated soft keys. */
+  handleMfdPointer(clientX: number, clientY: number): boolean {
+    const ndc = this.ndcFromClient(clientX, clientY);
+    return ndc ? this.handleMfdAt(ndc) : false;
+  }
+
+  /** Label of the MFD glass under an NDC aim point, for the crosshair tag. */
+  describeMfdAt(ndc: { x: number; y: number }): string | null {
+    if (!this.setRayFromNdc(ndc)) return null;
+    return this.mfd.describeHit(this.cockpitRaycaster);
+  }
+
+  /**
+   * Return the control whose hit proxy is under an NDC aim point.
+   * Only the enlarged invisible proxies are raycast — never the visible
+   * meshes or the surrounding cockpit structure — so a control can neither
+   * be occluded by the panel nor missed because its lever is thin.
+   * Nearest proxy wins. Pass {0,0} while Pointer Lock is engaged.
+   */
+  pickCockpitControlAt(ndc: { x: number; y: number }): unknown | null {
+    if (!this.cockpitControlGroups.length || !this.setRayFromNdc(ndc)) return null;
+    const proxies: THREE.Object3D[] = [];
+    for (const group of this.cockpitControlGroups) {
+      group.traverse((object) => {
+        if (object.userData.hitProxy) proxies.push(object);
+      });
+    }
+    const hit = this.cockpitRaycaster.intersectObjects(proxies, false)[0];
+    return hit?.object.userData.control ?? null;
   }
 
   /** Return the control attached to the cockpit mesh under a screen pointer. */
   pickCockpitControl(clientX: number, clientY: number): unknown | null {
-    if (!this.model || !this.cockpitControlGroups.length) return null;
-    const rect = this.host.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    this.cockpitPointer.set(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    this.camera.updateMatrixWorld(true);
-    this.cockpitRaycaster.setFromCamera(this.cockpitPointer, this.camera);
-    const targets = this.cockpitControlGroups.flatMap((group) => group.children);
-    const hit = this.cockpitRaycaster.intersectObjects(targets, true)[0];
-    return hit?.object.userData.control ?? null;
+    const ndc = this.ndcFromClient(clientX, clientY);
+    return ndc ? this.pickCockpitControlAt(ndc) : null;
   }
 
   private onFlightSnapshot = (event: CustomEvent<{ snapshot?: AircraftSnapshot }>): void => {

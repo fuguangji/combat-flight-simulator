@@ -7,7 +7,11 @@ import type { AircraftDefinition } from '../aircraft/registry';
 import { layoutFor } from './layout';
 
 type LeftMode = 'MAP' | 'POD';
-type RightMode = 'RADAR' | 'FLIGHT';
+type RightMode = 'RADAR' | 'FLIGHT' | 'STORES' | 'ILS' | 'SYS';
+
+/** MFD page ids shared with the physical bezel soft keys ('cfs:mfd-page'). */
+export type MfdPage = 'map' | 'pod' | 'radar' | 'flight' | 'stores' | 'ils' | 'sys';
+export const MFD_RIGHT_PAGES: readonly MfdPage[] = ['radar', 'flight', 'stores', 'ils', 'sys'];
 
 type FlightEventDetail = { snapshot?: AircraftSnapshot; heading?: number };
 
@@ -28,7 +32,7 @@ export class CockpitMfd {
   private rightMode: RightMode = 'RADAR';
   private snapshot: AircraftSnapshot | null = null;
   private heading = 0;
-  private landing: { phase?: string; distanceToThreshold?: number; distanceAlong?: number; targetAltitude?: number; speed?: number; verticalSpeed?: number; lateralError?: number; glideError?: number; ils?: { locDots: number; gsDots: number; phase: string; stable: boolean; advice: string } } | null = null;
+  private landing: { site?: { name?: string }; headingError?: number; course?: number; phase?: string; distanceToThreshold?: number; distanceAlong?: number; targetAltitude?: number; speed?: number; verticalSpeed?: number; lateralError?: number; glideError?: number; ils?: { locDots: number; gsDots: number; phase: string; stable: boolean; advice: string; decisionHeightM?: number } } | null = null;
   private lock: { phase?: string; quality?: number; rangeM?: number; closureMps?: number; targetId?: string | null } | null = null;
   private lastDraw = -Infinity;
   private sensorSweep = 0;
@@ -109,15 +113,12 @@ export class CockpitMfd {
     const y = (1 - hit.uv.y) * 320;
     if (hit.object === this.leftScreen) {
       if (y < 264) return false;
-      this.leftMode = x < 256 ? 'MAP' : 'POD';
-      window.dispatchEvent(new Event('cfs:mfd-switch'));
-      this.frame();
+      this.setPage(x < 256 ? 'map' : 'pod');
       return true;
     }
     if (y >= 250 && y < 278) {
-      this.rightMode = x < 256 ? 'RADAR' : 'FLIGHT';
-      window.dispatchEvent(new Event('cfs:mfd-switch'));
-      this.frame();
+      const page = MFD_RIGHT_PAGES[Math.min(MFD_RIGHT_PAGES.length - 1, Math.floor(x / 512 * MFD_RIGHT_PAGES.length))];
+      this.setPage(page);
       return true;
     }
     if (y >= 282) {
@@ -128,6 +129,33 @@ export class CockpitMfd {
       return true;
     }
     return false;
+  }
+
+  /** Crosshair tag text when aiming at a glass pane, else null. */
+  describeHit(raycaster: THREE.Raycaster): string | null {
+    const hit = raycaster.intersectObjects([this.leftScreen, this.rightScreen], false)[0];
+    if (!hit) return null;
+    return hit.object === this.leftScreen
+      ? `MFD 左 · ${this.leftMode}`
+      : `MFD 右 · ${this.rightMode}`;
+  }
+
+  private dispatchingPage = false;
+
+  /** Switch page and tell the rest of the cockpit (tutorial, soft-key LEDs). */
+  setPage(page: MfdPage): void {
+    this.applyPage(page);
+    this.dispatchingPage = true;
+    window.dispatchEvent(new CustomEvent('cfs:mfd-page', { detail: { page } }));
+    this.dispatchingPage = false;
+    window.dispatchEvent(new Event('cfs:mfd-switch'));
+    this.frame();
+  }
+
+  private applyPage(page: MfdPage): void {
+    if (page === 'map') this.leftMode = 'MAP';
+    else if (page === 'pod') this.leftMode = 'POD';
+    else this.rightMode = page.toUpperCase() as RightMode;
   }
 
   private makePodCamera(): CameraState | null {
@@ -186,12 +214,11 @@ export class CockpitMfd {
   };
 
   private onMfdPage = (event: Event): void => {
-    const page = (event as CustomEvent<{ page?: string }>).detail?.page;
-    if (page === 'map') this.leftMode = 'MAP';
-    else if (page === 'pod') this.leftMode = 'POD';
-    else if (page === 'radar') this.rightMode = 'RADAR';
-    else if (page === 'flight') this.rightMode = 'FLIGHT';
-    else return;
+    if (this.dispatchingPage) return; // our own setPage already applied it
+    const page = (event as CustomEvent<{ page?: string }>).detail?.page as MfdPage | undefined;
+    if (!page || !['map', 'pod', ...MFD_RIGHT_PAGES].includes(page)) return;
+    this.applyPage(page);
+    window.dispatchEvent(new Event('cfs:mfd-switch'));
     this.frame();
   };
 
@@ -207,13 +234,14 @@ export class CockpitMfd {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.code === 'Digit1' || event.code === 'KeyV') this.leftMode = 'MAP';
-    else if (event.code === 'Digit2' || event.code === 'KeyM') this.leftMode = 'POD';
-    else if (event.code === 'Digit3' || event.code === 'KeyB') this.rightMode = 'RADAR';
-    else if (event.code === 'Digit4') this.rightMode = 'FLIGHT';
-    else return;
-    window.dispatchEvent(new Event('cfs:mfd-switch'));
-    this.frame();
+    const pages: Record<string, MfdPage> = {
+      Digit1: 'map', KeyV: 'map', Digit2: 'pod', KeyM: 'pod',
+      Digit3: 'radar', KeyB: 'radar', Digit4: 'flight',
+      Digit5: 'stores', Digit6: 'ils', Digit7: 'sys',
+    };
+    const page = pages[event.code];
+    if (!page) return;
+    this.setPage(page);
   };
 
   private onFlightStart = (): void => {
@@ -278,10 +306,14 @@ export class CockpitMfd {
   private drawRightFooter(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#020907';
     ctx.fillRect(16, 248, 480, 64);
-    this.drawButton(ctx, 20, 250, 232, 26, 'RADAR', this.rightMode === 'RADAR');
-    this.drawButton(ctx, 260, 250, 232, 26, 'FLIGHT DATA', this.rightMode === 'FLIGHT');
+    const tabs: Array<[RightMode, string]> = [
+      ['RADAR', 'RADAR'], ['FLIGHT', 'FLT'], ['STORES', 'STOR'], ['ILS', 'ILS'], ['SYS', 'SYS'],
+    ];
+    tabs.forEach(([mode, label], i) => {
+      this.drawButton(ctx, 20 + i * 96, 250, 88, 26, label, this.rightMode === mode);
+    });
     this.drawButton(ctx, 20, 282, 150, 26, 'LOCK');
-    this.drawButton(ctx, 180, 282, 150, 26, 'STORE');
+    this.drawButton(ctx, 180, 282, 150, 26, 'FIRE');
     this.drawButton(ctx, 340, 282, 152, 26, 'AUTO');
   }
 
@@ -308,6 +340,13 @@ export class CockpitMfd {
         ctx.textAlign = 'right';
         ctx.fillText(`HDG ${String(hdg).padStart(3, '0')}°`, 488, 252);
       } else ctx.fillText('WAITING FOR FLIGHT DATA', 24, 252);
+      const wp = document.querySelector('#nav-waypoint')?.textContent;
+      if (wp) {
+        ctx.fillStyle = '#ffc56b';
+        ctx.font = '13px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(wp.slice(0, 52), 24, 236);
+      }
     } else if (this.snapshot && this.worldRenderer?.renderToImageData) {
       if (this.podFrame) {
         ctx.imageSmoothingEnabled = false;
@@ -345,6 +384,9 @@ export class CockpitMfd {
   private drawRight(now: number): void {
     const ctx = this.rightContext;
     if (this.rightMode === 'FLIGHT') this.drawFlightPage(ctx);
+    else if (this.rightMode === 'STORES') this.drawStoresPage(ctx);
+    else if (this.rightMode === 'ILS') this.drawIlsPage(ctx);
+    else if (this.rightMode === 'SYS') this.drawSysPage(ctx);
     else this.drawRadarPage(ctx, now);
     this.drawRightFooter(ctx);
   }
@@ -398,6 +440,82 @@ export class CockpitMfd {
     }
   }
 
+  private textOf(selector: string): string {
+    return document.querySelector(selector)?.textContent?.trim() ?? '';
+  }
+
+  private drawLines(ctx: CanvasRenderingContext2D, lines: Array<[string, string]>, top = 84): void {
+    lines.forEach(([label, value], index) => {
+      const y = top + index * 34;
+      ctx.fillStyle = '#729783';
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(label, 26, y);
+      ctx.fillStyle = '#e0ffeb';
+      ctx.font = 'bold 17px ui-monospace, monospace';
+      ctx.fillText(value.slice(0, 44), 26, y + 19);
+    });
+  }
+
+  /** Weapon / loadout page, assembled from the (hidden) dashboard readouts. */
+  private drawStoresPage(ctx: CanvasRenderingContext2D): void {
+    this.drawFrame(ctx, 'STORES', 'WEAPON / LOADOUT');
+    const readout = this.textOf('#dashboard-readout') || 'NO STORE DATA';
+    const parts = readout.split('·').map((part) => part.trim()).filter(Boolean);
+    this.drawLines(ctx, [
+      ['SELECTED STORE 選定武器', parts[0] ?? '—'],
+      ['AMMO / CANNON 彈藥', parts.slice(1, 3).join(' · ') || '—'],
+      ['COUNTERMEASURES 干擾', parts.slice(3).join(' · ') || '—'],
+      ['TARGET 目標', this.textOf('#contact-name') || '—'],
+      ['LOCK 鎖定', this.textOf('#lock-readout') || '—'],
+    ], 76);
+  }
+
+  /** ILS / approach page from the landing-guidance event stream. */
+  private drawIlsPage(ctx: CanvasRenderingContext2D): void {
+    this.drawFrame(ctx, 'ILS APPROACH', 'BLIND LANDING');
+    const g = this.landing;
+    if (!g) {
+      ctx.fillStyle = '#ffc56b';
+      ctx.font = '17px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('ILS 未啟用 · 按 APP / ILS 鍵啟用進場', 26, 110);
+      ctx.fillStyle = '#789f89';
+      ctx.font = '14px ui-monospace, monospace';
+      ctx.fillText('PRESS APP OR ILS TO ENABLE APPROACH', 26, 140);
+      return;
+    }
+    const ils = g.ils;
+    this.drawLines(ctx, [
+      ['SITE 場站', g.site?.name ?? this.textOf('#landing-site-name') ?? '—'],
+      ['PHASE 階段', `${g.phase ?? '—'}${ils ? ` · ILS ${ils.phase.toUpperCase()} · DH ${ils.decisionHeightM ?? '—'}m` : ''}`],
+      ['DISTANCE 距離', `${(((g.distanceAlong ?? g.distanceToThreshold) ?? 0) / 1000).toFixed(1)} km · THR ${((g.distanceToThreshold ?? 0) / 1000).toFixed(1)} km`],
+      ['LOC / G/S 偏差', ils ? `LOC ${ils.locDots.toFixed(1)}◆ · G/S ${ils.gsDots.toFixed(1)}◆ · ${ils.stable ? 'STABLE 穩定' : 'UNSTABLE 未穩定'}` : '—'],
+      ['ADVICE 建議', (ils?.advice ?? this.textOf('#landing-advice') ?? '—').slice(0, 44)],
+    ], 76);
+    if (this.autolandText && performance.now() < this.autolandUntil) {
+      ctx.fillStyle = '#8dffb8';
+      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(this.autolandText.slice(0, 52), 26, 244);
+    }
+  }
+
+  /** System status page: airframe + panel/radar configuration state. */
+  private drawSysPage(ctx: CanvasRenderingContext2D): void {
+    this.drawFrame(ctx, 'SYSTEMS', 'STATUS');
+    const s = this.snapshot;
+    const range = document.querySelector<HTMLInputElement>('#lock-range')?.value;
+    const sens = document.querySelector<HTMLInputElement>('#lock-sens')?.value;
+    this.drawLines(ctx, [
+      ['ENGINE / FUEL 引擎燃油', s ? `${Math.round(s.power * 100)}% · ${Math.round(s.fuel).toLocaleString()} kg${s.afterburner ? ' · BOOST' : ''}` : '—'],
+      ['GEAR / CANOPY 起落架座艙罩', `GEAR ${document.body.dataset.gearDown === 'true' ? 'DOWN' : 'UP'} · CANOPY ${document.body.dataset.canopyOpen === 'true' ? 'OPEN' : 'CLOSED'}`],
+      ['AUTOPILOT 自動駕駛', document.body.dataset.autopilot === 'true' ? 'ON' : 'OFF'],
+      ['RADAR 雷達', `${range ?? '—'} km · SENS ${sens ?? '—'}%`],
+      ['DISPLAYS 顯示', `MAP ${document.body.dataset.showMap === '1' ? 'ON' : 'OFF'} · NAV ${document.body.dataset.showNav === '1' ? 'ON' : 'OFF'} · RADAR ${document.body.dataset.showRadar === '1' ? 'ON' : 'OFF'}`],
+    ], 76);
+  }
+
   private drawRadarPage(ctx: CanvasRenderingContext2D, now: number): void {
     this.drawFrame(ctx, 'RADAR', 'SITUATIONAL DISPLAY');
     const source = document.querySelector<HTMLCanvasElement>('#combat-radar');
@@ -425,6 +543,14 @@ export class CockpitMfd {
       ctx.fillStyle = sweep;
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, radius, -0.22, 0.22); ctx.closePath(); ctx.fill();
       ctx.restore();
+    }
+    const rangeKm = document.querySelector<HTMLInputElement>('#lock-range')?.value;
+    const sensPct = document.querySelector<HTMLInputElement>('#lock-sens')?.value;
+    if (rangeKm) {
+      ctx.fillStyle = '#789f89';
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`RNG ${rangeKm} km · SENS ${sensPct ?? '—'}%`, 22, 62);
     }
     ctx.textAlign = 'center';
     if (this.lock?.targetId && this.lock.phase !== 'search') {

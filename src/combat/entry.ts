@@ -70,6 +70,8 @@ style.textContent = `
   body[data-mode="menu"] #contact-status, body[data-mode="loading"] #contact-status,
   body[data-mode="menu"] #view-reticle, body[data-mode="loading"] #view-reticle { display:none; }
   body[data-mode="paused"] #cockpit-dashboard, body[data-mode="paused"] #contact-status, body[data-mode="paused"] #view-reticle { display:none; }
+  /* 實體化駕駛艙：飛行中不顯示懸浮面板，DOM 僅作 MFD 資料來源/程式點擊目標 */
+  body[data-mode="flying"] #cockpit-dashboard, body[data-mode="flying"] #contact-status { display:none !important; pointer-events:none !important; }
 `;
 document.head.append(style);
 new ArcadeProjectileSystem();

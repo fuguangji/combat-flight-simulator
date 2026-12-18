@@ -154,6 +154,10 @@ export function mountCockpitShell(): CockpitShell {
     #cockpit-shell [data-mode-hide] { display:none; }
     body[data-mode="menu"] #cockpit-shell,body[data-mode="loading"] #cockpit-shell,
     body[data-mode="paused"] #cockpit-shell { display:none; }
+    /* 飛行中內裝全在實體駕駛艙：SETTINGS bay 等懸浮 CSS 不顯示、不攔截
+       （DOM 保留作旋鈕數值的單一來源）。 */
+    body[data-mode="flying"] #cockpit-shell,
+    body[data-mode="flying"] #cockpit-shell .cockpit-config { display:none !important; pointer-events:none !important; }
     /* Per-aircraft panel layouts (all invented for this game) */
     #cockpit-shell[data-layout="wide"] #cockpit-console { width:min(1120px,98vw); border-radius:18% 18% 0 0 / 10% 10% 0 0; }
     #cockpit-shell[data-layout="twin"] #cockpit-console { width:min(980px,94vw); }

@@ -13,7 +13,7 @@
     <canvas id="hud"></canvas>
     <pre id="status"></pre>
     <div id="help">
-      ↑/↓ 俯仰（↓ 拉桿抬頭） · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · F 導彈 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標 · M 地圖 / V 導航 / B 雷達 · 1-4 MFD 頁 · 點擊鎖定滑鼠環顧 · 滾輪縮放 · C 回正 · Esc 暫停 · R 重新開始 · 手把亦可
+      ↑/↓ 俯仰（↓ 拉桿抬頭） · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · F 導彈 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標 · M 地圖 / V 導航 / B 雷達 · 1-4 MFD 頁 · 點擊鎖定滑鼠環顧，準星對準實體按鈕後點擊或按 E · 未鎖定時游標 hover 點擊 · 滾輪縮放/調旋鈕 · C 回正 · Esc 暫停 · R 重新開始 · 手把亦可
     </div>
 
     <!-- 主頁 -->
@@ -61,7 +61,7 @@
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
         <section id="tutorial-page" class="selection-page" hidden>
-          <div class="page-heading"><p class="eyebrow">FLIGHT SCHOOL</p><h2>新手教學 / TUTORIAL</h2><p>五個章節：基本操作與設備、導航裝備任務、雷達鎖定與盲降實作、簡易計算、飛行知識。依裝置（鍵鼠／觸控／手把）顯示對應操作，可跳到指定步驟重看，進度保存在本機。</p></div>
+          <div class="page-heading"><p class="eyebrow">FLIGHT SCHOOL</p><h2>新手教學 / TUTORIAL</h2><p>分課飛行學校：座艙實體按鈕導覽、起飛前檢查、起飛爬升、基本機動、失速改出、導航、雷達鎖定、逐彈種武器、反制、盲降重飛、落地、任務實作與簡易計算。每課有目標、程序、成功標準與講評；依裝置（鍵鼠／觸控／手把）顯示對應操作，可跳課重看，進度保存在本機。</p></div>
           <div id="tutorial-grid" class="selection-grid"></div>
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
@@ -71,35 +71,45 @@
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
         <section id="settings-page" class="selection-page" hidden>
-          <div class="page-heading"><p class="eyebrow">SETTINGS</p><h2>設定 / SETTINGS</h2><p>顯示面板開關與操作說明。雷達範圍／靈敏度等座艙設定在飛行中的駕駛艙面板調整。</p></div>
-          <div class="settings-panels" aria-label="顯示面板">
-            <label><input type="checkbox" data-panel-toggle="map" /> 地圖 MAP（M）</label>
+          <div class="page-heading"><p class="eyebrow">SETTINGS</p><h2>設定 / SETTINGS</h2><p>音效音量、MFD 頁面預設與操作說明。飛行中的雷達範圍／靈敏度、自動駕駛目標等都在實體駕駛艙旋鈕與 MFD 軟鍵調整，不再有懸浮面板。</p></div>
+          <div class="settings-panels" aria-label="MFD 頁面預設">
+            <label><input type="checkbox" data-panel-toggle="map" /> 左 MFD 地圖 MAP（M）</label>
             <label><input type="checkbox" data-panel-toggle="nav" /> 飛行資料 NAV（V）</label>
-            <label><input type="checkbox" data-panel-toggle="radar" /> 雷達 RADAR（B）</label>
+            <label><input type="checkbox" data-panel-toggle="radar" /> 右 MFD 雷達 RADAR（B）</label>
           </div>
+          <fieldset class="settings-audio" aria-label="音效設定">
+            <legend>音效 / AUDIO</legend>
+            <label>主音量 <input type="range" min="0" max="100" step="1" data-audio-volume="master" /> <output data-audio-output="master"></output></label>
+            <label>引擎與風噪 <input type="range" min="0" max="100" step="1" data-audio-volume="engine" /> <output data-audio-output="engine"></output></label>
+            <label>音效（開關／武器／UI） <input type="range" min="0" max="100" step="1" data-audio-volume="effects" /> <output data-audio-output="effects"></output></label>
+            <label>警告（鎖定／ILS／來襲） <input type="range" min="0" max="100" step="1" data-audio-volume="warnings" /> <output data-audio-output="warnings"></output></label>
+            <label class="settings-audio-mute"><input type="checkbox" data-audio-muted /> 靜音 MUTE</label>
+            <button type="button" class="ghost" id="btn-audio-test">試聽警告音 / TEST</button>
+          </fieldset>
           <section id="howto">
           <table>
             <tr><th>↑ / ↓</th><td>俯仰（↓ = 拉桿，機頭抬起）</td></tr>
             <tr><th>← / →</th><td>滾轉</td></tr>
             <tr><th>A / D</th><td>方向舵（左 / 右）</td></tr>
             <tr><th>W / S</th><td>油門增加 / 減少</td></tr>
-            <tr><th>B / RADAR</th><td>開啟雷達面板；點選接觸點，再按「鎖定」。Tab 可循環切換目標。雷達範圍與靈敏度可在駕駛艙設定。</td></tr>
+            <tr><th>B / RADAR</th><td>右 MFD 切到雷達頁；按實體 TGT 切目標、LOCK 鎖定。Tab 可循環切換目標。雷達範圍（RNG）與靈敏度（SENS）用實體旋鈕調整。</td></tr>
             <tr><th>F / MISSILE</th><td>先鎖定目標，再按 F 或駕駛艙 MISSILE。空對空／空對地裝備只能攻擊對應類別，並受最小／最大射程限制（規格射程以 1 km = 100 m 縮放）；傷害依彈頭重量，輕型飛彈可能需要多次命中。</td></tr>
-            <tr><th>X / CHAFF · Z / FLARE</th><td>X 施放干擾絲（反雷達／反輻射／雙模尋標頭），Z 施放熱焰彈（反紅外線／雙模）；也可按左下儀表板按鈕。存量依機型配給與裝備頁選配並有冷卻；來襲訓練導彈會在儀表板警告並提示該用哪一種。AI 航空器被攻擊時也會自動施放誘餌。</td></tr>
-            <tr><th>Q / STORE</th><td>切換目前選用的已掛載彈種（裝備頁選配的飛彈）；也可按駕駛艙面板的「切換彈種」按鈕。</td></tr>
-            <tr><th>G / CANNON</th><td>按住 G 持續射擊；駕駛艙 CANNON 按鈕會射出短點放。機炮型式與彈藥量依機型與裝備頁選配，需將機首瞄準空中目標。</td></tr>
+            <tr><th>X / CHAFF · Z / FLARE</th><td>X 施放干擾絲（反雷達／反輻射／雙模尋標頭），Z 施放熱焰彈（反紅外線／雙模）；也可按實體 CHAFF／FLARE 按鈕。存量依機型配給與裝備頁選配並有冷卻；來襲訓練導彈會在 HUD／MFD 警告並發出警告音並提示該用哪一種。AI 航空器被攻擊時也會自動施放誘餌。</td></tr>
+            <tr><th>Q / STORE</th><td>切換目前選用的已掛載彈種（裝備頁選配的飛彈）；也可按實體 WPN 按鈕。</td></tr>
+            <tr><th>G / CANNON</th><td>按住 G 持續射擊；實體 GUN 按鈕會射出短點放。機炮型式與彈藥量依機型與裝備頁選配，需將機首瞄準空中目標。</td></tr>
             <tr><th>地形破壞</th><td>以空對地裝備鎖定橘色地面站點並發射；命中會摧毀站點並留下持續可見的地面撞擊痕跡。訓練目標與命中判定皆為虛構遊戲機制。</td></tr>
             <tr><th>AUTO / 自動駕駛</th><td>切換巡航輔助。</td></tr>
-            <tr><th>滑鼠</th><td>點擊飛行畫面鎖定滑鼠，移動滑鼠即可環顧；Esc 解除鎖定並暫停。滾輪縮放視角，C 或中鍵回正。只轉動視角，不改變飛機操控軸。</td></tr>
-            <tr><th>V / M / B 或 1 / 2 / 3</th><td>切換座艙右側 3D 多功能顯示器：飛行資料、系統狀態、感測器狀態。左側顯示器固定顯示導航地圖。也可操作左側實體 MFD-FLT / MFD-SYS / MFD-SNS 開關。</td></tr>
+            <tr><th>滑鼠／實體按鈕</th><td>未鎖定時游標移到實體按鈕會高亮，點擊觸發；點擊飛行畫面鎖定滑鼠後移動環顧，把螢幕中央準星對準按鈕（高亮＋顯示名稱）再點擊或按 E。旋鈕可拖曳，或準星對準後滾輪調整；其餘滾輪縮放視角。C 或中鍵回正，Esc 暫停。</td></tr>
+            <tr><th>V / M / B 或 1 / 2 / 3</th><td>切換座艙右側 3D 多功能顯示器：飛行資料、系統狀態、感測器狀態。左側顯示器固定顯示導航地圖。也可按 MFD 邊框實體軟鍵切頁。</td></tr>
             <tr><th>C / 滑鼠中鍵</th><td>視角回正</td></tr>
             <tr><th>Esc / P</th><td>暫停</td></tr>
-            <tr><th>觸控</th><td>左下四個方向鈕＝▲ 壓機頭 / ▼ 拉機頭 / ◀ ▶ 左右滾轉（按住越久動作越大）、右側滑桿＝油門（頂端＝後燃器）、拖曳畫面＝環顧（放開保持）、右上 ❚❚＝暫停</td></tr>
-            <tr><th>任務模式</th><td>主頁「任務」進入戰役：點關卡看簡報，以目前機型與裝備出擊，或一鍵套用建議配裝。飛行中左上任務面板顯示目標進度、最近目標距離與剩餘時間；完成解鎖下一關，墜毀／護送對象被擊落／超時判失敗，可重試。</td></tr>
+            <tr><th>觸控</th><td>左下四個方向鈕＝▲ 壓機頭 / ▼ 拉機頭 / ◀ ▶ 左右滾轉（按住越久動作越大）、右側滑桿＝油門（頂端＝後燃器）、拖曳畫面＝環顧（放開保持）、直接點按實體按鈕觸發（點按不轉視角、拖曳不誤觸）、右上 ❚❚＝暫停</td></tr>
+            <tr><th>任務模式</th><td>主頁「任務」進入戰役：點關卡看簡報，以目前機型與裝備出擊，或一鍵套用建議配裝。飛行中任務提示顯示目標進度、最近目標距離與剩餘時間；完成解鎖下一關，墜毀／護送對象被擊落／超時判失敗，可重試。</td></tr>
             <tr><th>手把 Gamepad</th><td>標準映射：左搖桿俯仰／滾轉、右搖桿方向舵與油門、A 發射、B 換彈、X 機炮（按住）、Y 鎖定、LB 干擾絲、RB 熱焰彈、L3 切目標、R3 自動駕駛、Back 回正、Start 暫停。與鍵鼠／觸控可同時使用。</td></tr>
-            <tr><th>雷達鎖定</th><td>選取目標後按「鎖定」，品質需時間建立（≥85% 為 LOCKED）；目標離開雷達範圍或離軸 &gt;70° 品質衰減。HUD／雷達面板顯示階段、品質、距離、接近率與交會時間；發射仍受類別、射程包絡與逐彈種條件限制。</td></tr>
+            <tr><th>雷達鎖定</th><td>選取目標後按實體 LOCK，品質需時間建立（≥85% 為 LOCKED）；目標離開雷達範圍或離軸 &gt;70° 品質衰減。HUD／實體 MFD 雷達頁顯示階段、品質、距離、接近率與交會時間；發射仍受類別、射程包絡與逐彈種條件限制。</td></tr>
             <tr><th>盲降 ILS</th><td>選降落信標後 HUD 顯示定位道／下滑道針（dots）與階段（攔截→捕獲→穩定→決斷高度）。條件符合時扳 AUTO 啟用盲降；不符合會寫明原因。決斷高度（機場 60 m／航艦 45 m）以下未穩定必須重飛，系統會自動解除並提示。</td></tr>
-            <tr><th>座艙開關</th><td>AUTO 自動駕駛／盲降、GEAR 起落架、CANOPY 座艙罩、WPT 航點、FIELD 機場航艦、APP 降落引導；中央旋鈕調自動駕駛高度／航向／油門。襟翼與煞車無獨立操控，接地自動滑行減速。</td></tr>
+            <tr><th>實體座艙</th><td>全部機內功能都在 3D 駕駛艙：AUTO、GEAR、CANOPY、WPT、FIELD、APP、RADAR、WPN、LOCK、FIRE、GUN、CHAFF、FLARE、TGT、NAV、ILS、G/A 按鈕與 RNG／SENS／AP ALT／AP HDG／AP THR 旋鈕、油門桿、MFD 邊框軟鍵。資訊看實體 MFD（雷達／導航／武器／ILS／系統頁）與 HUD，不再有懸浮面板。襟翼與煞車無獨立操控，接地自動滑行減速。</td></tr>
+            <tr><th>音效</th><td>開關扳動、旋鈕段位、MFD 軟鍵、鎖定嗶聲（越密品質越高）、ILS／決斷高度、來襲、反制、觸地、失速抖振、風噪與任務結算都有聲音；主／引擎／音效／警告音量與靜音在本頁上方調整並保存。</td></tr>
             <tr><th>N</th><td>（教學模式）略過目前步驟</td></tr>
             <tr><th>R</th><td>重新開始</td></tr>
           </table>
@@ -125,11 +135,16 @@
     <aside id="tutorial" hidden aria-live="polite">
       <div class="t-head"><span id="tutorial-chapter"></span><span id="tutorial-step">1 / 10</span><span class="t-skip" id="tutorial-skip">按 <kbd>N</kbd> 略過此步</span></div>
       <strong id="tutorial-title"></strong>
+      <p id="tutorial-objective" hidden></p>
       <p id="tutorial-hint"></p>
+      <ol id="tutorial-procedure" hidden></ol>
+      <p id="tutorial-success" hidden></p>
+      <p id="tutorial-hold" hidden></p>
       <ul id="tutorial-body" hidden></ul>
       <div id="tutorial-quiz" hidden></div>
       <div id="tutorial-calc" hidden></div>
       <p id="tutorial-feedback" hidden></p>
+      <p id="tutorial-debrief" hidden></p>
       <p id="tutorial-correction" hidden></p>
       <div class="t-bar"><i id="tutorial-bar"></i></div>
       <p id="tutorial-caution" hidden></p>

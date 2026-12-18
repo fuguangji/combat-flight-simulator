@@ -56,3 +56,19 @@ describe('cockpit layout envelope (2026-12-18 rework)', () => {
     }
   });
 });
+
+describe('physical control consoles (2026-12-18 實體化)', () => {
+  it('side consoles stay below the sightline and clear of the throttle travel', () => {
+    for (const aircraft of aircraftRegistry.list()) {
+      const layout = layoutFor(aircraft.key);
+      for (const consoleBox of [layout.consoleLeft, layout.consoleRight]) {
+        expect(screenYAt(consoleBox.center[0], boxTop(consoleBox)), aircraft.key)
+          .toBeGreaterThanOrEqual(0.68);
+      }
+      // Throttle plate sits on the right console, inside its footprint.
+      expect(Math.abs(layout.throttle.center[2] - layout.consoleRight.center[2]))
+        .toBeLessThan(layout.consoleRight.size[2] / 2);
+      expect(boxTop(layout.consoleRight)).toBeLessThanOrEqual(layout.throttle.center[1]);
+    }
+  });
+});

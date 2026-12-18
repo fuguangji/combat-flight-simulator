@@ -57,6 +57,9 @@ export interface CockpitLayout {
     plateWidth: number; tilt: number; pitch: number; panelHalfWidth: number;
   };
   throttle: Box & { travel: number };
+  /** Side consoles the physical buttons/knobs sit on (left = radar, right = throttle + ILS/G/A). */
+  consoleLeft: Box;
+  consoleRight: Box;
 }
 
 const BASE = {
@@ -106,7 +109,119 @@ export function layoutFor(aircraftKey: string): CockpitLayout {
       panelHalfWidth: 0.74,
     },
     throttle: BASE.throttle,
+    consoleLeft: { center: [0.12, 0.145, -0.58], size: [0.66, 0.05, 0.26] },
+    consoleRight: { center: [0.12, 0.145, 0.58], size: [0.66, 0.05, 0.26] },
   };
+}
+
+/**
+ * Placement of every physical control (ids from controls.ts COCKPIT_CONTROLS).
+ * `center`/`visibleSize` describe the visible mesh; `proxySize` is the
+ * invisible hit box raycast instead — deliberately much larger than the mesh
+ * so controls are easy to hit, while proxies never overlap each other or the
+ * MFD glass (verified in tests/cockpitInteraction.test.ts).
+ * Orientation: 'panel' faces the pilot (-X), 'console' faces up (+Y),
+ * 'bank' is a tilted toggle switch, 'knob'/'throttle' are drag controls.
+ */
+export interface ControlPlacement {
+  id: string;
+  center: [number, number, number];
+  visibleSize: [number, number, number];
+  proxySize: [number, number, number];
+  orientation: 'panel' | 'console' | 'bank' | 'knob' | 'throttle';
+}
+
+const BANK_IDS = ['AUTO', 'GEAR', 'CANOPY', 'WAYPOINT', 'AIRFIELD', 'APPROACH'] as const;
+const WEAPON_ROW = ['WPN', 'TGT', 'LOCK', 'FIRE', 'GUN', 'CHAFF', 'FLARE'] as const;
+const RIGHT_SOFTKEYS = ['MFD-RADAR', 'MFD-FLIGHT', 'MFD-STORES', 'MFD-ILS', 'MFD-SYS', 'PAGE'] as const;
+const LEFT_SOFTKEYS = ['MFD-MAP', 'MFD-POD', 'NAV'] as const;
+
+/**
+ * All control placements for one aircraft. `switchPitch` is the resolved
+ * per-aircraft bank pitch (switchDesign); it defaults to the layout floor.
+ */
+export function controlPlacements(layout: CockpitLayout, switchPitch = layout.switchBank.pitch): ControlPlacement[] {
+  const placements: ControlPlacement[] = [];
+  const bank = layout.switchBank;
+  BANK_IDS.forEach((id, i) => {
+    const z = (i - (BANK_IDS.length - 1) / 2) * switchPitch;
+    placements.push({
+      id,
+      center: [bank.plateX, 0.235, z],
+      visibleSize: [bank.plateDepth, 0.12, bank.plateWidth],
+      proxySize: [0.16, 0.15, 0.15],
+      orientation: 'bank',
+    });
+  });
+  // Autopilot knobs down the centre column (existing positions).
+  ['AP-ALT', 'AP-HDG', 'AP-THR'].forEach((id, i) => {
+    const knob = layout.knobs[i];
+    placements.push({
+      id,
+      center: [...knob.center] as [number, number, number],
+      visibleSize: [0.04, knob.radius * 2, knob.radius * 2],
+      proxySize: [0.12, 0.1, 0.1],
+      orientation: 'knob',
+    });
+  });
+  // Left console: radar power switch + range / sensitivity knobs.
+  placements.push(
+    { id: 'RADAR', center: [0.38, 0.21, -0.58], visibleSize: [0.09, 0.08, 0.09], proxySize: [0.16, 0.14, 0.16], orientation: 'console' },
+    { id: 'RNG', center: [0.18, 0.21, -0.58], visibleSize: [0.07, 0.06, 0.07], proxySize: [0.16, 0.14, 0.16], orientation: 'knob' },
+    { id: 'SENS', center: [-0.02, 0.21, -0.58], visibleSize: [0.07, 0.06, 0.07], proxySize: [0.16, 0.14, 0.16], orientation: 'knob' },
+  );
+  // Weapons row on the lower front panel, below the switch bank.
+  WEAPON_ROW.forEach((id, i) => {
+    placements.push({
+      id,
+      center: [0.72, 0.105, (i - (WEAPON_ROW.length - 1) / 2) * 0.165],
+      visibleSize: [0.05, 0.05, 0.11],
+      proxySize: [0.12, 0.075, 0.15],
+      orientation: 'panel',
+    });
+  });
+  // Right console, forward of the throttle: ILS enable + go-around.
+  placements.push(
+    { id: 'ILS', center: [0.38, 0.21, 0.50], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    { id: 'GA', center: [0.38, 0.21, 0.66], visibleSize: [0.08, 0.05, 0.08], proxySize: [0.16, 0.14, 0.14], orientation: 'console' },
+    {
+      id: 'THROTTLE',
+      center: [layout.throttle.center[0], 0.24, layout.throttle.center[2]],
+      visibleSize: [layout.throttle.size[0], 0.12, layout.throttle.size[2]],
+      proxySize: [0.4, 0.18, 0.16],
+      orientation: 'throttle',
+    },
+  );
+  // MFD bezel soft keys: a physical column just outboard of each glass.
+  const softkey = (id: string, mfd: Box, yOffset: number): ControlPlacement => ({
+    id,
+    center: [0.72, mfd.center[1] + yOffset, mfd.center[2] + Math.sign(mfd.center[2]) * 0.265],
+    visibleSize: [0.04, 0.038, 0.048],
+    proxySize: [0.11, 0.056, 0.075],
+    orientation: 'panel',
+  });
+  LEFT_SOFTKEYS.forEach((id, i) => {
+    placements.push(softkey(id, layout.mfdLeft, [0.06, -0.06, -0.18][i]));
+  });
+  RIGHT_SOFTKEYS.forEach((id, i) => {
+    placements.push(softkey(id, layout.mfdRight, 0.135 - i * 0.062));
+  });
+  return placements;
+}
+
+/** Hit-proxy boxes of every control plus the two MFD glass panes. */
+export function proxyBoxes(layout: CockpitLayout, switchPitch = layout.switchBank.pitch): Array<Box & { id: string }> {
+  const boxes = controlPlacements(layout, switchPitch).map((p) => ({
+    id: p.id, center: p.center, size: p.proxySize,
+  }));
+  for (const [id, mfd] of [['MFD-GLASS-L', layout.mfdLeft], ['MFD-GLASS-R', layout.mfdRight]] as const) {
+    boxes.push({
+      id,
+      center: [layout.mfdGlass.x, mfd.center[1], mfd.center[2]],
+      size: [0.02, layout.mfdGlass.height, layout.mfdGlass.width],
+    });
+  }
+  return boxes;
 }
 
 /** Every interactive element of a layout as boxes, for overlap checks. */

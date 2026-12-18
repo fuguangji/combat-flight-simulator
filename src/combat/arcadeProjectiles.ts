@@ -90,6 +90,8 @@ export class ArcadeProjectileSystem {
   private messageUntil = 0;
   private radarRange = 20_000;
   private radarSensitivity = 0.5;
+  /** Physical RADAR switch on the left console ('cfs:radar-power'). */
+  private radarPower = true;
   private autopilotEnabled = false;
   private landingApproachActive = false;
   private airEntitiesReady = false;
@@ -246,6 +248,20 @@ export class ArcadeProjectileSystem {
       if (rangeInput) rangeInput.value = String(Math.round(this.radarRange / 1000));
       if (sensInput) sensInput.value = String(Math.round(this.radarSensitivity * 100));
       this.lastUiSignature = '';
+    });
+    window.addEventListener('cfs:radar-power', (event) => {
+      this.radarPower = Boolean((event as CustomEvent<{ on?: boolean }>).detail?.on);
+      if (!this.radarPower) {
+        this.lockRequested = false;
+        this.lockQuality = 0;
+        this.refreshLockState(0);
+        this.dispatchFocus();
+        this.setMessage('雷達 OFF · RADAR OFF', 1400);
+      } else {
+        this.setMessage('雷達 ON · RADAR ON', 1400);
+      }
+      this.lastUiSignature = '';
+      this.updatePanel(true);
     });
     window.addEventListener('cfs:autopilot-state', (event) => {
       this.autopilotEnabled = Boolean((event as CustomEvent<{ enabled?: boolean }>).detail?.enabled);
@@ -936,6 +952,10 @@ export class ArcadeProjectileSystem {
   }
 
   private toggleFocus(): void {
+    if (!this.radarPower) {
+      this.setMessage('雷達未開啟 · 先開左側 RADAR 開關', 1600);
+      return;
+    }
     const contact = this.selectedContact();
     if (!contact?.alive) {
       this.setMessage('無有效接觸點', 1600);
@@ -978,7 +998,7 @@ export class ArcadeProjectileSystem {
       hasSelection: true,
       alive: contact.alive,
       friendly: contact.faction === 'friendly',
-      lockRequested: this.lockRequested,
+      lockRequested: this.radarPower && this.lockRequested,
       rangeM: distanceBetween(contact.position, snap.position),
       radarRangeM,
       offBoresightDeg,
@@ -1352,7 +1372,9 @@ export class ArcadeProjectileSystem {
     if (hint) hint.textContent = contact?.alive
       ? `${this.lockState?.advice ?? ''} · ${contact.health} HP`
       : '按 Tab 或點選接觸點切換目標；點降落信標啟用進場';
-    if (radarReadout) radarReadout.textContent = `有效 ${(this.effectiveRadarRange() / 1000).toFixed(0)} KM`;
+    if (radarReadout) radarReadout.textContent = this.radarPower
+      ? `有效 ${(this.effectiveRadarRange() / 1000).toFixed(0)} KM`
+      : 'RADAR OFF';
     const feedback = this.panel.querySelector<HTMLElement>('#combat-feedback');
     if (feedback) feedback.textContent = performance.now() < this.messageUntil
       ? this.message
@@ -1420,6 +1442,18 @@ export class ArcadeProjectileSystem {
       radar.height = backing;
     }
     const { width, height } = radar;
+    if (!this.radarPower) {
+      const cx0 = width / 2;
+      const cy0 = height / 2;
+      ctx.clearRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(125,255,154,.18)';
+      ctx.beginPath(); ctx.arc(cx0, cy0, Math.min(width, height) * 0.42, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffc56b';
+      ctx.font = `bold ${Math.max(11, width * 0.09)}px ui-monospace, monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('RADAR OFF', cx0, cy0);
+      return;
+    }
     const cx = width / 2;
     const cy = height / 2;
     const radius = Math.min(width, height) * 0.42;

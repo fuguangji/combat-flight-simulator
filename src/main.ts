@@ -34,7 +34,11 @@ import { WarningAudio } from './ui/audio';
 import { EngineAudio } from './ui/engineAudio';
 import { EnvironmentAudio } from './ui/environmentAudio';
 import { CombatAudio } from './ui/combatAudio';
-import { TUTORIAL_CHAPTERS, Tutorial, chapterSteps, type TutorialFlag, type TutorialView } from './ui/tutorial';
+import { emitSound, installAudioUnlock, loadAudioSettings, saveAudioSettings, type AudioSettings } from './ui/audioSettings';
+import {
+  COCKPIT_CONTROL_COCKPIT_ID, TUTORIAL_CHAPTERS, Tutorial, chapterCheckpointCount, chapterSteps,
+  migrateTutorialDoneIds, type TutorialFlag, type TutorialView,
+} from './ui/tutorial';
 import { FreeLook, LOOK_SENSITIVITY } from './ui/look';
 import { TouchControls, isTouchDevice } from './ui/touch';
 import { KeyboardControls } from './ui/input';
@@ -113,6 +117,11 @@ const tutorialCorrectionEl = $<HTMLElement>('tutorial-correction');
 const tutorialQuizEl = $<HTMLElement>('tutorial-quiz');
 const tutorialCalcEl = $<HTMLElement>('tutorial-calc');
 const tutorialFeedbackEl = $<HTMLElement>('tutorial-feedback');
+const tutorialObjectiveEl = $<HTMLElement>('tutorial-objective');
+const tutorialProcedureEl = $<HTMLElement>('tutorial-procedure');
+const tutorialSuccessEl = $<HTMLElement>('tutorial-success');
+const tutorialHoldEl = $<HTMLElement>('tutorial-hold');
+const tutorialDebriefEl = $<HTMLElement>('tutorial-debrief');
 
 function fail(message: string): void {
   errorEl.hidden = false;
@@ -774,6 +783,44 @@ async function boot(): Promise<void> {
   const engineAudio = new EngineAudio();
   const environmentAudio = new EnvironmentAudio();
   const combatAudio = new CombatAudio();
+  // Audio: persisted master/engine/effects/warnings volumes, unlocked by the
+  // first gesture anywhere (not just Start) and resumed on foreground return.
+  let audioSettings: AudioSettings = loadAudioSettings();
+  const applyAudioSettings = (next: AudioSettings): void => {
+    audioSettings = saveAudioSettings(next);
+    audio.setVolumes(audioSettings);
+    engineAudio.setVolumes(audioSettings);
+    environmentAudio.setVolumes(audioSettings);
+    combatAudio.setVolumes(audioSettings);
+    document.querySelectorAll<HTMLInputElement>('[data-audio-volume]').forEach((input) => {
+      const key = input.dataset.audioVolume as keyof Omit<AudioSettings, 'muted'>;
+      input.value = String(Math.round(audioSettings[key] * 100));
+      const out = document.querySelector<HTMLOutputElement>(`[data-audio-output="${key}"]`);
+      if (out) out.textContent = `${Math.round(audioSettings[key] * 100)}%`;
+    });
+    const mute = document.querySelector<HTMLInputElement>('[data-audio-muted]');
+    if (mute) mute.checked = audioSettings.muted;
+  };
+  applyAudioSettings(audioSettings);
+  const unlockAllAudio = (): void => {
+    audio.unlock(); engineAudio.unlock(); environmentAudio.unlock(); combatAudio.unlock();
+  };
+  installAudioUnlock([unlockAllAudio]);
+  document.querySelectorAll<HTMLInputElement>('[data-audio-volume]').forEach((input) => {
+    input.addEventListener('input', () => {
+      const key = input.dataset.audioVolume as keyof Omit<AudioSettings, 'muted'>;
+      applyAudioSettings({ ...audioSettings, [key]: Number(input.value) / 100 });
+    });
+  });
+  document.querySelector<HTMLInputElement>('[data-audio-muted]')?.addEventListener('change', (event) => {
+    applyAudioSettings({ ...audioSettings, muted: (event.target as HTMLInputElement).checked });
+  });
+  document.getElementById('btn-audio-test')?.addEventListener('click', () => {
+    unlockAllAudio();
+    emitSound('decision-height');
+    emitSound('ui-confirm');
+  });
+  window.addEventListener('cfs:incoming-missile', () => emitSound('incoming-warning'));
   const look = new FreeLook();
   const cockpit = mountCockpitShell();
   cockpit.setAircraft(aircraft.key);
@@ -897,7 +944,10 @@ async function boot(): Promise<void> {
     tutorial.setFlag(flag, on);
   };
   const doneChapters = new Set<string>(((): string[] => {
-    try { return JSON.parse(localStorage.getItem('cfs.tutorial.done') ?? '[]') as string[]; } catch { return []; }
+    try {
+      const saved = JSON.parse(localStorage.getItem('cfs.tutorial.done') ?? '[]') as string[];
+      return migrateTutorialDoneIds(Array.isArray(saved) ? saved : []);
+    } catch { return []; }
   })());
   let tutorialChapter = 0;
   const makeTutorial = (chapter: number): Tutorial => {
@@ -919,6 +969,8 @@ async function boot(): Promise<void> {
   let crashedAtMs = 0;
   let transitioning = false;
   const stats = { maxKt: 0, maxG: 0, minAlt: Infinity, preCrashKt: 0 };
+  let wasLanded = false;
+  let prevThrottleForSound = 0;
   const autopilot = { enabled: false, mode: 'hold' as 'hold' | 'follow' | 'autoland', targetId: null as string | null, targetAltitude: 3000, targetHeading: 0, throttle: 0.55, altitudeGain: 0.00018, pitchDamping: 0.62, rollGain: 0.9, headingGain: 0.22, yawDamping: 0.14, stickOverride: false, lastStickInputAt: 0, throttleManual: false, lastThrottleInputAt: 0 };
   // ---- autoland (blind landing): flies the active LANDING GUIDE approach down to touchdown ----
   let landingGuidance: LandingGuidance | null = null;
@@ -1120,7 +1172,7 @@ async function boot(): Promise<void> {
         btn.type = 'button';
         btn.className = 'ghost tutorial-quiz-choice';
         btn.textContent = choice;
-        btn.addEventListener('click', () => { tutorial.answerQuiz(i); });
+        btn.addEventListener('click', () => { const r = tutorial.answerQuiz(i); emitSound(r.correct ? 'tutorial-step' : 'tutorial-wrong'); });
         nodes.push(btn);
       });
     } else {
@@ -1135,7 +1187,7 @@ async function boot(): Promise<void> {
       submit.type = 'button';
       submit.className = 'primary';
       submit.textContent = '作答';
-      const answer = (): void => { tutorial.answerQuiz(Number(input.value)); };
+      const answer = (): void => { const r = tutorial.answerQuiz(Number(input.value)); emitSound(r.correct ? 'tutorial-step' : 'tutorial-wrong'); };
       submit.addEventListener('click', answer);
       input.addEventListener('keydown', (e) => {
         e.stopPropagation();
@@ -1147,10 +1199,36 @@ async function boot(): Promise<void> {
     tutorialQuizEl.replaceChildren(...nodes);
   };
 
+  let tutorialPrevStepId: string | null = null;
+  let tutorialPrevErrors = 0;
   const renderTutorial = (v: TutorialView): void => {
     const chapter = TUTORIAL_CHAPTERS[tutorialChapter];
     tutorialView = v;
-    tutorialChapterEl.textContent = `第 ${tutorialChapter + 1} 章 · ${chapter.title}`;
+    if (v.stepId !== tutorialPrevStepId) {
+      if (tutorialPrevStepId !== null && !v.done) emitSound('tutorial-step');
+      tutorialPrevStepId = v.stepId;
+      window.dispatchEvent(new CustomEvent('cfs:cockpit-highlight', {
+        detail: { id: v.highlightControl ? COCKPIT_CONTROL_COCKPIT_ID[v.highlightControl] : null },
+      }));
+    }
+    if (v.stats.errors > tutorialPrevErrors) emitSound('tutorial-wrong');
+    tutorialPrevErrors = v.stats.errors;
+    tutorialObjectiveEl.hidden = !v.objective;
+    tutorialObjectiveEl.textContent = v.objective ? `目標：${v.objective}${v.why ? `（${v.why}）` : ''}` : '';
+    tutorialProcedureEl.hidden = v.procedure.length === 0;
+    const procSig = v.procedure.join('|');
+    if (tutorialProcedureEl.dataset.sig !== procSig) {
+      tutorialProcedureEl.dataset.sig = procSig;
+      tutorialProcedureEl.replaceChildren(...v.procedure.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+    }
+    tutorialSuccessEl.hidden = !v.success;
+    tutorialSuccessEl.textContent = v.success ? `成功標準：${v.success}` : '';
+    tutorialHoldEl.hidden = !(v.holdSeconds > 0 && !v.done);
+    tutorialHoldEl.textContent = v.holdSeconds > 0
+      ? `保持穩定 ${v.heldSeconds.toFixed(1)} / ${v.holdSeconds.toFixed(0)} 秒` : '';
+    tutorialDebriefEl.hidden = !v.debrief;
+    tutorialDebriefEl.textContent = v.debrief ? v.debrief.join('　') : '';
+    tutorialChapterEl.textContent = `第 ${tutorialChapter + 1} 課 · ${chapter.title}`;
     tutorialStepEl.textContent = v.done ? '完成' : `${v.index + 1} / ${v.total}`;
     tutorialTitleEl.textContent = v.title;
     tutorialHintEl.textContent = touchMode ? v.touchHint : gamepadConnected ? v.gamepadHint : v.hint;
@@ -1172,7 +1250,7 @@ async function boot(): Promise<void> {
     renderCalculator(v.calculator);
     const hasNext = tutorialChapter < TUTORIAL_CHAPTERS.length - 1;
     tutorialNextBtn.hidden = !(v.kind === 'read' || (v.done && hasNext));
-    tutorialNextBtn.textContent = v.kind === 'read' ? '下一頁 ▶（Enter）' : `下一章：${TUTORIAL_CHAPTERS[tutorialChapter + 1]?.title ?? ''} ▶`;
+    tutorialNextBtn.textContent = v.kind === 'read' ? '下一頁 ▶（Enter）' : `下一課：${TUTORIAL_CHAPTERS[tutorialChapter + 1]?.title ?? ''} ▶`;
     // Persist where the pilot is so the chapter page can offer 繼續/重看.
     try {
       localStorage.setItem('cfs.tutorial.progress', JSON.stringify({
@@ -1537,6 +1615,7 @@ async function boot(): Promise<void> {
         setMode('paused');
       }
       showOverlay('mission');
+      emitSound(succeeded ? 'mission-complete' : 'mission-failed');
     }, 1400);
   };
 
@@ -1606,15 +1685,15 @@ async function boot(): Promise<void> {
       const card = document.createElement('article');
       card.className = 'selection-card';
       const title = document.createElement('h3');
-      title.textContent = `第 ${i + 1} 章　${chapter.title}${doneChapters.has(chapter.id) ? '　✓' : ''}`;
+      title.textContent = `第 ${i + 1} 課　${chapter.title}${doneChapters.has(chapter.id) ? '　✓' : ''}`;
       const desc = document.createElement('p');
       desc.textContent = chapter.summary;
       const note = document.createElement('small');
-      note.textContent = `${chapter.en} · ${chapterSteps(chapter, { afterburner: aircraft.hasAfterburner, touch: touchMode }).length} 個步驟`;
+      note.textContent = `${chapter.en} · ${chapterSteps(chapter, { afterburner: aircraft.hasAfterburner, touch: touchMode }).length} 步 · ${chapterCheckpointCount(chapter)} 個檢查點`;
       const go = document.createElement('button');
       go.type = 'button';
       go.className = i === 0 ? 'primary' : 'ghost';
-      go.textContent = doneChapters.has(chapter.id) ? '再練一次' : '開始本章';
+      go.textContent = doneChapters.has(chapter.id) ? '再練一次' : '開始本課';
       go.addEventListener('click', () => {
         enterImmersive();
         startTutorial(i);
@@ -1650,6 +1729,8 @@ async function boot(): Promise<void> {
   const canLook = (): boolean => mode === 'flying' || mode === 'crashed';
   stage.addEventListener('click', (event) => {
     if (touchMode || !canLook() || document.pointerLockElement === stage) return;
+    // A click that just pressed a physical cockpit control must not also lock the mouse.
+    if (performance.now() - lastCockpitInteractAt < 500) return;
     if (event.target instanceof HTMLElement && event.target.closest('button, input, summary, a')) return;
     try {
       const request = stage.requestPointerLock();
@@ -1849,6 +1930,12 @@ async function boot(): Promise<void> {
   window.addEventListener('cfs:landing-approach-state', (e) => {
     setTutorialFlag('landingGuide', Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active));
   });
+  window.addEventListener('cfs:cockpit-control', (e) => {
+    const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+    if (id) tutorial.noteControl(id);
+  });
+  let lastCockpitInteractAt = -Infinity;
+  window.addEventListener('cfs:cockpit-interacted', () => { lastCockpitInteractAt = performance.now(); });
   tutorialNextBtn.addEventListener('click', () => advanceTutorial());
 
   document.addEventListener('visibilitychange', () => {
@@ -2057,6 +2144,12 @@ async function boot(): Promise<void> {
         } else if (mode === 'flying' && !landingGuidance && (lastAutolandStatus === 'armed' || lastAutolandStatus === 'locked')) {
           publishAutoland('off', '');
         }
+        if (snap.landed && !wasLanded) emitSound('touchdown');
+        wasLanded = snap.landed;
+        if (mode === 'flying' && ((prevThrottleForSound < 0.98 && c.throttle >= 0.98) || (prevThrottleForSound > 0.02 && c.throttle <= 0.02))) {
+          emitSound('throttle-detent');
+        }
+        prevThrottleForSound = c.throttle;
         if (tutorialOn && mode === 'flying') {
           renderTutorial(tutorial.update(snap));
           if (look.active) tutorial.note('look');

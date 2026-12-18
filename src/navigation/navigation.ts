@@ -58,6 +58,8 @@ export class NavigationDisplay {
       body[data-show-map="0"][data-show-nav="0"] #navigation-display { display:none; }
       body[data-mode="menu"] #navigation-display,body[data-mode="loading"] #navigation-display,body[data-mode="paused"] #navigation-display { display:none; }
       body[data-mode="menu"] #landing-guidance-ui,body[data-mode="loading"] #landing-guidance-ui,body[data-mode="paused"] #landing-guidance-ui { display:none; }
+      /* 飛行中導航/進場資訊改顯示在實體 MFD，懸浮面板不顯示也不攔截 */
+      body[data-mode="flying"] #navigation-display,body[data-mode="flying"] #landing-guidance-ui { display:none !important; pointer-events:none !important; }
     `;
     document.head.append(style);
     this.root = document.createElement('div');
