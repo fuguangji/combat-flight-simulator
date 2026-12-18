@@ -2,7 +2,7 @@
 
 瀏覽器內的虛構高速航空器飛行與空中對抗模擬引擎：Rust/WebAssembly 物理、固定 30 Hz 物理步長、60 FPS 以上的插值渲染、WebGPU 為主並以 WebGL 2 後備，第一人稱駕駛艙。
 
-> **狀態：可玩的完整版本（16 機型、AI 航空器、導彈與反制系統、機場／航艦降落、外接 API；驗證範圍見「驗證狀況」）**
+> **狀態：可玩的完整版本（16 機型、逐機型 traits 與機炮、逐彈種導引、莢艙與逐掛點裝備選配、7 關故事戰役、AI 航空器、反制系統、機場／航艦降落、外接 API；驗證範圍見「驗證狀況」）**
 
 ## Scripting API
 
@@ -18,8 +18,12 @@ npm install          # 依 package-lock.json 安裝固定版本
 npm run dev          # 先編譯 WASM，再啟動 Vite
 ```
 
-開啟後先看到**主頁**（背景是緩慢環繞城市的攝影機），按「起飛」或 `Enter` / 空白鍵開始。
-操作：`↑/↓` 俯仰（↓ = 拉桿抬頭）、`←/→` 滾轉、`A/D` 方向舵、`W/S` 油門；`B` 顯示雷達、點選空中／地面目標並鎖定、`Tab` 切換，`F` 發射已配置裝備（受最小／最大射程限制），按住 `G` 射擊機砲，`X` 施放干擾絲（反雷達導引）、`Z` 施放熱焰彈（反紅外線導引）；飛行中 AI 會定期發射訓練導彈，來襲時儀表板會警告並顯示反制存量；雷達的機場／航艦降落信標可啟用進場導引，HUD 與導航面板會顯示 LOC、G/S 和修正提示；按住滑鼠左鍵拖曳或觸控拖曳可環顧，放開後保持視角，`C` / 中鍵手動回正；駕駛艙儀表板可操作裝備及自動駕駛；`Esc`/`P` 暫停、`R` 重新開始。主頁「機庫／機型介紹」可閱讀與選擇機型，「裝備設定」可配置任務裝備。墜毀後會顯示結算卡（原因、飛行時間、撞擊速度、最大過載）。
+開啟後先看到**主頁**（背景是緩慢環繞城市的攝影機），六個入口各司其職：**起飛／自由飛行、任務、機庫（選機＋模型圖鑑分頁）、裝備、教學、設定（顯示面板＋操作說明）**。按「起飛」或 `Enter` / 空白鍵開始自由飛行。
+操作：`↑/↓` 俯仰（↓ = 拉桿抬頭）、`←/→` 滾轉、`A/D` 方向舵、`W/S` 油門；`B` 顯示雷達、點選空中／地面目標並鎖定、`Tab` 切換目標，`F` 發射目前選用彈種（受最小／最大射程與逐彈種鎖定條件限制），`Q` 切換已掛載彈種，按住 `G` 射擊機砲（型式與彈藥依機型與裝備頁選配），`X` 施放干擾絲（反雷達／雙模尋標頭）、`Z` 施放熱焰彈（反紅外／雙模）；飛行中 AI 會定期發射訓練導彈，來襲時儀表板會警告並提示該用哪種反制；雷達的機場／航艦降落信標可啟用進場導引，HUD 與導航面板會顯示 LOC、G/S 和修正提示；點擊畫面鎖定滑鼠環顧（或觸控拖曳），`C` / 中鍵回正；駕駛艙儀表板可操作裝備及自動駕駛；`Esc`/`P` 暫停、`R` 重新開始。墜毀後會顯示結算卡（原因、飛行時間、撞擊速度、最大過載）。
+
+**裝備頁**逐掛點選配飛彈與莢艙（電戰／標定／偵照／副油箱），並設定機炮彈藥與干擾絲／熱焰彈存量；重量、阻力、燃油折入物理，超淨負載或超 MTOW 無法起飛。選配依機型保存在本機（`cfs.loadout.v2.<機型>`），自由飛行與任務都原樣帶入。
+**任務模式**是原創虛構戰役《霧海航路》（凜冬航路同盟對灰燼公約，2 章 7 關）：轟炸地面目標、擊落指定敵機、護送友機三類（末關混合）。每關有劇情簡報、建議機型／裝備提示與時限；出擊尊重裝備頁選配，也可在簡報一鍵套用建議機型與配裝。飛行中左上任務面板顯示目標進度（如「擊落 2/4」）、最近目標／護送對象距離與剩餘時間；結算畫面顯示結果、時間、命中／擊落／發射統計，完成解鎖下一關（進度存 `cfs.campaign.v1`），墜毀／護送對象被擊落／超時判失敗並可重試，成功可直接進下一關。
+逐機型特色、機炮、莢艙與逐彈種導引原理對照表見 [docs/AIRCRAFT-AND-WEAPONS.md](docs/AIRCRAFT-AND-WEAPONS.md)。
 網址加 `?backend=webgl2` 可強制使用 WebGL 2（用來比較兩個後端）。
 
 其他指令：`npm test`（TS 測試，含 WASM 整合測試）、`npm run test:rust`（Rust 單元測試）、`npm run typecheck`、`npm run build`。
@@ -28,7 +32,7 @@ npm run dev          # 先編譯 WASM，再啟動 Vite
 
 1. 建立 **Public** repository `combat-flight-simulator`，把本專案 push 到 `main`。
 2. 到 **Settings → Pages → Build and deployment → Source**，選 **GitHub Actions**（只需做一次，這一步無法由 workflow 代勞）。
-3. 之後每次 push 到 `main`，`.github/workflows/deploy.yml`（唯一 workflow）會依序執行：Node 24 + npm 快取 → `npm ci`（依已提交的 `package-lock.json`）→ 產生視覺資產 → Rust 測試（`cargo test --locked`）→ 編譯 WASM → 型別檢查 → 全部 TS 測試（含 WASM 整合、駕駛艙版面與反制測試）→ Vite 建置（`VITE_BASE=/<repo 名稱>/`）→ 部署。Pull Request 跑同一套檢查但不部署。
+3. 之後每次 push 到 `main`，`.github/workflows/deploy.yml`（唯一 workflow）會依序執行：Node 24（`actions/setup-node@v4`，無 npm 快取）→ 安裝 JS 依賴（有 `package-lock.json` 時 `npm ci`，否則 `npm install`）→ 產生視覺資產 → `rustup target add wasm32-unknown-unknown` → Rust 測試（`cargo test --manifest-path wasm/physics-engine/Cargo.toml`，無 `--locked`）→ 編譯 WASM → 型別檢查（`npx tsc --noEmit`）→ 全部 TS 測試（`npx vitest run`，含 WASM 整合）→ Vite 建置（`VITE_BASE=/<repo 名稱>/`）→ 上傳 Pages artifact 並部署。Pull Request 跑同一套檢查但不部署。
 4. `deploy` job 依賴 `build` job，任何一步失敗都不會執行部署，所以上一次成功的版本不會被覆蓋。Pull Request 只跑建置與測試，不部署。
 
 網址是 `https://fuguangji.github.io/combat-flight-simulator/`。
@@ -55,10 +59,12 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 | `src/physics` | 快照格式、插值緩衝區、worker 用戶端 |
 | `src/rendering` | `Renderer` 介面、WebGPU / WebGL 2 後端、測試場景、動態解析度 |
 | `src/cockpit` | 駕駛艙攝影機、姿態計算、HUD、實體化座艙控制 |
-| `src/combat` | 戰鬥模擬：導彈飛行／導引、干擾絲與熱焰彈反制、AI 目標、雷達接觸 |
+| `src/combat` | 戰鬥模擬：逐彈種尋標頭狀態機與導引律（`guidance/`）、機炮型錄、干擾絲與熱焰彈反制、AI 目標、雷達接觸、任務接觸點生成 |
+| `src/ui` | 主頁六入口導覽（`mainNav.ts`）、裝備頁（`loadoutPage.ts`）、戰役定義／目標判定／進度（`missions.ts`）、教學、輸入、音效 |
+| `docs/AIRCRAFT-AND-WEAPONS.md` | 逐機型 traits／機炮、莢艙、逐彈種導引原理對照表 |
 | `src/cockpit/layout.ts` | 駕駛艙版面單一來源（座標、keep-out、間距，附測試） |
 | `src/encyclopedia` | Three.js 程序化 3D 機型與虛構裝備圖鑑模型 |
-| `src/aircraft` | 機型：`data/*.json`（駕駛艙＋物理參數）、`AircraftDefinition` / `AircraftRegistry`（驗證與註冊） |
+| `src/aircraft` | 機型：`data/*.json`（駕駛艙＋物理參數）、`AircraftDefinition` / `AircraftRegistry`、逐機型 traits（`traits.ts`）、莢艙（`pods.ts`）、逐掛點裝備選配（`loadoutSelection.ts`） |
 | `src/networking` | 多人協定草案與 `NetworkClient` 介面（第一版為離線實作） |
 | `docs/PHYSICS.md` | 座標系、方程式、參數單位與假設 |
 
@@ -73,7 +79,7 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 ## 驗證狀況（請先讀）
 
-> 2026-12-18 本輪更新在本機執行：`npm run typecheck` 通過；`npm test` 187 通過、14 跳過（跳過者為需 WASM 產物的整合測試）；`npx vite build` 通過；駕駛艙版面以座標／不重疊單元測試驗證，**未做 headless 截圖目視確認**。本機環境沒有 Rust 工具鏈，`npm run test:rust` 與 WASM 建置由 GitHub Actions 在 push 後執行（Rust 測試 → 編譯 WASM → 型別檢查 → TS 測試 → Vite 建置 → 部署），結果以 Actions 最新工作流程為準。
+> 2026-12-18 本輪更新（逐彈種導引、莢艙、機炮、traits、主頁／裝備頁、任務戰役）在本機執行：`npm run typecheck` 通過；`npm test` 268 通過、14 跳過（39 個測試檔通過、1 檔跳過；跳過者為需 WASM 產物的整合測試，本機無 Rust）；`npx vite build` 通過。任務判定、解鎖鏈、進度持久化與建議配裝以單元測試驗證，**畫面未目視確認**（未做 headless 截圖或實機飛行）。本機環境沒有 Rust 工具鏈，`npm run test:rust` 與 WASM 建置由 GitHub Actions 在 push 後執行，結果以 Actions 最新工作流程為準。
 
 ## 已知問題與限制
 
@@ -88,7 +94,8 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 - `package.json` 版本範圍為 `^`，但已附 `package-lock.json`，CI 依 lockfile 安裝。
 - 尚無遮蔽剔除（Occlusion Culling）、LOD、glTF 載入、可碰撞高度場及地形分區：場景仍有 4000 個固定障礙實例；地面已加入以世界座標生成的無邊界程序化地貌陰影，但高度目前不參與物理碰撞。
 - 新手教學只偵測狀態（不會替你重置位置）；中途墜毀按 R 重來會從第 1 步開始。
-- 戰鬥系統是離線的虛構訓練玩法：導彈射程依規格表縮放（1 km = 100 m）後套用最小／最大射程，極速為 Mach × 295 m/s 並上限 1600 m/s（Astraea-1 的 Mach 6 因此被 clamp）；反制判定為每枚誘餌一次機率擲骰，抗干擾率依彈種。地面站點可被摧毀並留下撞擊痕跡；不會改變地形網格、高度場或飛行碰撞。來襲訓練導彈命中玩家只顯示訊息，不會墜毀。
+- 戰鬥系統是離線的虛構遊戲玩法：導彈射程依規格表縮放（1 km = 100 m）後套用最小／最大射程，極速為 Mach × 295 m/s 並上限 1600 m/s（Astraea-1 的 Mach 6 因此被 clamp）；反制判定為每枚誘餌一次機率擲骰，抗干擾率依彈種與尋標頭階段。地面站點可被摧毀並留下撞擊痕跡；不會改變地形網格、高度場或飛行碰撞。來襲導彈命中玩家只顯示訊息，不會墜毀（任務失敗仍以墜毀／護送對象被擊落／超時判定）。
+- 任務戰役：敵機／地面目標／護送對象依任務定義在跑道前方空域生成（不是固定地圖座標的劇情地點），護送對象沿直線航線飛往會合點並在該處盤旋；敵機以攔截／巡航 AI 飛行並定期對玩家或護送對象發射導彈。任務中途離開（回主頁）不保存任務內進度；解鎖與最佳時間保存在本機 localStorage。帶錯類別裝備（例如轟炸任務只帶空對空彈）可能無法完成目標，簡報有建議配裝可一鍵套用。
 
 ## 進度與下一步
 
@@ -101,17 +108,27 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 | 5 飛機模型與駕駛艙 | 部分：16 架程序化 3D 模型＋實體化座艙（MFD、開關列、AP 旋鈕、圓儀表、油門，版面有座標測試）；各機型共用座艙幾何、只差版型／配色／開關造型 |
 | 6 飛行場景 | 部分：程序化地形（海洋／河流／沙漠／積雪）、機場與航艦、實例化建築；地形高度不參與碰撞 |
 | 7 多人介面 | 僅協定草案與 `NetworkClient` 介面 |
-| 8 裝備互動 | 完成：10 種飛彈依規格表（導引、射程、極速、彈頭、過載、尺寸）、彈藥／冷卻／射程包絡、命中傷害 |
-| 9 AI 航空器 | 完成：3 架 AI 以 WASM 物理飛行（巡航／編隊）、被擊落後自機場重新派遣、會施放反制誘餌、定期對玩家發射訓練導彈 |
+| 8 裝備互動 | 完成：10 種飛彈逐彈種導引狀態機（LOAL/LOBL 紅外、數據鏈中段＋主動末端、雷射照射、反輻射＋座標記憶、GPS 座標滑翔、掠海雙模、SARH→主動）、射程包絡與鎖定條件、逐機型機炮、莢艙、逐掛點選配（重量／阻力／燃油入物理、Q 切換彈種） |
+| 9 AI 航空器 | 完成：AI 以 WASM 物理飛行（自由飛行巡航／編隊、被擊落後自機場重新派遣；任務中依定義生成攔截／巡航敵機與航線護送機、不重生）、會施放反制誘餌、定期對玩家（護送任務交替對護送對象）發射導彈 |
 | 10 雷達與目標資訊 | 世界座標訓練接觸點、雷達範圍／靈敏度、目標選取與鎖定 |
-| 11 空中對抗與任務模式 | 部分：訓練目標、鎖定／發射、導彈飛行（比例導引、尋標頭視角、推力／阻力、g 限制、loft／掠海／頂攻／滑翔彈道）、干擾絲／熱焰彈反制；尚無任務框架與勝負結算 |
-| 12 多機型 | 完成：JSON 機型定義＋註冊表、16 種機型、獨立機庫介紹與選擇頁 |
+| 11 空中對抗與任務模式 | 完成：訓練目標、鎖定／發射、逐彈種導引與彈道（loft／掠海／頂攻／滑翔）、干擾絲／熱焰彈反制；故事戰役 2 章 7 關（轟炸／擊落／護送＋混合末關）、簡報、目標判定、結算、解鎖鏈與本機進度持久化 |
+| 12 多機型 | 完成：JSON 機型定義＋註冊表、16 種機型、逐機型 traits（匿蹤 RCS／DAS／內建電戰／超巡／向量推力／可變後掠／艦載容忍／裝甲／熱限制）實際生效、機庫（選機＋圖鑑分頁） |
 | 13 遠距場景生成 | 部分：程序化建築分布擴展至世界中心 ±40 km，遠距霧化尺度延後至 55 km |
 | 14 外接函式 | 完成：FighterController 1.2.0（`docs/API.md`），可於瀏覽器內建立／控制外部航空器、讀遙測與雷達 |
 
-下一階段建議：① 任務框架、目標條件及勝負結算；② 地面撞擊痕跡變成可保存、可影響地表高度與碰撞的地形變形；③ glTF + Meshopt 載入與地形分區／LOD；④ 各機型座艙幾何差異化；⑤ 再評估多人同步。
+下一階段建議：① 地面撞擊痕跡變成可保存、可影響地表高度與碰撞的地形變形；② glTF + Meshopt 載入與地形分區／LOD；③ 各機型座艙幾何差異化；④ 戰役擴充（更多章節、任務內檢查點）；⑤ 再評估多人同步。
 
 ## 變更紀錄
+
+### 逐彈種導引、莢艙與機炮差異、traits、主頁去重、裝備頁與任務戰役（2026-12-18）
+
+- **逐彈種導引原理**：10 種飛彈各有尋標頭狀態機（`src/combat/guidance/seekerState.ts`：searching／midcourse／terminal／memory／designation-lost／coordinate／ballistic）與獨立導引律模組——Stellarine-17 影像紅外 LOAL（可先射後鎖、離軸 90°）、Thornsting-5 雙色紅外 LOBL（必須先鎖定、熱源距離限制）、Bolide-88 慣性＋數據鏈中段／主動雷達末端、Rimefang-12 第三方數據鏈（A 發射 B 引導，ECCM 強）、Emberfall-9 半主動雷射持續照射（中斷即彈道飛行）、Stormlance-66 被動反輻射＋GPS 座標記憶（目標關機打記憶點）、Maelstrom-33 GPS 巡航＋掠海雙模末端、Astraea-1 極音速滑翔座標＋末端尋標、Anvilfall-20 純 GPS/INS 座標滑翔、Emberwing-54 SARH 巡航轉主動末端。發射鎖定條件、誘餌易受性（中段／座標階段不受誘偏）、抗干擾率逐彈種不同。對照表見 [docs/AIRCRAFT-AND-WEAPONS.md](docs/AIRCRAFT-AND-WEAPONS.md)。
+- **莢艙**（`src/aircraft/pods.ts`）：電戰（敵鎖定壓縮＋脫鎖率）、標定（對地鎖定距離 ×1.45、精度 ×1.35）、偵照（雷達 ×1.5）、副油箱（+1400 kg 燃油），各有重量／阻力／容量與掛點相容規則，效果與內建電戰／DAS 疊加結算。
+- **機炮差異**（`src/combat/cannonCatalog.ts`）：逐機型口徑／管數／射速／初速／散布／傷害／彈藥量；Brontide-97 30 mm 七管旋轉炮 3900 發/分，Helios Keep-37 五挺 70 mm 同步齊射。裝備頁可調整攜帶彈藥量。
+- **逐機型 traits**（`src/aircraft/traits.ts`）：匿蹤 RCS（Umbra-35 0.08、Aquila-22 0.12 m²）、DAS、Revenant-3 內建電戰、超音速巡航、向量推力、Foehn-4 可變後掠翼排程、艦載降落容忍、裝甲 HP／減傷、熱限制、雷達係數——全部接進感測／物理／降落／傷害模型，玩家與 AI 共用。逐機型對照表見 docs。
+- **主頁去重**：六個入口（起飛／任務／機庫／裝備／教學／設定）由 `src/ui/mainNav.ts` 資料產生，一個目的地一個入口；機庫整合選機與模型圖鑑分頁，操作說明與顯示面板開關併入設定頁，移除重複的機型下拉與獨立圖鑑入口。
+- **裝備頁逐掛點選配**（`src/aircraft/loadoutSelection.ts`、`src/ui/loadoutPage.ts`）：內彈艙（匿蹤型）／翼下／莢艙掛點逐點選飛彈與莢艙，含掛點重量與類別限制、容量、淨負載／MTOW 檢查、推重比與極速估計；選配經 `dataset.loadout` 進飛行（彈藥數、莢艙效果、機炮彈藥、反制存量、物理重量／阻力／燃油），`Q` 切換彈種，依機型持久化（`cfs.loadout.v2.<機型>`，舊存檔自動遷移）。
+- **任務戰役**（`src/ui/missions.ts`）：原創虛構故事《霧海航路》2 章 7 關——霧海初哨（擊落 2）、港灣鐵幕（轟炸 3 站點）、白色航線（護送）、雲嶺截擊（擊落 4）、灰燼炮台（轟炸 4 陣地）、夜潮護航（護送）、黎明航路（護送＋擊落 3 王牌）。任務真的生成敵機（指定機型、攔截／巡航 AI、`configureContactAircraft` 綁 traits）、地面站點與護送機＋航線；敵機定期對玩家／護送對象發射導彈，護送機被擊落判失敗。簡報含劇情、建議機型／裝備；出擊尊重裝備頁選配，或一鍵套用建議機型與配裝。飛行中任務面板顯示目標進度、距離與剩餘時間；結算顯示結果／時間／命中／擊落／發射數，完成解鎖下一關並持久化（`cfs.campaign.v1`，損壞存檔自動回退），失敗可重試、成功可直接進下一關。目標判定抽成純函式狀態機並有單元測試；自由飛行不受影響。
 
 ### 規格表同步、重新命名、駕駛艙重配置與反制系統（2026-12-18）
 - **英文重新命名**（中文名保留，舊 key/id 留別名，存檔選擇與 `?aircraft=` 連結不失效）：戰機 Crotalus-21、Pelagia-9、Acantha-15、Umbra-35、Borealis-7、Bastion-99、Accipiter-16、Revenant-3、Brontide-97、Aquila-22、Foehn-4、Sirocco-8、Pallas-S、Vespa-18、Noctua-12、Helios Keep-37；飛彈 Stellarine-17、Bolide-88、Emberfall-9、Maelstrom-33、Thornsting-5、Stormlance-66、Astraea-1、Rimefang-12、Anvilfall-20、Emberwing-54。對應關係：16 架與規格表逐一同序對應（原 generic-fighter/light-trainer/heavy-interceptor/aether-vector/stratos-guardian 檔分別為第 1–5 型，其餘檔名與舊名相同）；10 種飛彈與規格表同序對應。資料檔名與 guidance 模組檔名保留舊名，key/id/顯示名全數更新。

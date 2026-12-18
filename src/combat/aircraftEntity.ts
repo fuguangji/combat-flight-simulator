@@ -1,12 +1,13 @@
 import { attitudeFromQuat } from '../cockpit/camera';
 import { clamp, quatMultiply, type Quat, type Vec3 } from '../core/math';
 import type { AircraftDefinition } from '../aircraft/registry';
+import { resolveAircraftEffects } from '../aircraft/pods';
 import { PhysicsClient, type ControlInput } from '../physics/PhysicsClient';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { sampleTerrain } from '../terrain/procedural';
 
 const wrapPi = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
-export type AIFlightBehavior = 'cruise' | 'formation';
+export type AIFlightBehavior = 'cruise' | 'formation' | 'route' | 'intercept';
 
 export class CombatAircraftEntity {
   private readonly physics = new PhysicsClient();
@@ -25,6 +26,8 @@ export class CombatAircraftEntity {
     private readonly avoidanceReliability = 0.82,
     readonly behavior: AIFlightBehavior = 'cruise',
     groundLevel: number | null = null,
+    /** Destination for `route` behaviour (mission escort); orbits it on arrival. */
+    private readonly routeDestination: Vec3 | null = null,
   ) {
     this.center = [...position];
     this.takeoffGroundLevel = groundLevel;
@@ -40,7 +43,7 @@ export class CombatAircraftEntity {
       0,
       -Math.cos(this.heading) * this.initialSpeed,
     ] : [0, 0, 0];
-    await this.physics.start(wasmUrl, aircraft.toPhysicsArray(), {
+    await this.physics.start(wasmUrl, aircraft.toPhysicsArray(resolveAircraftEffects(aircraft.key).physicsOverrides), {
       initialState: { position: [...this.center], velocity, orientation },
       groundLevel: this.takeoffGroundLevel ?? undefined,
     });
@@ -76,7 +79,15 @@ export class CombatAircraftEntity {
       this.center[2] - Math.cos(pathAngle) * 2800,
     ];
     let targetAltitude = this.altitude;
-    if (this.behavior === 'formation' && leader) {
+    if (this.behavior === 'route' && this.routeDestination) {
+      // Escort route: fly the leg to the destination, then hold over it.
+      waypoint = [...this.routeDestination];
+      targetAltitude = this.routeDestination[1];
+    } else if (this.behavior === 'intercept' && leader) {
+      // Mission interceptor: close on its assigned target (escort or player).
+      waypoint = [...leader.position];
+      targetAltitude = leader.position[1];
+    } else if (this.behavior === 'formation' && leader) {
       const leaderHeading = Math.atan2(leader.velocity[0], -leader.velocity[2]);
       const rightX = Math.cos(leaderHeading);
       const rightZ = Math.sin(leaderHeading);

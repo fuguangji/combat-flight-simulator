@@ -13,7 +13,7 @@
     <canvas id="hud"></canvas>
     <pre id="status"></pre>
     <div id="help">
-      ↑/↓ 俯仰（↓ 拉桿抬頭） · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · F 導彈 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標 · V 飛行資料 / M 系統 / B 感測器 · 1 / 2 / 3 同功能 · 點擊鎖定滑鼠環顧 · 滾輪縮放 · C 回正 · Esc 暫停 · R 重新開始
+      ↑/↓ 俯仰（↓ 拉桿抬頭） · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · F 導彈 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標 · V 飛行資料 / M 系統 / B 感測器 · 1 / 2 / 3 同功能 · 點擊鎖定滑鼠環顧 · 滾輪縮放 · C 回正 · Esc 暫停 · R 重新開始
     </div>
 
     <!-- 主頁 -->
@@ -24,18 +24,40 @@
         <p class="tagline">
           第一人稱飛行模擬 / First-person flight simulator。Rust / WebAssembly 6 自由度物理、30 Hz 固定步長、60 FPS 以上插值渲染，WebGPU 為主、WebGL 2 後備。
         </p>
-        <div class="actions">
-          <button id="btn-start" class="primary" disabled>載入中… / LOADING…</button>
-          <button id="btn-tutorial" class="ghost" disabled>新手教學 / TUTORIAL</button>
-          <button id="btn-howto" class="ghost" aria-expanded="false" aria-controls="howto">操作說明 / CONTROLS</button>
-          <button id="btn-hangar" class="ghost">機庫／機型介紹 / HANGAR</button>
-          <button id="btn-equipment" class="ghost">裝備設定 / LOADOUT</button>
-          <button id="btn-encyclopedia" class="ghost">詳細圖鑑 / ENCYCLOPEDIA</button>
-        </div>
+        <!-- 導覽由 src/ui/mainNav.ts 的 MAIN_NAV 產生：一個目的地一個入口 -->
+        <nav id="main-nav" class="actions" aria-label="主導覽"></nav>
 
         <section id="hangar-page" class="selection-page" hidden>
-          <div class="page-heading"><p class="eyebrow">AIRCRAFT HANGAR</p><h2>機庫 / AIRCRAFT HANGAR</h2><p>選擇機體，查看獨立介紹與飛行特色 / Select an aircraft and review its flight characteristics.</p></div>
-          <div id="hangar-grid" class="selection-grid"></div>
+          <div class="page-heading"><p class="eyebrow">AIRCRAFT HANGAR</p><h2>機庫 / HANGAR</h2><p>選擇機體並查看介紹；模型圖鑑（機型與飛彈）併入本頁分頁，不再另設入口。</p></div>
+          <div class="page-tabs" role="tablist" aria-label="機庫分頁">
+            <button type="button" role="tab" data-hangar-tab="aircraft" aria-selected="true">機型選擇</button>
+            <button type="button" role="tab" data-hangar-tab="encyclopedia" aria-selected="false">模型圖鑑</button>
+          </div>
+          <div id="hangar-tab-aircraft"><div id="hangar-grid" class="selection-grid"></div></div>
+          <div id="hangar-tab-encyclopedia" hidden>
+            <div class="encyclopedia-layout">
+              <aside class="encyclopedia-sidebar">
+                <label for="encyclopedia-category">資料分類 / CATEGORY</label>
+                <select id="encyclopedia-category">
+                  <option value="aircraft">航空器 / AIRCRAFT</option>
+                  <option value="missiles">飛彈 / MISSILES</option>
+                </select>
+                <div id="encyclopedia-list" class="encyclopedia-list"></div>
+              </aside>
+              <section class="encyclopedia-detail">
+                <div class="encyclopedia-model-wrap"><canvas id="encyclopedia-model" aria-label="可旋轉的 3D 模型檢視器"></canvas><span>DRAG TO ROTATE · SCROLL TO ZOOM</span></div>
+                <h3 id="encyclopedia-title">載入中…</h3>
+                <p id="encyclopedia-description"></p>
+                <p id="encyclopedia-specs" class="encyclopedia-specs"></p>
+                <div class="encyclopedia-extra"><div id="encyclopedia-chart" class="encyclopedia-chart"></div><div id="encyclopedia-parts" class="encyclopedia-parts" aria-label="部位"></div></div>
+              </section>
+            </div>
+          </div>
+          <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
+        </section>
+        <section id="missions-page" class="selection-page" hidden>
+          <div class="page-heading"><p class="eyebrow">CAMPAIGN</p><h2>任務 / MISSIONS</h2><p>原創虛構戰役《霧海航路》：凜冬航路同盟對灰燼公約。完成一關解鎖下一關，進度保存在本機。出擊尊重裝備頁選配，也可在簡報一鍵套用建議機型與配裝。</p></div>
+          <div id="mission-chapters" data-mission-list></div>
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
         <section id="tutorial-page" class="selection-page" hidden>
@@ -44,38 +66,18 @@
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
         <section id="equipment-page" class="selection-page" hidden>
-          <div class="page-heading"><p class="eyebrow">MISSION CONFIGURATION</p><h2>裝備設定 / LOADOUT</h2><p>選擇本次任務的虛構裝備。空對空裝備可鎖定訓練航空器；空對地與海面裝備可攻擊訓練地面站點。</p></div>
-          <div id="loadout-controls" class="selection-card" aria-label="掛載設定"></div>
-          <div id="equipment-grid" class="selection-grid"></div>
-          <button type="button" class="ghost page-back" data-page-back>返回主頁</button>
-        </section>
-        <section id="encyclopedia-page" class="selection-page encyclopedia-page" hidden>
-          <div class="page-heading">
-            <p class="eyebrow">AIRCRAFT & MISSILE ARCHIVE</p>
-            <h2>完整模型圖鑑 / 3D ENCYCLOPEDIA</h2>
-            <p>16 架原創航空器與 10 種虛構裝備（導彈外形）的程序化 3D 模型，附能力雷達圖與部位標示。拖曳旋轉、滾輪縮放。</p>
-          </div>
-          <div class="encyclopedia-layout">
-            <aside class="encyclopedia-sidebar">
-              <label for="encyclopedia-category">資料分類 / CATEGORY</label>
-              <select id="encyclopedia-category">
-                <option value="aircraft">航空器 / AIRCRAFT</option>
-                <option value="equipment">裝備 / EQUIPMENT</option>
-                <option value="missiles">導彈 / MISSILES</option>
-              </select>
-              <div id="encyclopedia-list" class="encyclopedia-list"></div>
-            </aside>
-            <section class="encyclopedia-detail">
-              <div class="encyclopedia-model-wrap"><canvas id="encyclopedia-model" aria-label="可旋轉的 3D 模型檢視器"></canvas><span>DRAG TO ROTATE · SCROLL TO ZOOM</span></div>
-              <h3 id="encyclopedia-title">載入中…</h3>
-              <p id="encyclopedia-description"></p>
-              <p id="encyclopedia-specs" class="encyclopedia-specs"></p>
-              <div class="encyclopedia-extra"><div id="encyclopedia-chart" class="encyclopedia-chart"></div><div id="encyclopedia-parts" class="encyclopedia-parts" aria-label="部位"></div></div>
-            </section>
-          </div>
+          <div class="page-heading"><p class="eyebrow">LOADOUT</p><h2>裝備 / LOADOUT</h2><p>依掛點選配飛彈與莢艙，並設定機炮彈藥與反制存量。重量、阻力與彈藥都會帶進飛行；超限時無法起飛。</p></div>
+          <div id="loadout-root"></div>
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
-        <section id="howto" hidden>
+        <section id="settings-page" class="selection-page" hidden>
+          <div class="page-heading"><p class="eyebrow">SETTINGS</p><h2>設定 / SETTINGS</h2><p>顯示面板開關與操作說明。雷達範圍／靈敏度等座艙設定在飛行中的駕駛艙面板調整。</p></div>
+          <div class="settings-panels" aria-label="顯示面板">
+            <label><input type="checkbox" data-panel-toggle="map" /> 地圖 MAP（M）</label>
+            <label><input type="checkbox" data-panel-toggle="nav" /> 飛行資料 NAV（V）</label>
+            <label><input type="checkbox" data-panel-toggle="radar" /> 雷達 RADAR（B）</label>
+          </div>
+          <section id="howto">
           <table>
             <tr><th>↑ / ↓</th><td>俯仰（↓ = 拉桿，機頭抬起）</td></tr>
             <tr><th>← / →</th><td>滾轉</td></tr>
@@ -83,16 +85,17 @@
             <tr><th>W / S</th><td>油門增加 / 減少</td></tr>
             <tr><th>B / RADAR</th><td>開啟雷達面板；點選接觸點，再按「鎖定」。Tab 可循環切換目標。雷達範圍與靈敏度可在駕駛艙設定。</td></tr>
             <tr><th>F / MISSILE</th><td>先鎖定目標，再按 F 或駕駛艙 MISSILE。空對空／空對地裝備只能攻擊對應類別，並受最小／最大射程限制（規格射程以 1 km = 100 m 縮放）；傷害依彈頭重量，輕型飛彈可能需要多次命中。</td></tr>
-            <tr><th>X / CHAFF · Z / FLARE</th><td>X 施放干擾絲（反雷達／反輻射／雙模尋標頭），Z 施放熱焰彈（反紅外線／雙模）；也可按左下儀表板按鈕。存量依機型配給並有冷卻；來襲訓練導彈會在儀表板警告並提示該用哪一種。AI 航空器被攻擊時也會自動施放誘餌。</td></tr>
-            <tr><th>G / CANNON</th><td>按住 G 持續射擊；駕駛艙 CANNON 按鈕會射出短點放。機砲有 600 發彈藥，需將機首瞄準空中目標。</td></tr>
+            <tr><th>X / CHAFF · Z / FLARE</th><td>X 施放干擾絲（反雷達／反輻射／雙模尋標頭），Z 施放熱焰彈（反紅外線／雙模）；也可按左下儀表板按鈕。存量依機型配給與裝備頁選配並有冷卻；來襲訓練導彈會在儀表板警告並提示該用哪一種。AI 航空器被攻擊時也會自動施放誘餌。</td></tr>
+            <tr><th>Q / STORE</th><td>切換目前選用的已掛載彈種（裝備頁選配的飛彈）；也可按駕駛艙面板的「切換彈種」按鈕。</td></tr>
+            <tr><th>G / CANNON</th><td>按住 G 持續射擊；駕駛艙 CANNON 按鈕會射出短點放。機炮型式與彈藥量依機型與裝備頁選配，需將機首瞄準空中目標。</td></tr>
             <tr><th>地形破壞</th><td>以空對地裝備鎖定橘色地面站點並發射；命中會摧毀站點並留下持續可見的地面撞擊痕跡。訓練目標與命中判定皆為虛構遊戲機制。</td></tr>
-            <tr><th>STORE / 裝備</th><td>發射目前配置的裝備；需先選取並鎖定相符的雷達接觸點。</td></tr>
             <tr><th>AUTO / 自動駕駛</th><td>切換巡航輔助。</td></tr>
             <tr><th>滑鼠</th><td>點擊飛行畫面鎖定滑鼠，移動滑鼠即可環顧；Esc 解除鎖定並暫停。滾輪縮放視角，C 或中鍵回正。只轉動視角，不改變飛機操控軸。</td></tr>
             <tr><th>V / M / B 或 1 / 2 / 3</th><td>切換座艙右側 3D 多功能顯示器：飛行資料、系統狀態、感測器狀態。左側顯示器固定顯示導航地圖。也可操作左側實體 MFD-FLT / MFD-SYS / MFD-SNS 開關。</td></tr>
             <tr><th>C / 滑鼠中鍵</th><td>視角回正</td></tr>
             <tr><th>Esc / P</th><td>暫停</td></tr>
             <tr><th>觸控</th><td>左下四個方向鈕＝▲ 壓機頭 / ▼ 拉機頭 / ◀ ▶ 左右滾轉（按住越久動作越大）、右側滑桿＝油門（頂端＝後燃器）、拖曳畫面＝環顧（放開保持）、右上 ❚❚＝暫停</td></tr>
+            <tr><th>任務模式</th><td>主頁「任務」進入戰役：點關卡看簡報，以目前機型與裝備出擊，或一鍵套用建議配裝。飛行中左上任務面板顯示目標進度、最近目標距離與剩餘時間；完成解鎖下一關，墜毀／護送對象被擊落／超時判失敗，可重試。</td></tr>
             <tr><th>N</th><td>（教學模式）略過目前步驟</td></tr>
             <tr><th>R</th><td>重新開始</td></tr>
           </table>
@@ -100,13 +103,16 @@
             所有畫面上看得到的方塊建築都是實心的：機頭、尾部、翼尖、機腹與垂尾任何一點碰到建築或地面都會墜毀。
             HUD 的 <b>PULL UP</b> 只在「以可用過載拉起仍會撞」時出現；拉得起來時只顯示黃色 TERRAIN。
           </p>
+          </section>
+          <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
         <dl class="spec">
-          <div><dt>機型</dt><dd><select id="aircraft-select" aria-label="選擇機型"></select></dd></div>
+          <div><dt>目前機型（機庫更換）</dt><dd id="spec-aircraft">—</dd></div>
+          <div><dt>目前裝備（裝備頁選配）</dt><dd id="spec-loadout">—</dd></div>
           <div><dt>起始</dt><dd id="spec-start">—</dd></div>
           <div><dt>渲染</dt><dd id="spec-backend">—</dd></div>
         </dl>
-        <p id="aircraft-desc" class="aircraft-desc"></p>
+        <p id="loadout-warning" class="loadout-warning" role="alert" hidden></p>
       </div>
       <p class="foot">按 <kbd>Enter</kbd> 或 <kbd>空白鍵</kbd> 起飛<span class="touch-only">　·　手機：點「起飛」，橫向握持</span></p>
     </main>
@@ -142,6 +148,27 @@
         <div class="actions vertical">
           <button id="btn-restart-crash" class="primary">再飛一次 / FLY AGAIN <kbd>R</kbd></button>
           <button id="btn-home-crash" class="ghost">回主頁 / HOME</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 任務面板（飛行中） -->
+    <aside id="mission-panel" hidden aria-live="polite">
+      <div class="mission-panel-head"><span id="mission-panel-title">任務</span><span id="mission-panel-time"></span></div>
+      <ul id="mission-panel-objectives"></ul>
+      <p id="mission-panel-distance"></p>
+    </aside>
+
+    <!-- 任務結算 -->
+    <div id="mission-result" class="overlay center" hidden role="dialog" aria-label="任務結算">
+      <div class="card">
+        <h2 id="mission-result-title">任務完成</h2>
+        <p id="mission-result-text"></p>
+        <dl id="mission-result-stats" class="stats"></dl>
+        <div class="actions vertical">
+          <button id="btn-mission-next" class="primary">下一關 / NEXT</button>
+          <button id="btn-mission-retry" class="ghost">重試本關 / RETRY</button>
+          <button id="btn-mission-home" class="ghost">回任務頁 / MISSIONS</button>
         </div>
       </div>
     </div>

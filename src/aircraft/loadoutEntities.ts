@@ -105,6 +105,72 @@ export class AircraftEquipmentEntities {
     }
   }
 
+  /**
+   * Per-station stores from the Phase B loadout selection: each entry is one
+   * carried missile/pod. Internal-bay stores are not drawn (bay doors shut);
+   * wing and pod stores get generic sockets along the span / belly.
+   */
+  setStores(
+    definition: AircraftDefinition,
+    stores: readonly { id: string; color: string; stationKind: string }[],
+  ): void {
+    const external = stores.filter((store) => store.stationKind !== 'internal');
+    // Reuse the single-type path for bounds/emitters by seeding an empty
+    // loadout, then add the actual store models into the same root.
+    this.setLoadout(definition, { id: external[0]?.id ?? 'stellarine17', color: external[0]?.color ?? '#ffc56b' }, 'wing', 0);
+    if (external.length === 0) return;
+    this.root.removeFromParent();
+    this.aircraftRoot.updateMatrixWorld(true);
+    const worldBounds = new THREE.Box3().setFromObject(this.aircraftRoot);
+    const inverse = this.aircraftRoot.matrixWorld.clone().invert();
+    const localBounds = new THREE.Box3();
+    for (const x of [worldBounds.min.x, worldBounds.max.x]) {
+      for (const y of [worldBounds.min.y, worldBounds.max.y]) {
+        for (const z of [worldBounds.min.z, worldBounds.max.z]) {
+          localBounds.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(inverse));
+        }
+      }
+    }
+    this.aircraftRoot.add(this.root);
+    const size = localBounds.getSize(new THREE.Vector3());
+    const center = localBounds.getCenter(new THREE.Vector3());
+    const span = Math.max(size.z, 1);
+    const scale = Math.max(0.055, Math.min(0.2, span * 0.018));
+    const wingStores = external.filter((store) => store.stationKind.startsWith('wing'));
+    const podStores = external.filter((store) => store.stationKind === 'pod');
+    const place = (store: { id: string; color: string }, position: THREE.Vector3, index: number): void => {
+      const model = buildWeaponModel(store.id, store.color);
+      model.name = `runtime-store-${store.id}-${index + 1}`;
+      model.scale.setScalar(scale);
+      model.position.copy(position);
+      this.root.add(model);
+      this.entries.push({
+        id: `store-${store.id}-${index + 1}`,
+        kind: 'fictional-store',
+        localPosition: position.clone(),
+        radius: Math.max(0.12, 3.6 * scale),
+      });
+    };
+    wingStores.forEach((store, i) => {
+      const side = i % 2 === 0 ? -1 : 1;
+      const rank = Math.floor(i / 2);
+      place(store, new THREE.Vector3(
+        center.x + (rank - Math.max(0, Math.ceil(wingStores.length / 2) - 1) / 2) * size.x * 0.11,
+        localBounds.min.y - size.y * 0.025,
+        center.z + side * span * (0.34 + rank * 0.045),
+      ), i);
+    });
+    podStores.forEach((store, i) => {
+      const side = i % 2 === 0 ? -1 : 1;
+      const rank = Math.floor(i / 2);
+      place(store, new THREE.Vector3(
+        center.x - size.x * 0.12 - rank * size.x * 0.12,
+        localBounds.min.y - size.y * 0.12,
+        center.z + side * span * 0.12,
+      ), wingStores.length + i);
+    });
+  }
+
   /** Actual world coordinates derived from the live aircraft physics snapshot. */
   getWorldEntities(snapshot: AircraftSnapshot): WorldEquipmentEntity[] {
     const position = new THREE.Vector3(...snapshot.position);

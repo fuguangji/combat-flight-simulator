@@ -96,6 +96,53 @@ export interface AircraftSpecs {
 
 export { AIRCRAFT_KEY_ALIASES } from './aliases';
 
+/**
+ * Runtime adjustments to the JSON physics scalars, produced by the trait and
+ * pod layers (see ./traits.ts and ./pods.ts) and consumed by
+ * `AircraftDefinition.toPhysicsArray`. All fields optional; factors multiply,
+ * deltas add.
+ */
+export interface PhysicsOverrides {
+  /** Added to empty_mass (pod / drop-tank structure), kg. */
+  massKgDelta?: number;
+  /** Added to fuel_capacity (drop tank), kg. */
+  fuelKgDelta?: number;
+  /** Added to cd0 (pod parasite drag). */
+  cd0Delta?: number;
+  /** Multiplies cd_wave (supercruise / swept-wing wave-drag relief). */
+  cdWaveFactor?: number;
+  /** Multiplies induced_k (variable-sweep induced-drag change). */
+  inducedKFactor?: number;
+  /** Multiplies cl_alpha (variable-sweep lift-slope change). */
+  clAlphaFactor?: number;
+  /** Multiplies max_thrust_sl, military power only (supercruise). */
+  milThrustFactor?: number;
+  /** Added to alpha_stall, rad (thrust-vectoring high-alpha tolerance). */
+  alphaStallDeltaRad?: number;
+}
+
+/** Merge override sets: deltas add, factors multiply. */
+export function mergePhysicsOverrides(...sets: readonly PhysicsOverrides[]): PhysicsOverrides {
+  const out: PhysicsOverrides = {};
+  const add = (key: 'massKgDelta' | 'fuelKgDelta' | 'cd0Delta' | 'alphaStallDeltaRad', value?: number): void => {
+    if (value) out[key] = (out[key] ?? 0) + value;
+  };
+  const multiply = (key: 'cdWaveFactor' | 'inducedKFactor' | 'clAlphaFactor' | 'milThrustFactor', value?: number): void => {
+    if (value) out[key] = (out[key] ?? 1) * value;
+  };
+  for (const set of sets) {
+    add('massKgDelta', set.massKgDelta);
+    add('fuelKgDelta', set.fuelKgDelta);
+    add('cd0Delta', set.cd0Delta);
+    add('alphaStallDeltaRad', set.alphaStallDeltaRad);
+    multiply('cdWaveFactor', set.cdWaveFactor);
+    multiply('inducedKFactor', set.inducedKFactor);
+    multiply('clAlphaFactor', set.clAlphaFactor);
+    multiply('milThrustFactor', set.milThrustFactor);
+  }
+  return out;
+}
+
 export class AircraftDataError extends Error {
   constructor(
     readonly source: string,
@@ -251,9 +298,29 @@ export class AircraftDefinition {
     return new AircraftDefinition(o as AircraftJson);
   }
 
-  /** Flat array for the WASM `sim_param_alloc` / `sim_aircraft_commit` pair. */
-  toPhysicsArray(): Float64Array {
-    return Float64Array.from([...this.scalars, ...this.hull]);
+  /**
+   * Flat array for the WASM `sim_param_alloc` / `sim_aircraft_commit` pair.
+   * Optional overrides fold trait / pod effects (supercruise thrust, thrust
+   * vectoring alpha tolerance, drop-tank fuel, pod drag and mass) into the
+   * same scalar layout; omitted fields keep the JSON values untouched.
+   */
+  toPhysicsArray(overrides: PhysicsOverrides = {}): Float64Array {
+    const scalars = [...this.scalars];
+    const adjust = (key: string, fn: (value: number) => number): void => {
+      const index = PHYSICS_KEYS.indexOf(key);
+      if (index >= 0) scalars[index] = fn(scalars[index]);
+    };
+    if (overrides.massKgDelta) adjust('empty_mass', (v) => v + overrides.massKgDelta!);
+    if (overrides.fuelKgDelta) adjust('fuel_capacity', (v) => v + overrides.fuelKgDelta!);
+    if (overrides.cd0Delta) adjust('cd0', (v) => Math.max(0.004, v + overrides.cd0Delta!));
+    if (overrides.cdWaveFactor) adjust('cd_wave', (v) => v * overrides.cdWaveFactor!);
+    if (overrides.inducedKFactor) adjust('induced_k', (v) => v * overrides.inducedKFactor!);
+    if (overrides.clAlphaFactor) adjust('cl_alpha', (v) => v * overrides.clAlphaFactor!);
+    if (overrides.milThrustFactor) adjust('max_thrust_sl', (v) => v * overrides.milThrustFactor!);
+    if (overrides.alphaStallDeltaRad) {
+      adjust('alpha_stall', (v) => Math.min(0.95, v + overrides.alphaStallDeltaRad!));
+    }
+    return Float64Array.from([...scalars, ...this.hull]);
   }
 }
 

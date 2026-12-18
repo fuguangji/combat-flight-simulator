@@ -41,7 +41,7 @@ type Elements = {
 
 /**
  * Self-contained procedural 3D encyclopedia viewer.
- * Aircraft and equipment are original game models (see aircraftModels.ts / weaponModels.ts);
+ * Aircraft and missiles are original game models (see aircraftModels.ts / weaponModels.ts);
  * none of them copies or approximates a real aircraft or weapon.
  */
 export class EncyclopediaViewer {
@@ -83,7 +83,7 @@ export class EncyclopediaViewer {
     this.camera.lookAt(0, 0, 0);
 
     elements.category.addEventListener('change', () => {
-      this.setCategory(elements.category.value === 'missiles' ? 'missiles' : elements.category.value === 'equipment' ? 'equipment' : 'aircraft');
+      this.setCategory(elements.category.value === 'missiles' ? 'missiles' : 'aircraft');
     });
     elements.canvas.addEventListener('pointerdown', (event) => {
       this.dragging = true;
@@ -152,7 +152,7 @@ export class EncyclopediaViewer {
     this.renderer.render(this.scene, this.camera);
   };
 
-  private setCategory(category: 'aircraft' | 'equipment' | 'missiles'): void {
+  private setCategory(category: 'aircraft' | 'missiles'): void {
     this.elements.category.value = category;
     this.elements.list.replaceChildren();
     if (category === 'aircraft') {
@@ -166,17 +166,6 @@ export class EncyclopediaViewer {
       });
       const first = this.elements.list.querySelector<HTMLButtonElement>('button');
       if (first && this.aircraft[0]) this.showAircraft(this.aircraft[0], first);
-    } else if (category === 'equipment') {
-      this.weapons.forEach((item, index) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'encyclopedia-entry';
-        button.textContent = `${String(index + 1).padStart(2, '0')}  ${item.name}`;
-        button.addEventListener('click', () => this.showWeapon(item, button));
-        this.elements.list.append(button);
-      });
-      const first = this.elements.list.querySelector<HTMLButtonElement>('button');
-      if (first && this.weapons[0]) this.showWeapon(this.weapons[0], first);
     } else {
       this.weapons.forEach((item, index) => {
         const button = document.createElement('button');

@@ -8,6 +8,7 @@ import {
   type LandingApproach,
   type LandingGuidance,
 } from './landingGuidance';
+import { getAircraftTraits } from '../aircraft/traits';
 /** Lightweight flight navigation display and deterministic infinite-world coordinates. */
 export interface NavigationSnapshot { x: number; y: number; z: number; heading: number; speed: number; verticalSpeed: number; }
 const BIOME_COLOUR: Record<Biome, string> = {
@@ -197,7 +198,7 @@ export class NavigationDisplay {
     set('landing-localizer', loc);
     set('landing-glideslope', glide);
     set('landing-speed', `${Math.round(guidance.speed * 1.943844)} KT · VS ${Math.round(guidance.verticalSpeed)} m/s`);
-    set('landing-advice', landingAdvice(guidance));
+    set('landing-advice', landingAdvice(guidance, getAircraftTraits(document.body.dataset.aircraft ?? '')));
     this.landingGuideRoot.hidden = false;
     window.dispatchEvent(new CustomEvent<LandingGuidance>('cfs:landing-guidance', { detail: guidance }));
   }

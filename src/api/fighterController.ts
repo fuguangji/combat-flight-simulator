@@ -1,4 +1,5 @@
 import { aircraftRegistry, type AircraftDefinition } from '../aircraft/registry';
+import { resolveAircraftEffects } from '../aircraft/pods';
 import { PHYSICS_DT, PHYSICS_HZ } from '../core/config';
 import type { Quat, Vec3 } from '../core/math';
 import { PhysicsClient, type ControlInput } from '../physics/PhysicsClient';
@@ -226,7 +227,7 @@ export class FighterController {
     };
     this.entities.set(options.id, entry);
     try {
-      await physics.start(this.wasmUrl, definition.toPhysicsArray(), {
+      await physics.start(this.wasmUrl, definition.toPhysicsArray(resolveAircraftEffects(definition.key).physicsOverrides), {
         initialState: { position: copyVec(options.pos), velocity, orientation },
       });
       physics.setControls({ throttle: entry.throttle, ...entry.controls });

@@ -1,8 +1,20 @@
 import './ui/style.css';
 import { aircraftRegistry, type AircraftDefinition } from './aircraft/registry';
-import { applyLoadoutPreview, getArcadeLoadoutPenalty, type LoadoutMount } from './aircraft/loadout';
+import {
+  STORE_CATALOG, clearedLoadout, defaultLoadout, loadLoadoutSelection, loadoutStorageKey,
+  physicsOverridesForLoadout, serializeLoadoutSelection, stationsFor, summarizeLoadout,
+  type LoadoutSelection,
+} from './aircraft/loadoutSelection';
+import { MAIN_NAV, type NavId } from './ui/mainNav';
+import {
+  ALL_MISSIONS, CAMPAIGN_STORAGE_KEY, MISSION_CHAPTERS, MISSION_FAILURE_TEXT,
+  MISSION_TYPE_LABELS, evaluateMission, findMission, initialMissionState,
+  isMissionUnlocked, nextMission, parseCampaignProgress, recommendedLoadout,
+  recordMissionCompletion, serializeCampaignProgress,
+  type CampaignProgress, type MissionDefinition, type MissionState,
+} from './ui/missions';
+import { renderLoadoutPage } from './ui/loadoutPage';
 import weaponCatalog from './combat/weapons.json';
-import { resolveWeaponId } from './combat/missileCatalog';
 import { detectCapabilities } from './core/capabilities';
 import { CameraRig, attitudeFromQuat } from './cockpit/camera';
 import { mountCockpitShell } from './cockpit/cockpitShell';
@@ -59,12 +71,26 @@ const menuEl = $<HTMLElement>('menu');
 const pauseEl = $<HTMLDivElement>('pause');
 const crashEl = $<HTMLDivElement>('crash');
 const fadeEl = $<HTMLDivElement>('fade');
-const startBtn = $<HTMLButtonElement>('btn-start');
-const howtoBtn = $<HTMLButtonElement>('btn-howto');
-const howtoEl = $<HTMLElement>('howto');
+// Main navigation is generated from MAIN_NAV: one button per destination.
+const navButtons = new Map<NavId, HTMLButtonElement>();
+{
+  const navEl = $<HTMLElement>('main-nav');
+  for (const item of MAIN_NAV) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = item.id === 'takeoff' ? 'btn-start' : `btn-${item.id}`;
+    button.dataset.navId = item.id;
+    button.className = item.primary ? 'primary' : 'ghost';
+    button.textContent = item.id === 'takeoff' ? '載入中… / LOADING…' : `${item.label} / ${item.en}`;
+    if (item.id === 'takeoff' || item.id === 'tutorial') button.disabled = true;
+    navButtons.set(item.id, button);
+    navEl.append(button);
+  }
+}
+const startBtn = navButtons.get('takeoff')!;
 const crashStatsEl = $<HTMLDListElement>('crash-stats');
 const crashTitleEl = $<HTMLHeadingElement>('crash-title');
-const tutorialBtn = $<HTMLButtonElement>('btn-tutorial');
+const tutorialBtn = navButtons.get('tutorial')!;
 const tutorialEl = $<HTMLElement>('tutorial');
 const tutorialStepEl = $<HTMLElement>('tutorial-step');
 const tutorialTitleEl = $<HTMLElement>('tutorial-title');
@@ -103,25 +129,60 @@ async function boot(): Promise<void> {
     document.body.dataset.mode = m;
   };
   setMode('loading');
-  const aircraftSelect = $<HTMLSelectElement>('aircraft-select');
   const specStart = $<HTMLElement>('spec-start');
-  const specDesc = $<HTMLElement>('aircraft-desc');
-  for (const a of aircraftRegistry.list()) aircraftSelect.add(new Option(a.displayName, a.key, false, a.key === aircraft.key));
+  const specAircraft = $<HTMLElement>('spec-aircraft');
+  const specLoadout = $<HTMLElement>('spec-loadout');
+  const loadoutWarningEl = $<HTMLElement>('loadout-warning');
   const showAircraft = (): void => {
     document.body.dataset.aircraft = aircraft.key;
+    specAircraft.textContent = `${aircraft.displayName} · ${aircraft.role}`;
     specStart.textContent = `${aircraft.startAltitude.toLocaleString('en-US')} m · ${Math.round(aircraft.startSpeed * MS_TO_KT)} KT · 北向`;
-    specDesc.textContent =
-      `${aircraft.role} / ${aircraft.description}（空重 ${aircraft.specs.emptyMassKg.toLocaleString()} kg · MTOW ${aircraft.specs.mtowKg.toLocaleString()} kg · 燃油 ${aircraft.specs.fuelKg.toLocaleString()} kg · 最大 M ${aircraft.maxMach} · G ${aircraft.gLimit}）`;
   };
   showAircraft();
+
+  // ---- loadout selection state (single source; see loadoutSelection.ts) --
+  const loadoutStorage: Storage | null = (() => {
+    try { return localStorage; } catch { return null; }
+  })();
+  const selectionCache = new Map<string, LoadoutSelection>();
+  const selectionFor = (definition: AircraftDefinition): LoadoutSelection => {
+    let cached = selectionCache.get(definition.key);
+    if (!cached) {
+      cached = loadLoadoutSelection(definition, loadoutStorage).selection;
+      selectionCache.set(definition.key, cached);
+    }
+    return cached;
+  };
+  let selection: LoadoutSelection = selectionFor(aircraft);
+  let physicsRef: PhysicsClient | null = null;
+  let booted = false;
+  /** Physics scalars with trait + pod + store mass/drag/fuel folded in. */
+  const playerPhysicsArray = (
+    definition: AircraftDefinition = aircraft,
+    sel: LoadoutSelection = selection,
+  ): Float64Array => definition.toPhysicsArray(physicsOverridesForLoadout(definition, sel));
+  const updateHomeSummary = (): void => {
+    const summary = summarizeLoadout(aircraft, selection);
+    const types = Object.keys(summary.weaponCounts).length;
+    specLoadout.textContent = summary.missileCount > 0
+      ? `飛彈 ${summary.missileCount} 枚（${types} 種）· 莢艙 ${summary.podIds.length} 個 · 總重 ${Math.round(summary.totalMassKg).toLocaleString('en-US')} kg`
+      : `未掛載飛彈 · 莢艙 ${summary.podIds.length} 個 · 總重 ${Math.round(summary.totalMassKg).toLocaleString('en-US')} kg`;
+    loadoutWarningEl.hidden = summary.ok;
+    if (!summary.ok) {
+      loadoutWarningEl.textContent = `⚠ 裝備超限，無法起飛：${summary.problems.join('；')}（到「裝備」頁調整）`;
+    }
+    startBtn.disabled = !booted || !summary.ok;
+  };
 
   const hangarPage = $<HTMLElement>('hangar-page');
   const equipmentPage = $<HTMLElement>('equipment-page');
   const tutorialPage = $<HTMLElement>('tutorial-page');
   const tutorialGrid = $<HTMLDivElement>('tutorial-grid');
   const hangarGrid = $<HTMLDivElement>('hangar-grid');
-  const equipmentGrid = $<HTMLDivElement>('equipment-grid');
-  const encyclopediaPage = $<HTMLElement>('encyclopedia-page');
+  const missionsPage = $<HTMLElement>('missions-page');
+  const settingsPage = $<HTMLElement>('settings-page');
+  const loadoutRoot = $<HTMLDivElement>('loadout-root');
+  let hangarTab: 'aircraft' | 'encyclopedia' = 'aircraft';
   const encyclopedia = new EncyclopediaViewer({
     canvas: $<HTMLCanvasElement>('encyclopedia-model'),
     list: $<HTMLElement>('encyclopedia-list'),
@@ -133,19 +194,6 @@ async function boot(): Promise<void> {
     parts: document.getElementById('encyclopedia-parts'),
   }, aircraftRegistry.list(), weaponCatalog);
   const menuPanel = menuEl.querySelector('.panel') as HTMLDivElement;
-  const equipmentOptions = weaponCatalog.map((weapon) => ({
-    id: weapon.id,
-    name: weapon.name,
-    desc: `${weapon.category} · ${weapon.role}。 ${weapon.description}`,
-    note: `${weapon.effect} · ${weapon.capacity} 次遊戲額度 · 冷卻 ${weapon.cooldown.toFixed(1)} s`,
-  }));
-  let selectedEquipment = (() => {
-    try { return resolveWeaponId(localStorage.getItem('cfs.equipment') ?? 'stellarine17'); } catch { return 'stellarine17'; }
-  })();
-  if (!weaponCatalog.some((weapon) => weapon.id === selectedEquipment)) selectedEquipment = 'stellarine17';
-  document.body.dataset.equipment = selectedEquipment;
-  let selectedMount: LoadoutMount = (() => { try { return localStorage.getItem('cfs.loadout.mount') === 'pod' ? 'pod' : 'wing'; } catch { return 'wing'; } })();
-  let selectedMountCount = (() => { try { return Math.max(1, Number(localStorage.getItem('cfs.loadout.count')) || 2); } catch { return 2; } })();
   let hangarPreviewRenderer: THREE.WebGLRenderer | null = null;
   let hangarPreviewScene: THREE.Scene | null = null;
   let hangarPreviewCamera: THREE.PerspectiveCamera | null = null;
@@ -168,9 +216,9 @@ async function boot(): Promise<void> {
       });
     }
     hangarPreviewRoot.clear();
+    // Clean airframe in the hangar; carried stores are shown in flight and
+    // summarised on the loadout page (no duplicate loadout preview here).
     hangarPreviewRoot.add(encyclopedia.createAircraftModel(definition.id));
-    const weapon = weaponCatalog.find((item) => item.id === selectedEquipment) ?? weaponCatalog[0];
-    if (weapon) applyLoadoutPreview(hangarPreviewRoot, definition, weapon, selectedMount, selectedMountCount);
     hangarPreviewRoot.rotation.set(-0.12, -0.52, 0);
   };
 
@@ -259,43 +307,272 @@ async function boot(): Promise<void> {
     }
   };
 
+  const subpages = [hangarPage, missionsPage, equipmentPage, tutorialPage, settingsPage];
   const openSubpage = (page: HTMLElement): void => {
-    for (const candidate of [hangarPage, equipmentPage, encyclopediaPage, tutorialPage]) candidate.hidden = candidate !== page;
+    for (const candidate of subpages) candidate.hidden = candidate !== page;
     menuPanel.classList.add('subpage-open');
-    encyclopedia.setActive(page === encyclopediaPage);
-    setHangarPreviewActive(page === hangarPage);
+    encyclopedia.setActive(page === hangarPage && hangarTab === 'encyclopedia');
+    setHangarPreviewActive(page === hangarPage && hangarTab === 'aircraft');
+    if (page === settingsPage) syncSettingsPanelToggles();
   };
   const closeSubpage = (): void => {
-    hangarPage.hidden = true;
-    equipmentPage.hidden = true;
-    tutorialPage.hidden = true;
-    encyclopediaPage.hidden = true;
+    for (const candidate of subpages) candidate.hidden = true;
     encyclopedia.setActive(false);
     setHangarPreviewActive(false);
     menuPanel.classList.remove('subpage-open');
   };
+  const setHangarTab = (tab: 'aircraft' | 'encyclopedia'): void => {
+    hangarTab = tab;
+    $<HTMLElement>('hangar-tab-aircraft').hidden = tab !== 'aircraft';
+    $<HTMLElement>('hangar-tab-encyclopedia').hidden = tab !== 'encyclopedia';
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-hangar-tab]').forEach((button) => {
+      button.setAttribute('aria-selected', String(button.dataset.hangarTab === tab));
+    });
+    if (!hangarPage.hidden) {
+      encyclopedia.setActive(tab === 'encyclopedia');
+      setHangarPreviewActive(tab === 'aircraft');
+    }
+  };
+  menuEl.querySelectorAll<HTMLButtonElement>('[data-hangar-tab]').forEach((button) => {
+    button.addEventListener('click', () => setHangarTab(button.dataset.hangarTab === 'encyclopedia' ? 'encyclopedia' : 'aircraft'));
+  });
+  // Settings page panel toggles drive the same PanelToggles state as M/V/B.
+  const syncSettingsPanelToggles = (): void => {
+    const datasetKeys: Record<string, string> = { map: 'showMap', nav: 'showNav', radar: 'showRadar' };
+    menuEl.querySelectorAll<HTMLInputElement>('[data-panel-toggle]').forEach((input) => {
+      input.checked = document.body.dataset[datasetKeys[input.dataset.panelToggle ?? '']] === '1';
+    });
+  };
+  menuEl.querySelectorAll<HTMLInputElement>('[data-panel-toggle]').forEach((input) => {
+    input.addEventListener('change', () => {
+      window.dispatchEvent(new CustomEvent('cfs:panel-set', {
+        detail: { panel: input.dataset.panelToggle, on: input.checked },
+      }));
+    });
+  });
+  // ---- campaign missions (Phase C) ---------------------------------------------------------
+  // Progress (unlock chain + best times) persists in localStorage; a corrupt
+  // save falls back to a clean progress (see parseCampaignProgress).
+  let campaignProgress: CampaignProgress = parseCampaignProgress(((): string | null => {
+    try { return localStorage.getItem(CAMPAIGN_STORAGE_KEY); } catch { return null; }
+  })());
+  const saveCampaignProgress = (): void => {
+    try {
+      localStorage.setItem(CAMPAIGN_STORAGE_KEY, serializeCampaignProgress(campaignProgress));
+    } catch { /* storage optional */ }
+  };
+  let selectedMissionId: string =
+    ALL_MISSIONS.find((m) => isMissionUnlocked(campaignProgress, m.id)
+      && !campaignProgress.completed.includes(m.id))?.id
+    ?? ALL_MISSIONS[0]?.id ?? '';
+  /** Mission being flown / about to fly; null = free flight or tutorial. */
+  let activeMission: MissionDefinition | null = null;
+  let missionState: MissionState | null = null;
+  let missionElapsedSec = 0;
+  let missionRunId = 0;
+  let missionResultShown = false;
+  let missionResultPending = false;
+  let missionPlayerDown = false;
+  const missionStats = { hits: 0, kills: 0, missilesFired: 0 };
+  interface CombatContactState {
+    id: string; kind: string; faction: string; alive: boolean; position: Vec3;
+  }
+  let combatContacts: CombatContactState[] = [];
+  let escortDestination: Vec3 | null = null;
+  const missionPanelEl = $<HTMLElement>('mission-panel');
+  const missionPanelTitle = $<HTMLElement>('mission-panel-title');
+  const missionPanelTime = $<HTMLElement>('mission-panel-time');
+  const missionPanelObjectives = $<HTMLElement>('mission-panel-objectives');
+  const missionPanelDistance = $<HTMLElement>('mission-panel-distance');
+  const missionResultEl = $<HTMLDivElement>('mission-result');
+  let missionPanelSignature = '';
+
+  const objectiveSummary = (mission: MissionDefinition): string =>
+    mission.objectives.map((objective) => objective.kind === 'escort'
+      ? objective.label
+      : `${objective.label} ${objective.targetIds.length} ${objective.kind === 'destroy-air' ? '架' : '座'}`,
+    ).join('；');
+  const formatMissionTime = (seconds: number): string => {
+    const total = Math.max(0, Math.round(seconds));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  };
+
+  const renderMissions = (): void => {
+    const host = $<HTMLElement>('mission-chapters');
+    host.replaceChildren();
+    for (const chapter of MISSION_CHAPTERS) {
+      const section = document.createElement('section');
+      section.className = 'mission-chapter';
+      section.dataset.chapterId = chapter.id;
+      const title = document.createElement('h3');
+      title.textContent = chapter.title;
+      const summary = document.createElement('p');
+      summary.textContent = chapter.summary;
+      section.append(title, summary);
+      const list = document.createElement('div');
+      list.className = 'mission-list';
+      for (const mission of chapter.missions) {
+        const unlocked = isMissionUnlocked(campaignProgress, mission.id);
+        const completed = campaignProgress.completed.includes(mission.id);
+        const best = campaignProgress.bestTimesSec[mission.id];
+        const card = document.createElement('article');
+        card.className = `mission-card${unlocked ? '' : ' locked'}${mission.id === selectedMissionId ? ' selected' : ''}`;
+        card.dataset.missionId = mission.id;
+        const heading = document.createElement('h4');
+        heading.textContent = `${mission.title}${completed ? '　✓ 已完成' : unlocked ? '' : '　🔒 未解鎖'}`;
+        const type = document.createElement('small');
+        type.textContent = `${MISSION_TYPE_LABELS[mission.type]} · 目標：${objectiveSummary(mission)} · 時限 ${formatMissionTime(mission.timeLimitSec)}${best ? ` · 最佳 ${formatMissionTime(best)}` : ''}`;
+        const text = document.createElement('p');
+        text.textContent = mission.summary;
+        const actions = document.createElement('div');
+        actions.className = 'mission-actions';
+        const briefingBtn = document.createElement('button');
+        briefingBtn.type = 'button';
+        briefingBtn.className = 'ghost';
+        briefingBtn.textContent = '簡報 / BRIEFING';
+        briefingBtn.addEventListener('click', () => {
+          selectedMissionId = mission.id;
+          renderMissions();
+          host.querySelector('.mission-briefing')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+        const launchBtn = document.createElement('button');
+        launchBtn.type = 'button';
+        launchBtn.className = 'primary';
+        launchBtn.textContent = completed ? '再次出擊' : '出擊 / LAUNCH';
+        launchBtn.disabled = !unlocked;
+        launchBtn.title = unlocked ? '' : '完成上一關後解鎖';
+        launchBtn.addEventListener('click', () => {
+          enterImmersive();
+          startMission(mission, false);
+        });
+        actions.append(briefingBtn, launchBtn);
+        card.append(heading, type, text, actions);
+        list.append(card);
+      }
+      section.append(list);
+      host.append(section);
+    }
+    const mission = findMission(selectedMissionId);
+    if (!mission) return;
+    const unlocked = isMissionUnlocked(campaignProgress, mission.id);
+    const suggested = aircraftRegistry.find(mission.aircraftKey);
+    const loadoutSummary = summarizeLoadout(aircraft, selection);
+    const briefing = document.createElement('section');
+    briefing.className = 'mission-briefing';
+    briefing.dataset.missionId = mission.id;
+    const heading = document.createElement('h3');
+    heading.textContent = `簡報 · ${mission.title}（${MISSION_TYPE_LABELS[mission.type]}）`;
+    const story = document.createElement('p');
+    story.textContent = mission.briefing;
+    const objectives = document.createElement('ul');
+    for (const objective of mission.objectives) {
+      const item = document.createElement('li');
+      item.textContent = objective.kind === 'escort'
+        ? `${objective.label}（護送對象被擊落即失敗）`
+        : `${objective.label}：${objective.targetIds.length} ${objective.kind === 'destroy-air' ? '架' : '座'}`;
+      objectives.append(item);
+    }
+    const limit = document.createElement('li');
+    limit.textContent = `時限 ${formatMissionTime(mission.timeLimitSec)}；本機墜毀／提前降落／超時判失敗，失敗可重試。`;
+    objectives.append(limit);
+    const hint = document.createElement('p');
+    hint.textContent = `建議機型：${suggested?.displayName ?? mission.aircraftKey}。${mission.loadoutHint}`;
+    const current = document.createElement('p');
+    current.textContent = loadoutSummary.ok
+      ? `目前機型與裝備：${aircraft.displayName} · 飛彈 ${loadoutSummary.missileCount} 枚 · 莢艙 ${loadoutSummary.podIds.length} 個（裝備頁選配會原樣帶進任務）。`
+      : `目前裝備超限（${loadoutSummary.problems.join('；')}），請先到裝備頁調整，或套用建議配裝。`;
+    const actions = document.createElement('div');
+    actions.className = 'mission-actions';
+    const launchCurrent = document.createElement('button');
+    launchCurrent.type = 'button';
+    launchCurrent.className = 'primary';
+    launchCurrent.textContent = '以目前機型與裝備出擊';
+    launchCurrent.disabled = !unlocked;
+    launchCurrent.addEventListener('click', () => {
+      enterImmersive();
+      startMission(mission, false);
+    });
+    const launchRecommended = document.createElement('button');
+    launchRecommended.type = 'button';
+    launchRecommended.className = 'ghost';
+    launchRecommended.textContent = `套用建議機型與配裝出擊（${suggested?.displayName ?? ''}）`;
+    launchRecommended.title = '切換到建議機型並覆寫該機型的裝備選配';
+    launchRecommended.disabled = !unlocked;
+    launchRecommended.addEventListener('click', () => {
+      enterImmersive();
+      startMission(mission, true);
+    });
+    actions.append(launchCurrent, launchRecommended);
+    briefing.append(heading, story, objectives, hint, current, actions);
+    if (!unlocked) {
+      const lockedNote = document.createElement('p');
+      lockedNote.textContent = '🔒 尚未解鎖：先完成上一關。';
+      briefing.append(lockedNote);
+    }
+    host.append(briefing);
+  };
+  renderMissions();
   let aircraftView: AircraftView | null = null;
   const syncRuntimeLoadout = (definition: AircraftDefinition = aircraft): void => {
-    const selected = weaponCatalog.find((item) => item.id === selectedEquipment) ?? weaponCatalog[0];
-    if (selected) aircraftView?.setLoadout(definition, { id: selected.id, color: selected.color }, selectedMount, selectedMountCount);
+    const stationKinds = new Map(stationsFor(definition).map((station) => [station.id, station.kind]));
+    const stores = Object.entries(selection.stations)
+      .filter((entry): entry is [string, string] => Boolean(entry[1]))
+      .map(([stationId, storeId]) => ({
+        id: storeId,
+        color: STORE_CATALOG[storeId]?.color ?? '#ffc56b',
+        stationKind: stationKinds.get(stationId) ?? 'wing-inner',
+      }));
+    aircraftView?.setStores(definition, stores);
+  };
+  const renderLoadout = (): void => {
+    const focusedStation = document.activeElement instanceof HTMLSelectElement
+      ? document.activeElement.dataset.stationId
+      : undefined;
+    renderLoadoutPage(loadoutRoot, aircraft, selection, {
+      onChange: (next) => applySelection(next),
+      onResetDefault: () => applySelection(defaultLoadout(aircraft)),
+      onClear: () => applySelection(clearedLoadout(aircraft)),
+    });
+    if (focusedStation) {
+      loadoutRoot.querySelector<HTMLSelectElement>(`select[data-station-id="${focusedStation}"]`)?.focus();
+    }
+  };
+  /**
+   * Apply a selection everywhere it matters: persistence (per aircraft),
+   * the dataset channel the combat layer reads (`loadout` JSON plus derived
+   * `pods` / `equipment` mirrors), runtime store models, physics scalars,
+   * and the home summary / takeoff gate.
+   */
+  const applySelection = (next: LoadoutSelection): void => {
+    selection = next;
+    selectionCache.set(aircraft.key, next);
+    try { localStorage.setItem(loadoutStorageKey(aircraft.key), serializeLoadoutSelection(next)); } catch { /* storage optional */ }
+    const summary = summarizeLoadout(aircraft, next);
+    document.body.dataset.loadout = serializeLoadoutSelection(next);
+    document.body.dataset.pods = summary.podIds.join(',');
+    document.body.dataset.equipment = next.activeWeaponId ?? '';
+    window.dispatchEvent(new CustomEvent('cfs:loadout-change', { detail: { selection: next } }));
+    syncRuntimeLoadout();
+    renderLoadout();
+    updateHomeSummary();
+    if (physicsRef && mode === 'menu') physicsRef.setAircraft(playerPhysicsArray());
   };
   const applyAircraftChoice = (key: string): void => {
     const next = aircraftRegistry.find(key);
     if (!next || next === aircraft) return;
     aircraft = next;
+    selection = selectionFor(next);
     hangarPreviewSelected = next;
     setHangarPreviewModel(next);
     aircraftView?.setAircraft(next);
-    syncRuntimeLoadout(next);
-    aircraftSelect.value = aircraft.key;
-    physics.setAircraft(aircraft.toPhysicsArray());
+    physics.setAircraft(playerPhysicsArray(aircraft));
     window.dispatchEvent(new CustomEvent('cfs:aircraft', { detail: aircraft.key }));
     physics.pause();
     input.reset(aircraft.startThrottle);
     showAircraft();
     try { localStorage.setItem('cfs.aircraft', aircraft.key); } catch { /* storage optional */ }
     renderHangar();
-    renderEquipment();
+    applySelection(selection);
   };
   let hangarRoster: HTMLDivElement | null = null;
   let hangarDetailTitle: HTMLElement | null = null;
@@ -442,90 +719,24 @@ async function boot(): Promise<void> {
     }
     updateHangarDetail();
   };
-  const renderEquipment = (): void => {
-    equipmentGrid.replaceChildren();
-    const loadoutControls = $<HTMLDivElement>('loadout-controls');
-    loadoutControls.replaceChildren();
-    const mountLabel = document.createElement('label');
-    mountLabel.textContent = '掛載位置 / MOUNT';
-    const mountSelect = document.createElement('select');
-    const rules = aircraft.loadout;
-    for (const [value, label] of [['wing', '機翼掛載'], ['pod', '莢艙掛載']] as const) {
-      const rule = rules[value];
-      const option = new Option(rule.enabled ? label + ' · ' + rule.slotLimit + ' 格 / 容量 ' + rule.capacity : label + ' · 不支援', value);
-      option.disabled = !rule.enabled;
-      mountSelect.add(option);
-    }
-    if (!rules[selectedMount].enabled) selectedMount = rules.wing.enabled ? 'wing' : 'pod';
-    mountSelect.value = selectedMount;
-    const countLabel = document.createElement('label');
-    countLabel.textContent = '數量 / COUNT';
-    const countSelect = document.createElement('select');
-    const activeRule = rules[selectedMount];
-    const maxCount = Math.max(1, Math.min(activeRule.slotLimit, activeRule.capacity));
-    selectedMountCount = Math.min(selectedMountCount, maxCount);
-    for (let count = 1; count <= maxCount; count++) countSelect.add(new Option(String(count), String(count)));
-    countSelect.value = String(selectedMountCount);
-    const penalty = getArcadeLoadoutPenalty(aircraft, selectedMountCount);
-    const summary = document.createElement('small');
-    summary.textContent = '目前機型：' + aircraft.displayName + ' · 上限 ' + activeRule.slotLimit + ' 格 / 遊戲容量 ' + activeRule.capacity + ' · 街機負載等級：加速 -' + Math.round(penalty.acceleration * 100) + '%、操控反應 -' + Math.round(penalty.handling * 100) + '%（展示數值）';
-    mountSelect.addEventListener('change', () => {
-      selectedMount = mountSelect.value as LoadoutMount;
-      selectedMountCount = 1;
-      try { localStorage.setItem('cfs.loadout.mount', selectedMount); localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
-      setHangarPreviewModel(hangarPreviewSelected);
-      syncRuntimeLoadout();
-      renderEquipment();
-    });
-    countSelect.addEventListener('change', () => {
-      selectedMountCount = Number(countSelect.value);
-      try { localStorage.setItem('cfs.loadout.count', String(selectedMountCount)); } catch {}
-      setHangarPreviewModel(hangarPreviewSelected);
-      syncRuntimeLoadout();
-      renderEquipment();
-    });
-    loadoutControls.append(mountLabel, mountSelect, countLabel, countSelect, summary);
-    for (const option of equipmentOptions) {
-      const card = document.createElement('article');
-      card.className = 'selection-card';
-      const title = document.createElement('h3');
-      title.textContent = option.name;
-      const desc = document.createElement('p');
-      desc.textContent = option.desc;
-      const note = document.createElement('small');
-      note.textContent = option.note;
-      const select = document.createElement('button');
-      select.type = 'button';
-      select.className = selectedEquipment === option.id ? 'primary' : 'ghost';
-      select.textContent = selectedEquipment === option.id ? '已配置' : '配置此裝備';
-      select.addEventListener('click', () => {
-        selectedEquipment = option.id;
-        document.body.dataset.equipment = selectedEquipment;
-        try { localStorage.setItem('cfs.equipment', selectedEquipment); } catch { /* storage optional */ }
-        window.dispatchEvent(new CustomEvent('cfs:equipment-select', { detail: { id: selectedEquipment } }));
-        setHangarPreviewModel(hangarPreviewSelected);
-        syncRuntimeLoadout();
-        renderEquipment();
-      });
-      card.append(title, desc, note, select);
-      equipmentGrid.append(card);
-    }
-  };
   renderHangar();
-  renderEquipment();
-  $<HTMLButtonElement>('btn-hangar').addEventListener('click', () => openSubpage(hangarPage));
-  $<HTMLButtonElement>('btn-equipment').addEventListener('click', () => openSubpage(equipmentPage));
-  $<HTMLButtonElement>('btn-encyclopedia').addEventListener('click', () => openSubpage(encyclopediaPage));
+  // Publish the initial selection before physics/combat start so both read
+  // the same loadout (dataset.loadout / pods / equipment).
+  applySelection(selection);
+  for (const item of MAIN_NAV) {
+    if (!item.pageId) continue;
+    const page = $<HTMLElement>(item.pageId);
+    navButtons.get(item.id)?.addEventListener('click', () => {
+      if (item.id === 'missions') renderMissions();
+      openSubpage(page);
+    });
+  }
   menuEl.querySelectorAll<HTMLButtonElement>('[data-page-back]').forEach((button) => button.addEventListener('click', closeSubpage));
-  document.body.dataset.equipment = selectedEquipment;
-  howtoBtn.addEventListener('click', () => {
-    howtoEl.hidden = !howtoEl.hidden;
-    howtoBtn.setAttribute('aria-expanded', String(!howtoEl.hidden));
-  });
 
   const physics = new PhysicsClient();
+  physicsRef = physics;
   const wasmUrl = new URL(`${import.meta.env.BASE_URL}wasm/physics_engine.wasm`, location.href).href;
-  const [handle] = await Promise.all([createRenderer(stage, forced), physics.start(wasmUrl, aircraft.toPhysicsArray())]);
+  const [handle] = await Promise.all([createRenderer(stage, forced), physics.start(wasmUrl, playerPhysicsArray(aircraft))]);
   const { renderer, fallbackLog } = handle;
   handle.canvas.style.position = 'absolute';
   handle.canvas.style.inset = '0';
@@ -830,10 +1041,11 @@ async function boot(): Promise<void> {
     }
   };
 
-  const showOverlay = (which: 'menu' | 'pause' | 'crash' | null): void => {
+  const showOverlay = (which: 'menu' | 'pause' | 'crash' | 'mission' | null): void => {
     menuEl.hidden = which !== 'menu';
     pauseEl.hidden = which !== 'pause';
     crashEl.hidden = which !== 'crash';
+    missionResultEl.hidden = which !== 'mission';
   };
 
   /** Fade to black, run `change` while hidden, fade back in. */
@@ -849,6 +1061,28 @@ async function boot(): Promise<void> {
   };
 
   const beginFlight = (): void => {
+    // Publish the mission (or its absence) on the dataset channel the combat
+    // layer reads, alongside dataset.loadout. Free flight publishes ''.
+    document.body.dataset.mission = activeMission?.id ?? '';
+    missionRunId++;
+    missionState = activeMission ? initialMissionState(activeMission) : null;
+    missionElapsedSec = 0;
+    missionResultShown = false;
+    missionResultPending = false;
+    missionPlayerDown = false;
+    missionStats.hits = 0;
+    missionStats.kills = 0;
+    missionStats.missilesFired = 0;
+    combatContacts = [];
+    escortDestination = null;
+    missionPanelSignature = '';
+    missionPanelEl.hidden = !activeMission;
+    if (activeMission) {
+      missionPanelTitle.textContent = `任務 · ${activeMission.title}`;
+      missionPanelTime.textContent = formatMissionTime(activeMission.timeLimitSec);
+      missionPanelObjectives.replaceChildren();
+      missionPanelDistance.textContent = '起飛後北上前往任務空域';
+    }
     const runway = RUNWAYS.find((item) => item.faction === 'friendly') ?? RUNWAYS[0];
     const runwayHeading = 0; // northbound start, aligned with the runway centreline
     const runwayZ = runway.cz + runway.halfLen - 120;
@@ -900,6 +1134,10 @@ async function boot(): Promise<void> {
 
   const startFlight = (): void => {
     if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed') return;
+    if (mode === 'menu' && !summarizeLoadout(aircraft, selection).ok) {
+      openSubpage(equipmentPage); // over-limit loadout: fix it before takeoff
+      return;
+    }
     engineAudio.unlock();
     environmentAudio.unlock();
     combatAudio.unlock();
@@ -909,15 +1147,47 @@ async function boot(): Promise<void> {
 
   const startTutorial = (chapter = 0): void => {
     if (mode !== 'menu') return;
+    if (!summarizeLoadout(aircraft, selection).ok) {
+      openSubpage(equipmentPage);
+      return;
+    }
     engineAudio.unlock();
     environmentAudio.unlock();
     combatAudio.unlock();
     tutorialChapter = chapter;
     tutorialOn = true;
+    activeMission = null;
     void withFade(beginFlight);
   };
 
-  const goHome = (): void => {
+  /**
+   * Launch a campaign mission. By default the player's aircraft and loadout
+   * page selection are respected exactly as in free flight; with
+   * `useRecommended` the suggested airframe is selected and its loadout is
+   * replaced by the mission's recommended stores (one-click preset).
+   */
+  const startMission = (mission: MissionDefinition, useRecommended: boolean): void => {
+    if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed') return;
+    if (!isMissionUnlocked(campaignProgress, mission.id)) return;
+    if (useRecommended) {
+      if (aircraft.key !== mission.aircraftKey) applyAircraftChoice(mission.aircraftKey);
+      applySelection(recommendedLoadout(aircraft, mission));
+    }
+    if (!summarizeLoadout(aircraft, selection).ok) {
+      if (mode === 'menu') openSubpage(equipmentPage);
+      return;
+    }
+    engineAudio.unlock();
+    environmentAudio.unlock();
+    combatAudio.unlock();
+    activeMission = mission;
+    selectedMissionId = mission.id;
+    tutorialOn = false;
+    tutorialEl.hidden = true;
+    void withFade(beginFlight);
+  };
+
+  const goHome = (openMissions = false): void => {
     if (mode === 'menu' || mode === 'loading') return;
     void withFade(() => {
       physics.pause();
@@ -928,10 +1198,22 @@ async function boot(): Promise<void> {
       if (document.pointerLockElement) document.exitPointerLock();
       tutorialEl.hidden = true;
       tutorialOn = false;
+      activeMission = null;
+      missionState = null;
+      missionResultShown = false;
+      missionResultPending = false;
+      missionRunId++;
+      document.body.dataset.mission = '';
+      missionPanelEl.hidden = true;
       frozenSnap = null;
       lastSnap = null;
       showOverlay('menu');
       setMode('menu');
+      updateHomeSummary();
+      if (openMissions) {
+        renderMissions();
+        openSubpage(missionsPage);
+      }
     });
   };
 
@@ -950,7 +1232,7 @@ async function boot(): Promise<void> {
   };
 
   const resumeFlight = (): void => {
-    if (mode !== 'paused') return;
+    if (mode !== 'paused' || missionResultShown) return;
     physics.resume();
     engineAudio.setEnabled(true);
     combatAudio.setEnabled(true);
@@ -985,6 +1267,7 @@ async function boot(): Promise<void> {
 
   window.addEventListener('cfs:aircraft-collision', () => {
     if (mode !== 'flying') return;
+    if (activeMission) missionPlayerDown = true;
     physics.pause();
     audio.silence();
     autopilot.enabled = false;
@@ -997,17 +1280,161 @@ async function boot(): Promise<void> {
       `<dt>飛行時間</dt><dd>${lastSnap?.time.toFixed(1) ?? '—'} s</dd>` +
       `<dt>撞擊前速度</dt><dd>${stats.preCrashKt.toFixed(0)} KT</dd>` +
       `<dt>最大過載</dt><dd>${stats.maxG.toFixed(1)} G</dd>`;
-    showOverlay('crash');
+    // In a mission the settlement card replaces the crash card.
+    if (!activeMission) showOverlay('crash');
   });
 
-  aircraftSelect.addEventListener('change', () => {
-    if (mode !== 'menu') return;
-    applyAircraftChoice(aircraftSelect.value);
+  // ---- mission runtime: objective evaluation, HUD panel, settlement -------------------------
+  const updateMissionPanel = (snap: AircraftSnapshot): void => {
+    if (!activeMission || !missionState) return;
+    const remaining = activeMission.timeLimitSec - missionElapsedSec;
+    missionPanelTime.textContent = `剩餘 ${formatMissionTime(remaining)}`;
+    missionPanelTime.style.color = remaining < 60 ? '#ffb0a3' : '';
+    const signature = missionState.objectives
+      .map((o) => `${o.done}/${o.total}`).join('|');
+    if (signature !== missionPanelSignature) {
+      missionPanelSignature = signature;
+      missionPanelObjectives.replaceChildren(...missionState.objectives.map((objective) => {
+        const item = document.createElement('li');
+        item.className = objective.complete ? 'done' : '';
+        item.textContent = objective.kind === 'escort'
+          ? `${objective.label}${objective.complete ? ' ✓' : ''}`
+          : `${objective.label} ${objective.done}/${objective.total}${objective.complete ? ' ✓' : ''}`;
+        return item;
+      }));
+    }
+    const byId = new Map(combatContacts.map((c) => [c.id, c]));
+    const distances: string[] = [];
+    for (const objective of activeMission.objectives) {
+      if (objective.kind === 'escort') {
+        const escort = byId.get(objective.escortId);
+        if (escort?.alive) {
+          const toEscort = Math.hypot(
+            escort.position[0] - snap.position[0], escort.position[2] - snap.position[2]) / 1000;
+          const toDest = escortDestination
+            ? Math.hypot(escort.position[0] - escortDestination[0],
+                escort.position[2] - escortDestination[2]) / 1000
+            : null;
+          distances.push(`護送對象 ${toEscort.toFixed(1)} km${toDest !== null ? ` · 距會合點 ${toDest.toFixed(1)} km` : ''}`);
+        }
+      } else {
+        const alive = objective.targetIds
+          .map((id) => byId.get(id))
+          .filter((c): c is CombatContactState => Boolean(c?.alive));
+        if (alive.length > 0) {
+          const nearest = Math.min(...alive.map((c) => Math.hypot(
+            c.position[0] - snap.position[0], c.position[1] - snap.position[1],
+            c.position[2] - snap.position[2]))) / 1000;
+          distances.push(`最近目標 ${nearest.toFixed(1)} km`);
+        }
+      }
+    }
+    missionPanelDistance.textContent = distances.join(' · ');
+  };
+
+  const finishMission = (mission: MissionDefinition, state: MissionState): void => {
+    missionResultPending = true;
+    const runId = missionRunId;
+    const succeeded = state.phase === 'succeeded';
+    if (succeeded) {
+      campaignProgress = recordMissionCompletion(
+        campaignProgress, mission.id, missionElapsedSec);
+      saveCampaignProgress();
+      renderMissions();
+    }
+    // Brief delay so the final explosion / arrival registers before the card.
+    window.setTimeout(() => {
+      if (runId !== missionRunId || activeMission !== mission) return;
+      missionResultPending = false;
+      missionResultShown = true;
+      missionPanelEl.hidden = true;
+      const next = nextMission(mission.id);
+      $<HTMLElement>('mission-result-title').textContent = succeeded
+        ? `任務完成 · ${mission.title}` : `任務失敗 · ${mission.title}`;
+      $<HTMLElement>('mission-result-text').textContent = succeeded
+        ? (next
+          ? `目標達成。下一關「${next.title}」已解鎖。`
+          : '目標達成。霧海航路全線打通，戰役完成！')
+        : (state.failureReason ? MISSION_FAILURE_TEXT[state.failureReason] : '任務中止。');
+      const row = (k: string, v: string): string => `<dt>${k}</dt><dd>${v}</dd>`;
+      $<HTMLElement>('mission-result-stats').innerHTML =
+        row('結果', succeeded ? '成功 SUCCESS' : '失敗 FAILED') +
+        state.objectives.map((o) => row(o.label, o.kind === 'escort'
+          ? (o.complete ? '已抵達' : '未抵達') : `${o.done}/${o.total}`)).join('') +
+        row('任務時間', formatMissionTime(missionElapsedSec)) +
+        row('命中', `${missionStats.hits} 次`) +
+        row('擊落／摧毀', `${missionStats.kills}`) +
+        row('發射飛彈', `${missionStats.missilesFired} 枚`);
+      const nextBtn = $<HTMLButtonElement>('btn-mission-next');
+      nextBtn.hidden = !(succeeded && next);
+      if (next) nextBtn.textContent = `下一關：${next.title} / NEXT`;
+      if (mode === 'flying') {
+        physics.pause();
+        audio.silence();
+        frozenSnap = lastSnap;
+        setMode('paused');
+      }
+      showOverlay('mission');
+    }, 1400);
+  };
+
+  /** Evaluate the objective state machine once per frame while flying. */
+  const updateMission = (snap: AircraftSnapshot, frameMs: number): void => {
+    if (!activeMission || !missionState || missionState.phase !== 'running') return;
+    if (mode === 'flying') missionElapsedSec += Math.min(frameMs, 100) / 1000;
+    const escortObjective = activeMission.objectives.find((o) => o.kind === 'escort');
+    const escort = escortObjective?.kind === 'escort'
+      ? combatContacts.find((c) => c.id === escortObjective.escortId)
+      : undefined;
+    missionState = evaluateMission(activeMission, missionState, {
+      elapsedSec: missionElapsedSec,
+      playerDown: missionPlayerDown || snap.crashed || snap.landed,
+      destroyedIds: combatContacts.filter((c) => !c.alive).map((c) => c.id),
+      // Before the combat layer publishes its first state, assume alive.
+      escortAlive: escort ? escort.alive : true,
+      escortDistanceM: escort && escortDestination
+        ? Math.hypot(escort.position[0] - escortDestination[0],
+            escort.position[2] - escortDestination[2])
+        : null,
+    });
+    updateMissionPanel(snap);
+    if (missionState.phase !== 'running') finishMission(activeMission, missionState);
+  };
+
+  window.addEventListener('cfs:combat-state', (event) => {
+    const detail = (event as CustomEvent<{
+      missionId?: string;
+      escortDestination?: Vec3 | null;
+      contacts?: CombatContactState[];
+    }>).detail;
+    if (!activeMission || detail?.missionId !== activeMission.id) return;
+    combatContacts = detail.contacts ?? [];
+    escortDestination = detail.escortDestination ?? null;
   });
+  window.addEventListener('cfs:projectile-hit', (event) => {
+    if (!activeMission || missionState?.phase !== 'running') return;
+    const detail = (event as CustomEvent<{ destroyed?: boolean; faction?: string }>).detail;
+    if (detail?.faction === 'friendly') return; // enemy hits on the escort
+    missionStats.hits++;
+    if (detail?.destroyed) missionStats.kills++;
+  });
+  window.addEventListener('cfs:equipment-fire', () => {
+    if (activeMission && missionState?.phase === 'running') missionStats.missilesFired++;
+  });
+  $<HTMLButtonElement>('btn-mission-next').addEventListener('click', () => {
+    if (!activeMission) return;
+    const next = nextMission(activeMission.id);
+    if (next) startMission(next, false);
+  });
+  $<HTMLButtonElement>('btn-mission-retry').addEventListener('click', () => {
+    if (activeMission) startMission(activeMission, false);
+  });
+  $<HTMLButtonElement>('btn-mission-home').addEventListener('click', () => goHome(true));
 
   // ---- wiring -------------------------------------------------------------------------------
   startBtn.addEventListener('click', () => {
     enterImmersive();
+    activeMission = null; // takeoff button is free flight
     startFlight();
   });
   tutorialBtn.addEventListener('click', () => openSubpage(tutorialPage));
@@ -1037,9 +1464,9 @@ async function boot(): Promise<void> {
   renderTutorialPage();
   $<HTMLButtonElement>('btn-resume').addEventListener('click', resumeFlight);
   $<HTMLButtonElement>('btn-restart-pause').addEventListener('click', startFlight);
-  $<HTMLButtonElement>('btn-home-pause').addEventListener('click', goHome);
+  $<HTMLButtonElement>('btn-home-pause').addEventListener('click', () => goHome());
   $<HTMLButtonElement>('btn-restart-crash').addEventListener('click', startFlight);
-  $<HTMLButtonElement>('btn-home-crash').addEventListener('click', goHome);
+  $<HTMLButtonElement>('btn-home-crash').addEventListener('click', () => goHome());
 
   // ---- free look: desktop uses Pointer Lock; touch keeps its dedicated gesture ----
   const canLook = (): boolean => mode === 'flying' || mode === 'crashed';
@@ -1170,9 +1597,10 @@ async function boot(): Promise<void> {
     if (document.hidden) pauseFlight(); // the wall clock would otherwise run on without the sim
   });
 
-  startBtn.disabled = false;
+  booted = true;
   tutorialBtn.disabled = false;
-  startBtn.textContent = '起飛 / TAKE OFF';
+  startBtn.textContent = '起飛／自由飛行 / TAKE OFF';
+  updateHomeSummary();
   showOverlay('menu');
   setMode('menu');
   startBtn.focus({ preventScroll: true });
@@ -1359,6 +1787,7 @@ async function boot(): Promise<void> {
           renderTutorial(tutorial.update(snap));
           if (look.active) tutorial.note('look');
         }
+        if (activeMission) updateMission(snap, frameMs);
         audio.update(snap.crashed || snap.landed ? null : (activeWarnings(snap.warnMask)[0] ?? null), now);
         engineAudio.update(snap, mode === 'flying' && !snap.crashed);
         environmentAudio.update(snap, mode === 'flying' || mode === 'crashed');
@@ -1382,7 +1811,7 @@ async function boot(): Promise<void> {
         renderer.render(cam);
         aircraftView?.render(look.yaw, look.pitch, stage.clientWidth, stage.clientHeight, Math.min(frameMs / 1000, 0.1), cam.fovY);
         hud.draw(snap, aircraft, now, cam.fovY, look);
-        if (mode === 'crashed' && crashEl.hidden && !transitioning && now - crashedAtMs > CRASH_CARD_DELAY_MS) {
+        if (mode === 'crashed' && crashEl.hidden && !transitioning && !missionResultPending && !missionResultShown && now - crashedAtMs > CRASH_CARD_DELAY_MS) {
           showCrashCard(snap);
         }
       } else {

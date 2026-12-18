@@ -285,3 +285,83 @@ body.touch .t-throttle .t-handle {
 .t-throttle-title { top: -18px; color: var(--green); }
 .t-throttle-value { bottom: -18px; min-width: 34px; text-align: center; }
 body.touch .t-throttle:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
+
+/* ---- Phase B: main nav, hangar tabs, loadout page, missions, settings ---- */
+#main-nav button { flex: 1 1 30%; min-width: 0; white-space: normal; }
+#main-nav button.primary { flex-basis: 100%; }
+.panel.subpage-open { max-width: min(980px, 100%); width: 100%; }
+.page-tabs { display: flex; gap: 8px; margin: 10px 0 4px; }
+.page-tabs button { flex: 1; padding: 10px 12px; font-size: 13px; }
+.page-tabs button[aria-selected="true"] { color: #04140a; background: var(--green); border-color: var(--green); }
+.settings-panels { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 12px 0; font-size: 14px; }
+.settings-panels label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.settings-panels input { width: 18px; height: 18px; accent-color: var(--green); }
+.mission-empty { padding: 18px; border: 1px dashed var(--line); border-radius: 6px; color: rgba(232,245,236,.75); font-size: 14px; line-height: 1.7; margin: 14px 0; }
+.mission-chapter { padding: 14px; border: 1px solid var(--line); border-radius: 6px; margin: 10px 0; background: rgba(125,255,154,.035); }
+.mission-chapter h3 { margin: 0 0 6px; font-size: 16px; }
+.mission-chapter p { margin: 0; font-size: 13px; color: rgba(232,245,236,.75); line-height: 1.6; }
+.loadout-root { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; min-width: 0; }
+.loadout-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.loadout-aircraft { margin: 0; font-size: 14px; color: #dfffea; }
+.loadout-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.loadout-actions button { padding: 9px 14px; font-size: 12px; }
+.loadout-summary { padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: rgba(125,255,154,.035); display: flex; flex-direction: column; gap: 8px; }
+.loadout-bar { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; align-items: center; font: 12px ui-monospace, monospace; color: rgba(232,245,236,.88); }
+.loadout-bar-track { height: 7px; background: rgba(255,255,255,.1); border-radius: 4px; overflow: hidden; }
+.loadout-bar-track i { display: block; height: 100%; background: linear-gradient(90deg,#39765b,#a0f4b5); }
+.loadout-bar-track i.over { background: #ff7a6b; }
+.loadout-perf { margin: 0; font-size: 12px; line-height: 1.7; color: #a9d1b7; }
+.loadout-warning { margin: 0; color: #ffb0a3; font-size: 13px; font-weight: 600; line-height: 1.6; }
+.loadout-stations { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+.loadout-station, .loadout-number { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #a9d1b7; min-width: 0; }
+.loadout-station select, .loadout-number input {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 9px;
+  color: #e5f8eb; background: #0b1713; border: 1px solid #426452; border-radius: 4px; font-size: 13px;
+}
+.loadout-extras { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px; }
+.loadout-note { margin: 0; font-size: 12px; color: rgba(232,245,236,.6); line-height: 1.6; }
+@media (max-width: 720px), (max-height: 520px) {
+  .loadout-stations, .loadout-extras { grid-template-columns: 1fr; }
+  .loadout-bar { grid-template-columns: 1fr; gap: 4px; }
+  #main-nav button { flex-basis: 44%; padding: 12px 8px; font-size: 13px; }
+  #main-nav button.primary { flex-basis: 100%; }
+  .panel { max-width: 100%; }
+  .spec { gap: 8px 16px; }
+}
+
+#howto { overflow-x: auto; }
+
+/* ---- Phase C: campaign missions ---- */
+.mission-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; margin-top: 12px; }
+.mission-card { display: flex; flex-direction: column; gap: 7px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: rgba(125,255,154,.03); }
+.mission-card.locked { opacity: .55; }
+.mission-card.selected { border-color: var(--green); }
+.mission-card h4 { margin: 0; font-size: 15px; color: #dfffea; }
+.mission-card p { margin: 0; font-size: 12.5px; line-height: 1.6; color: rgba(232,245,236,.75); }
+.mission-card small { font-size: 11px; color: #8cae98; line-height: 1.5; }
+.mission-card .mission-actions { display: flex; gap: 8px; margin-top: auto; }
+.mission-card .mission-actions button { flex: 1; padding: 9px 8px; font-size: 12px; }
+.mission-briefing { margin-top: 14px; padding: 16px; border: 1px solid var(--green); border-radius: 6px; background: rgba(125,255,154,.05); }
+.mission-briefing h3 { margin: 0 0 8px; font-size: 17px; }
+.mission-briefing p { margin: 0 0 9px; font-size: 13.5px; line-height: 1.75; color: rgba(232,245,236,.88); }
+.mission-briefing ul { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.7; color: rgba(232,245,236,.85); }
+.mission-briefing .mission-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
+.mission-briefing .mission-actions button { flex: 1 1 220px; padding: 12px; font-size: 13px; }
+#mission-panel {
+  position: fixed; top: max(78px, calc(env(safe-area-inset-top) + 68px)); left: max(10px, env(safe-area-inset-left));
+  z-index: 30; max-width: min(330px, 72vw); padding: 10px 12px;
+  border: 1px solid rgba(125,255,154,.45); border-radius: 6px;
+  background: rgba(4,18,11,.78); color: #dfffea;
+  font: 12px/1.55 ui-monospace, Menlo, monospace; pointer-events: none;
+}
+#mission-panel[hidden] { display: none; }
+.mission-panel-head { display: flex; justify-content: space-between; gap: 14px; font-weight: 700; color: var(--green); }
+#mission-panel-objectives { margin: 5px 0 0; padding-left: 17px; }
+#mission-panel-objectives li.done { color: #7dff9a; }
+#mission-panel-distance { margin: 4px 0 0; color: #a9d1b7; }
+#mission-result-text { font-size: 14px; line-height: 1.7; color: rgba(232,245,236,.85); }
+[data-faction="friendly"] { border-color: rgba(125,255,154,.7) !important; color: #7dff9a !important; }
+@media (max-width: 720px), (max-height: 520px) {
+  .mission-list { grid-template-columns: 1fr; }
+  #mission-panel { max-width: 62vw; font-size: 11px; }
+}

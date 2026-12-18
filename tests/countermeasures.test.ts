@@ -37,8 +37,9 @@ describe('countermeasures', () => {
     expect(sim.decoys.length).toBeGreaterThan(0);
   });
 
-  it('chaff seduces a radar missile when the seeker fails its resistance roll', () => {
-    const { sim, target } = simWithTarget(() => 0.99); // roll above resistance
+  it('chaff seduces a radar missile in its terminal phase when the seeker fails its resistance roll', () => {
+    // 2000 m is inside Bolide-88's active-seeker terminal range.
+    const { sim, target } = simWithTarget(() => 0.99, 2000); // roll above resistance
     sim.configureCountermeasures(target.id, 0, 0); // isolate from AI auto-dispense stock
     expect(sim.fireMissile(aircraft, target.id, '#7de7ff', { id: 'bolide88' })).toBe(true);
     sim.configureCountermeasures(target.id, 5, 5);
@@ -59,7 +60,7 @@ describe('countermeasures', () => {
   });
 
   it('flare does not seduce a radar missile and chaff does not seduce an IR missile', () => {
-    const radar = simWithTarget(() => 0.99);
+    const radar = simWithTarget(() => 0.99, 2000);
     radar.sim.configureCountermeasures(radar.target.id, 0, 0);
     radar.sim.fireMissile(aircraft, radar.target.id, '#7de7ff', { id: 'bolide88' });
     radar.sim.configureCountermeasures(radar.target.id, 5, 5);

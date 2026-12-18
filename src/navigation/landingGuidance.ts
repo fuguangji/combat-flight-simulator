@@ -1,5 +1,6 @@
 import { CARRIER, LANDING, RUNWAYS, SITE_MARKERS, type SiteMarker } from '../world/sites';
 import type { Vec3 } from '../core/math';
+import { carrierLandingTolerance, type AircraftTraits } from '../aircraft/traits';
 
 const DEG = Math.PI / 180;
 const GLIDE_ANGLE = 3 * DEG;
@@ -112,9 +113,14 @@ export function calculateLandingGuidance(approach: LandingApproach, state: Landi
   };
 }
 
-export function landingAdvice(guidance: LandingGuidance): string {
+export function landingAdvice(guidance: LandingGuidance, traits?: AircraftTraits): string {
   if (guidance.phase === 'MISSED') return 'MISSED APPROACH · CLIMB AND RE-ENTER';
-  if (guidance.speed > LANDING.maxSpeed) return `SLOW DOWN · LIMIT ${Math.round(LANDING.maxSpeed * 1.943844)} KT`;
+  // Carrier airframes (Pelagia-9 / Vespa-18, tailhook) tolerate a faster,
+  // steeper deck approach than a generic airframe.
+  const speedLimit = guidance.site.kind === 'carrier' && traits
+    ? LANDING.maxSpeed * carrierLandingTolerance(traits).maxSpeedFactor
+    : LANDING.maxSpeed;
+  if (guidance.speed > speedLimit) return `SLOW DOWN · LIMIT ${Math.round(speedLimit * 1.943844)} KT`;
   if (Math.abs(guidance.lateralError) > 60) return guidance.lateralError > 0 ? 'CORRECT LEFT TO CENTERLINE' : 'CORRECT RIGHT TO CENTERLINE';
   if (Math.abs(guidance.glideError) > 35) return guidance.glideError > 0 ? 'ABOVE GLIDE PATH' : 'BELOW GLIDE PATH · CLIMB';
   if (Math.abs(guidance.headingError) > 8 * DEG) return `TURN ${guidance.headingError > 0 ? 'RIGHT' : 'LEFT'} TO ${String(Math.round(guidance.course / DEG) % 360).padStart(3, '0')}°`;

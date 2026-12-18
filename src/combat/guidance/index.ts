@@ -16,6 +16,7 @@ import { guideAnvilfall20 } from './ironhammer20';
 import { guideEmberwing54 } from './phoenix54';
 
 export * from './common';
+export * from './seekerState';
 
 export const MISSILE_GUIDANCE_REGISTRY: Readonly<Record<string, MissileGuidanceProgram>> = {
   stellarine17: guideStellarine17,

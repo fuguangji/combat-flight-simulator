@@ -3,6 +3,7 @@
  * All `*Direction` helpers return a UNIT direction vector (the simulator's guidance contract).
  */
 import type { Vec3 } from '../../core/math';
+import type { GuidancePhase } from './seekerState';
 
 export interface MissileGuidanceInput {
   position: Vec3;
@@ -12,6 +13,12 @@ export interface MissileGuidanceInput {
   targetAcceleration?: Vec3; // optional, used by augmented PN
   deltaTime: number;
   gravity?: Vec3; // default none; e.g. [0, -9.81, 0]
+  /** Seconds since launch (weave / profile shaping). */
+  ageSeconds?: number;
+  /** Seeker state-machine phase; midcourse and terminal laws differ. */
+  guidancePhase?: GuidancePhase;
+  /** Target IR heat signature (IR guidance weighting). */
+  targetHeat?: number;
 }
 
 /** A missile-specific guidance program: returns the desired unit flight direction. */
@@ -101,4 +108,48 @@ export function proNavDirection(input: MissileGuidanceInput, p: ProNavParams, fa
   if (range <= EPSILON) return normalize(input.velocity);
   if (closingSpeed(input) <= 0) return leadPursuitDirection(input, fallbackLeadTime);
   return directionFromAcceleration(input, proNavAcceleration(input, p));
+}
+
+/** Range to the aim point, metres. */
+export function rangeToAim(input: MissileGuidanceInput): number {
+  return length(subtract(input.targetPosition, input.position));
+}
+
+/** Copy of the input aimed at a shaped point (loft / top-attack / skim). */
+export function withAimPoint(input: MissileGuidanceInput, aim: Vec3, aimVelocity?: Vec3): MissileGuidanceInput {
+  return { ...input, targetPosition: aim, targetVelocity: aimVelocity ?? input.targetVelocity };
+}
+
+/** Aim point raised above the target for loft / top-attack profiles. */
+export function raisedAim(input: MissileGuidanceInput, raiseM: number): Vec3 {
+  const aim: Vec3 = [...input.targetPosition];
+  aim[1] += raiseM;
+  return aim;
+}
+
+/**
+ * True intercept direction: solve |relPos + vTarget*t| = speed*t for the
+ * smallest positive t (constant-velocity target), falling back to lead
+ * pursuit when no intercept solution exists.
+ */
+export function interceptDirection(input: MissileGuidanceInput): Vec3 {
+  const relPos = subtract(input.targetPosition, input.position);
+  const speed = Math.max(length(input.velocity), 50);
+  const a = dot(input.targetVelocity, input.targetVelocity) - speed * speed;
+  const b = 2 * dot(relPos, input.targetVelocity);
+  const c = dot(relPos, relPos);
+  let t = -1;
+  if (Math.abs(a) < EPSILON) {
+    if (Math.abs(b) > EPSILON) t = -c / b;
+  } else {
+    const discriminant = b * b - 4 * a * c;
+    if (discriminant >= 0) {
+      const root = Math.sqrt(discriminant);
+      const t1 = (-b - root) / (2 * a);
+      const t2 = (-b + root) / (2 * a);
+      t = t1 > 0 && t2 > 0 ? Math.min(t1, t2) : Math.max(t1, t2);
+    }
+  }
+  if (t <= 0) return leadPursuitDirection(input, 3);
+  return normalize(add(relPos, scale(input.targetVelocity, t)));
 }

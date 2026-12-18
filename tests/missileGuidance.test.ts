@@ -56,7 +56,44 @@ describe('per-missile guidance modules', () => {
       expect(typeof program).toBe('function');
       const direction = program(missile);
       expect(Math.hypot(...direction)).toBeCloseTo(1, 6);
-      expect(direction).toEqual(guideMissile(missile, MISSILE_CATALOG[id].guidance));
     }
+  });
+
+  it('each missile flies a genuinely different law, not one PN with new gains', () => {
+    const directions = Object.keys(MISSILE_CATALOG).map((id) =>
+      MISSILE_GUIDANCE_REGISTRY[id]({ ...missile, guidancePhase: 'midcourse', ageSeconds: 1 })
+        .map((v) => v.toFixed(4)).join(','));
+    // Loft, sea-skim, top-attack, glide, pure pursuit etc. must diverge.
+    expect(new Set(directions).size).toBeGreaterThanOrEqual(8);
+  });
+
+  it('midcourse and terminal laws differ for datalink / active-radar missiles', () => {
+    for (const id of ['bolide88', 'rimefang12', 'emberwing54']) {
+      const program = MISSILE_GUIDANCE_REGISTRY[id];
+      const far = { ...missile, targetPosition: [6000, 0, 1200] as [number, number, number] };
+      const midcourse = program({ ...far, guidancePhase: 'midcourse' });
+      const terminal = program({ ...far, guidancePhase: 'terminal' });
+      expect(midcourse, id).not.toEqual(terminal);
+      // Midcourse lofts above the terminal line.
+      expect(midcourse[1], id).toBeGreaterThan(terminal[1]);
+    }
+  });
+
+  it('sea-skim guidance holds the scaled 3-5 m altitude and weaves terminally', () => {
+    const program = MISSILE_GUIDANCE_REGISTRY.maelstrom33;
+    const cruise = program({
+      position: [0, 300, 0], velocity: [300, 0, 0],
+      targetPosition: [4000, 0, 0], targetVelocity: [0, 0, 0], deltaTime: 1 / 30,
+    });
+    expect(cruise[1]).toBeLessThan(0); // descending toward skim altitude
+    const weaveA = program({
+      position: [0, 4, 0], velocity: [300, 0, 0],
+      targetPosition: [500, 0, 0], targetVelocity: [0, 0, 0], deltaTime: 1 / 30, ageSeconds: 0.26,
+    });
+    const weaveB = program({
+      position: [0, 4, 0], velocity: [300, 0, 0],
+      targetPosition: [500, 0, 0], targetVelocity: [0, 0, 0], deltaTime: 1 / 30, ageSeconds: 0.78,
+    });
+    expect(Math.sign(weaveA[2])).not.toBe(Math.sign(weaveB[2]));
   });
 });

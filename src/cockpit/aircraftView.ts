@@ -123,6 +123,12 @@ export class AircraftView {
     this.equipmentEntities.setLoadout(definition, equipment, mount, count);
   }
 
+  /** Per-station stores from the loadout selection (Phase B). */
+  setStores(definition: AircraftDefinition, stores: readonly { id: string; color: string; stationKind: string }[]): void {
+    if (!this.model || !this.equipmentEntities) return;
+    this.equipmentEntities.setStores(definition, stores);
+  }
+
   /** Equipment positions in the simulation's world coordinate system. */
   getWorldEquipmentEntities(): WorldEquipmentEntity[] {
     return this.playerSnapshot && this.equipmentEntities

@@ -1,6 +1,13 @@
 import { quatRotate, type Quat, type Vec3 } from '../core/math';
 import { decoyKindFor, getMissileDefinition, resolveWeaponId, type MissileDefinition } from './missileCatalog';
 import { guideMissileFor, type MissileGuidanceConfig } from './missileGuidance';
+import {
+  checkLaunchLock, effectiveDecoyResistance, heatSignature, initialSeekerState, stepSeeker,
+  type AimSource, type GuidancePhase, type SeekerState,
+} from './guidance/seekerState';
+import { DEFAULT_CANNON, type CannonDefinition } from './cannonCatalog';
+import { getAircraftTraits } from '../aircraft/traits';
+import { resolveAircraftEffects } from '../aircraft/pods';
 
 export type CombatTargetKind = 'air' | 'ground';
 export type DecoyKind = 'chaff' | 'flare';
@@ -10,17 +17,56 @@ export interface CombatContact {
   id: string;
   className: string;
   kind: CombatTargetKind;
+  /** Friendly contacts (mission escort) must not be locked onto by the player. */
+  faction: 'hostile' | 'friendly';
   position: Vec3;
   previousPosition: Vec3;
   velocity: Vec3;
   health: number;
+  maxHealth: number;
   alive: boolean;
+  /** Aircraft key when known; drives traits (stealth, EW, armour). */
+  aircraftKey: string | null;
+  /** IR heat signature (throttle / afterburner driven). */
+  heatSignature: number;
+  /** Radar emitting: anti-radiation missiles home on this. */
+  radarEmitting: boolean;
+  /** Enemy radar lock range factor against this contact (stealth / EW). */
+  enemyRadarLockRangeFactor: number;
+  /** Extra radar-missile break-lock probability (EW). */
+  radarBreakLockBonus: number;
+  /** Fraction of incoming damage ignored (armour). */
+  damageResistance: number;
+}
+
+/** Defensive profile of an aircraft (player or contact) from traits + pods. */
+export interface DefenseProfile {
+  enemyRadarLockRangeFactor: number;
+  radarBreakLockBonus: number;
+  damageResistance: number;
 }
 
 export interface CombatMissileSpec {
   id?: string;
   effect?: string;
   life?: number;
+  /**
+   * Seeker lock existed at launch. When supplied, per-mode launch-lock
+   * conditions are enforced (Thornsting-5 LOBL, Stellarine-17 LOAL basket,
+   * Emberfall-9 designation, Stormlance-66 emission, Rimefang-12 datalink).
+   * Legacy callers that omit it assert the lock themselves.
+   */
+  lockEstablished?: boolean;
+  /** Laser designator on target at launch; update via missile fields after. */
+  laserDesignated?: boolean;
+  /** Shooter radar illumination (Emberwing-54 SARH cruise). */
+  illumination?: boolean;
+  /** Datalink track available (shooter or third party). */
+  datalinkAvailable?: boolean;
+  /** Strike coordinate for GPS/INS weapons; defaults to target position. */
+  aimPoint?: Vec3;
+  /** Accuracy multiplier for ground-attack guidance (targeting pod). */
+  accuracyFactor?: number;
 }
 
 export interface CombatMissile {
@@ -40,6 +86,16 @@ export interface CombatMissile {
   trail: Vec3[];
   /** Seeker currently sees the target (inside its field of view). */
   seekerLocked: boolean;
+  /** Guidance state machine (see guidance/seekerState.ts). */
+  seekerState: SeekerState;
+  guidancePhase: GuidancePhase;
+  aimSource: AimSource;
+  lockQuality: number;
+  /** Live guidance support, updated by the shooter each frame. */
+  laserDesignated: boolean;
+  illumination: boolean;
+  datalinkAvailable: boolean;
+  accuracyFactor: number;
   /** Decoy this missile has been seduced onto, if any. */
   seducedDecoyId: number | null;
   /** Decoys already rolled against (one seduction roll per decoy). */
@@ -52,6 +108,8 @@ export interface CombatBullet {
   previousPosition: Vec3;
   velocity: Vec3;
   remaining: number;
+  /** Health removed on hit (per-airframe cannon fit). */
+  damage: number;
 }
 
 /** A dispensed chaff cloud or flare. Chaff drifts and slows; flares fall and burn out. */
@@ -118,11 +176,14 @@ export function distanceBetween(a: Vec3, b: Vec3): number {
 export function launchEnvelope(
   equipmentId: string,
   rangeM: number,
+  options: { maxRangeFactor?: number } = {},
 ): { ok: boolean; reason: 'too-close' | 'too-far' | null; minRangeM: number; maxRangeM: number } {
   const def = getMissileDefinition(equipmentId);
-  if (rangeM < def.minRangeM) return { ok: false, reason: 'too-close', minRangeM: def.minRangeM, maxRangeM: def.maxRangeM };
-  if (rangeM > def.maxRangeM) return { ok: false, reason: 'too-far', minRangeM: def.minRangeM, maxRangeM: def.maxRangeM };
-  return { ok: true, reason: null, minRangeM: def.minRangeM, maxRangeM: def.maxRangeM };
+  // A targeting pod stretches the practical air-to-ground launch range.
+  const maxRangeM = def.maxRangeM * (options.maxRangeFactor ?? 1);
+  if (rangeM < def.minRangeM) return { ok: false, reason: 'too-close', minRangeM: def.minRangeM, maxRangeM };
+  if (rangeM > maxRangeM) return { ok: false, reason: 'too-far', minRangeM: def.minRangeM, maxRangeM };
+  return { ok: true, reason: null, minRangeM: def.minRangeM, maxRangeM };
 }
 
 export class CombatSimulation {
@@ -132,7 +193,9 @@ export class CombatSimulation {
   readonly impacts: CombatImpact[] = [];
   readonly decoys: CombatDecoy[] = [];
   readonly projectileHits: CombatProjectileHit[] = [];
-  cannonRounds = 600;
+  cannonRounds = DEFAULT_CANNON.ammoCapacity;
+  /** Cannon fit of the shooting aircraft (per-airframe, see cannonCatalog). */
+  cannonDefinition: CannonDefinition = DEFAULT_CANNON;
   destroyedCount = 0;
   /** Incoming training missiles that reached the player. */
   playerHits = 0;
@@ -146,11 +209,18 @@ export class CombatSimulation {
   private playerPosition: Vec3 = [0, 0, 0];
   private playerVelocity: Vec3 = [0, 0, 0];
   private playerPreviousPosition: Vec3 = [0, 0, 0];
+  private playerHeat = 0.7;
+  private playerRadarEmitting = true;
+  private readonly defenseProfiles = new Map<string, DefenseProfile>();
+  private readonly radarOffUntil = new Map<string, number>();
+  private elapsedSeconds = 0;
 
   /** `rng` is injectable so decoy seduction is deterministic in tests. */
   constructor(private readonly rng: () => number = Math.random) {}
 
-  reset(origin: Vec3, heading: number): void {
+  /** Clear all combat state without spawning the free-flight training set. */
+  resetEmpty(origin: Vec3, heading: number): void {
+    void heading;
     this.contacts.length = 0;
     this.missiles.length = 0;
     this.bullets.length = 0;
@@ -159,7 +229,10 @@ export class CombatSimulation {
     this.projectileHits.length = 0;
     this.dispensers.clear();
     this.aiDispenseTimer.clear();
-    this.cannonRounds = 600;
+    this.cannonRounds = this.cannonDefinition.ammoCapacity;
+    this.defenseProfiles.clear();
+    this.radarOffUntil.clear();
+    this.elapsedSeconds = 0;
     this.destroyedCount = 0;
     this.playerHits = 0;
     this.seducedCount = 0;
@@ -169,6 +242,46 @@ export class CombatSimulation {
     this.playerPosition = [...origin];
     this.playerPreviousPosition = [...origin];
 
+  }
+
+  /**
+   * Add one contact at a world position (mission spawn plan). Air contacts
+   * get countermeasure stock; call `configureContactAircraft` afterwards to
+   * bind traits/armour. Returns the created contact.
+   */
+  addContact(spec: {
+    id: string;
+    className: string;
+    kind: CombatTargetKind;
+    faction?: 'hostile' | 'friendly';
+    position: Vec3;
+    health: number;
+  }): CombatContact {
+    const contact: CombatContact = {
+      id: spec.id,
+      className: spec.className,
+      kind: spec.kind,
+      faction: spec.faction ?? 'hostile',
+      position: [...spec.position],
+      previousPosition: [...spec.position],
+      velocity: [0, 0, 0],
+      health: spec.health,
+      maxHealth: spec.health,
+      alive: true,
+      aircraftKey: null,
+      heatSignature: spec.kind === 'air' ? 0.7 : 0.3,
+      radarEmitting: true,
+      enemyRadarLockRangeFactor: 1,
+      radarBreakLockBonus: 0,
+      damageResistance: 0,
+    };
+    this.contacts.push(contact);
+    if (spec.kind === 'air') this.configureCountermeasures(spec.id, 30, 30);
+    return contact;
+  }
+
+  reset(origin: Vec3, heading: number): void {
+    this.resetEmpty(origin, heading);
     const forward: Vec3 = [Math.sin(heading), 0, -Math.cos(heading)];
     const right: Vec3 = [Math.cos(heading), 0, Math.sin(heading)];
     const spawn = (id: string, className: string, kind: CombatTargetKind, ahead: number, across: number, height: number, health: number): void => {
@@ -178,11 +291,19 @@ export class CombatSimulation {
         id,
         className,
         kind,
+        faction: 'hostile',
         position,
         previousPosition: [...position],
         velocity: [0, 0, 0],
         health,
+        maxHealth: health,
         alive: true,
+        aircraftKey: null,
+        heatSignature: kind === 'air' ? 0.7 : 0.3,
+        radarEmitting: true,
+        enemyRadarLockRangeFactor: 1,
+        radarBreakLockBonus: 0,
+        damageResistance: 0,
       });
       if (kind === 'air') this.configureCountermeasures(id, 30, 30);
     };
@@ -198,12 +319,68 @@ export class CombatSimulation {
     return this.contacts.find((contact) => contact.id === id);
   }
 
-  updateAirContact(id: string, position: Vec3, velocity: Vec3): void {
+  updateAirContact(
+    id: string,
+    position: Vec3,
+    velocity: Vec3,
+    state: { throttle?: number; afterburner?: boolean; radarEmitting?: boolean } = {},
+  ): void {
     const contact = this.getContact(id);
     if (!contact?.alive || contact.kind !== 'air') return;
     contact.previousPosition = [...contact.position];
     contact.position = [...position];
     contact.velocity = [...velocity];
+    if (state.throttle !== undefined || state.afterburner !== undefined) {
+      contact.heatSignature = heatSignature({
+        throttle: state.throttle ?? 0.5,
+        afterburner: state.afterburner ?? false,
+        speedMps: length(velocity),
+      });
+    }
+    if (state.radarEmitting !== undefined) contact.radarEmitting = state.radarEmitting;
+  }
+
+  /**
+   * Bind a contact to an airframe: traits + pods set its armour health,
+   * stealth/EW lock factors and damage resistance.
+   */
+  configureContactAircraft(id: string, aircraftKey: string, podIds: readonly string[] = []): void {
+    const contact = this.getContact(id);
+    if (!contact) return;
+    const traits = getAircraftTraits(aircraftKey);
+    const effects = resolveAircraftEffects(aircraftKey, podIds);
+    contact.aircraftKey = aircraftKey;
+    contact.maxHealth = traits.armor.hitPoints;
+    contact.health = traits.armor.hitPoints;
+    contact.damageResistance = traits.armor.damageResistance;
+    contact.enemyRadarLockRangeFactor = effects.enemyRadarLockRangeFactor;
+    contact.radarBreakLockBonus = effects.radarBreakLockBonus;
+    this.defenseProfiles.set(id, {
+      enemyRadarLockRangeFactor: effects.enemyRadarLockRangeFactor,
+      radarBreakLockBonus: effects.radarBreakLockBonus,
+      damageResistance: traits.armor.damageResistance,
+    });
+  }
+
+  /** Defensive profile (stealth / EW / armour) for the player or a contact. */
+  setDefenseProfile(ownerId: string, profile: DefenseProfile): void {
+    this.defenseProfiles.set(ownerId, { ...profile });
+  }
+
+  defenseProfile(ownerId: string): DefenseProfile {
+    return this.defenseProfiles.get(ownerId)
+      ?? { enemyRadarLockRangeFactor: 1, radarBreakLockBonus: 0, damageResistance: 0 };
+  }
+
+  /**
+   * Seed the cannon fit + ammunition for the shooting aircraft. `rounds`
+   * is the loadout-page selection, clamped to the gun's capacity.
+   */
+  configureCannon(definition: CannonDefinition, rounds?: number): void {
+    this.cannonDefinition = definition;
+    this.cannonRounds = rounds === undefined
+      ? definition.ammoCapacity
+      : Math.max(0, Math.min(definition.ammoCapacity, Math.floor(rounds)));
   }
 
   destroyAirContact(id: string): void {
@@ -218,15 +395,33 @@ export class CombatSimulation {
     contact.previousPosition = [...position];
     contact.position = [...position];
     contact.velocity = [0, 0, 0];
-    contact.health = 5;
+    contact.health = contact.maxHealth;
     contact.alive = true;
+    contact.radarEmitting = true;
     this.configureCountermeasures(id, 30, 30);
   }
 
-  setPlayerState(position: Vec3, velocity: Vec3): void {
+  setPlayerState(
+    position: Vec3,
+    velocity: Vec3,
+    state: { throttle?: number; afterburner?: boolean; radarEmitting?: boolean } = {},
+  ): void {
     this.playerPreviousPosition = [...this.playerPosition];
     this.playerPosition = [...position];
     this.playerVelocity = [...velocity];
+    if (state.throttle !== undefined || state.afterburner !== undefined) {
+      this.playerHeat = heatSignature({
+        throttle: state.throttle ?? 0.5,
+        afterburner: state.afterburner ?? false,
+        speedMps: length(velocity),
+      });
+    }
+    if (state.radarEmitting !== undefined) this.playerRadarEmitting = state.radarEmitting;
+  }
+
+  /** Player IR heat signature, for lock checks in the arcade layer. */
+  get playerHeatSignature(): number {
+    return this.playerHeat;
   }
 
   /** Missiles currently homing on the player (for the incoming-warning HUD). */
@@ -284,7 +479,29 @@ export class CombatSimulation {
     const position = addScaled(aircraft.position, forward, 8);
     const equipmentId = resolveWeaponId(spec.id ?? 'default');
     const definition = getMissileDefinition(equipmentId);
+    const target = this.targetState(targetId);
+    if (!target) return false;
+    const lockEstablished = spec.lockEstablished ?? true;
+    if (spec.lockEstablished !== undefined) {
+      // Per-mode launch-lock conditions (LOBL vs LOAL, designation, emission).
+      const los = normalize(subtract(target.position, aircraft.position));
+      const offBoresightDeg = (Math.acos(clamp(dot(normalize(forward), los), -1, 1)) * 180) / Math.PI;
+      const check = checkLaunchLock(definition, {
+        lockEstablished,
+        offBoresightDeg,
+        rangeM: distanceBetween(aircraft.position, target.position),
+        targetHeat: target.heatSignature,
+        radarEmitting: target.radarEmitting,
+        datalinkAvailable: spec.datalinkAvailable ?? false,
+      });
+      if (!check.ok) return false;
+    }
     const velocity = addScaled(aircraft.velocity, forward, definition.launchSpeed);
+    const seekerState = initialSeekerState(definition, {
+      lockEstablished,
+      aimPoint: spec.aimPoint ?? target.position,
+      targetVelocity: target.velocity,
+    });
     this.missiles.push({
       id: this.nextMissileId++,
       position,
@@ -299,31 +516,77 @@ export class CombatSimulation {
       life: spec.life ?? 1.2,
       color,
       trail: [[...position]],
-      seekerLocked: true,
+      seekerLocked: seekerState.phase === 'terminal',
+      seekerState,
+      guidancePhase: seekerState.phase,
+      aimSource: 'target',
+      lockQuality: seekerState.lockQuality,
+      laserDesignated: spec.laserDesignated ?? lockEstablished,
+      illumination: spec.illumination ?? lockEstablished,
+      datalinkAvailable: spec.datalinkAvailable ?? true,
+      accuracyFactor: spec.accuracyFactor ?? 1,
       seducedDecoyId: null,
       checkedDecoyIds: new Set(),
     });
     return true;
   }
 
-  fireCannon(aircraft: CombatAircraft): boolean {
+  /**
+   * Fire one trigger event of the configured cannon fit: Helios Keep-37
+   * spawns five 70 mm projectiles at once, rotary guns one round per event.
+   * Dispersion, muzzle velocity, damage and magazine all come from the fit.
+   */
+  fireCannon(aircraft: CombatAircraft, definition: CannonDefinition = this.cannonDefinition): boolean {
     if (this.cannonRounds <= 0) return false;
-    this.cannonRounds -= 1;
+    const rounds = Math.min(definition.roundsPerTrigger, this.cannonRounds);
+    this.cannonRounds -= rounds;
     const forward = normalize(quatRotate(aircraft.orientation, [1, 0, 0]));
     const position = addScaled(aircraft.position, forward, 8);
-    this.bullets.push({
-      id: this.nextBulletId++,
-      position,
-      previousPosition: [...position],
-      velocity: addScaled(aircraft.velocity, forward, 1000),
-      remaining: 3,
-    });
+    // Orthonormal basis around the bore line for the dispersion cone.
+    const up: Vec3 = Math.abs(forward[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const right = normalize([
+      forward[1] * up[2] - forward[2] * up[1],
+      forward[2] * up[0] - forward[0] * up[2],
+      forward[0] * up[1] - forward[1] * up[0],
+    ]);
+    const trueUp: Vec3 = [
+      right[1] * forward[2] - right[2] * forward[1],
+      right[2] * forward[0] - right[0] * forward[2],
+      right[0] * forward[1] - right[1] * forward[0],
+    ];
+    const spreadRad = definition.dispersionMrad / 1000;
+    for (let i = 0; i < rounds; i++) {
+      const angle = this.rng() * Math.PI * 2;
+      const radius = spreadRad * Math.sqrt(this.rng());
+      const direction = normalize(addScaled(
+        addScaled(forward, right, Math.cos(angle) * radius),
+        trueUp,
+        Math.sin(angle) * radius,
+      ));
+      this.bullets.push({
+        id: this.nextBulletId++,
+        position: [...position],
+        previousPosition: [...position],
+        velocity: addScaled(aircraft.velocity, direction, definition.muzzleVelocityMps),
+        remaining: definition.projectileLifeSeconds,
+        damage: definition.damagePerHit,
+      });
+    }
     return true;
   }
 
   update(dt: number): void {
     const step = Math.max(0, Math.min(dt, 0.05));
     if (step === 0) return;
+    this.elapsedSeconds += step;
+    // Radars that shut down against an anti-radiation missile come back up.
+    for (const [id, until] of this.radarOffUntil) {
+      if (this.elapsedSeconds >= until) {
+        const contact = this.getContact(id);
+        if (contact) contact.radarEmitting = true;
+        this.radarOffUntil.delete(id);
+      }
+    }
 
     for (const state of this.dispensers.values()) {
       state.chaffCooldown = Math.max(0, state.chaffCooldown - step);
@@ -343,8 +606,36 @@ export class CombatSimulation {
       }
       const definition = getMissileDefinition(missile.equipmentId);
 
-      // Decoy seduction: a matching decoy near the target can capture the seeker.
-      if (missile.seducedDecoyId === null) this.trySeduce(missile, definition, target.position);
+      // Guidance state machine: phase, aim source and decoy susceptibility
+      // differ per missile (LOAL search, datalink midcourse, laser spot,
+      // passive memory, GPS coordinate, terminal active...).
+      const speed = length(missile.velocity);
+      const currentDirection = normalize(missile.velocity);
+      const targetLos = normalize(subtract(target.position, missile.position));
+      const offBoresightDeg = (Math.acos(clamp(dot(currentDirection, targetLos), -1, 1)) * 180) / Math.PI;
+      const seeker = stepSeeker(definition, missile.seekerState, {
+        rangeM: distanceBetween(missile.position, target.position),
+        offBoresightDeg,
+        targetPosition: target.position,
+        targetVelocity: target.velocity,
+        targetHeat: target.heatSignature,
+        radarEmitting: target.radarEmitting,
+        laserDesignated: missile.laserDesignated,
+        illumination: missile.illumination,
+        datalinkAvailable: missile.datalinkAvailable,
+        dt: step,
+      });
+      missile.seekerState = seeker.state;
+      missile.guidancePhase = seeker.state.phase;
+      missile.aimSource = seeker.aimSource;
+      missile.lockQuality = seeker.state.lockQuality;
+
+      // Decoy seduction only works in susceptible phases: chaff cannot touch
+      // a datalink midcourse, flares cannot touch a coordinate strike, and
+      // nothing seduces a passive anti-radiation seeker.
+      if (missile.seducedDecoyId === null && seeker.susceptibleToDecoy) {
+        this.trySeduce(missile, definition, target);
+      }
       const decoy = missile.seducedDecoyId === null
         ? undefined
         : this.decoys.find((d) => d.id === missile.seducedDecoyId);
@@ -352,31 +643,30 @@ export class CombatSimulation {
         // Decoy burnt out: seeker keeps flying straight (lock lost for good).
         missile.seekerLocked = false;
       }
-      const aimPosition = decoy ? decoy.position : target.position;
-      const aimVelocity = decoy ? decoy.velocity : target.velocity;
-
-      const speed = length(missile.velocity);
-      const currentDirection = normalize(missile.velocity);
-      const los = normalize(subtract(aimPosition, missile.position));
-      const range = distanceBetween(missile.position, aimPosition);
-      // Seeker field of view: outside it, no guidance updates (ballistic coast).
-      const offBoresight = Math.acos(clamp(dot(currentDirection, los), -1, 1));
+      const aimPosition = decoy ? decoy.position : seeker.aimPosition;
+      const aimVelocity = decoy ? decoy.velocity : seeker.aimVelocity;
       missile.seekerLocked = missile.seducedDecoyId === null
-        && offBoresight <= (definition.seekerFovDeg * Math.PI) / 180;
+        && seeker.guiding && seeker.state.phase === 'terminal';
 
       let desired = currentDirection;
-      if (decoy || missile.seekerLocked) {
-        const shaped = this.shapeAimPoint(missile, definition, aimPosition, range);
+      if (decoy || seeker.guiding) {
         desired = guideMissileFor(missile.equipmentId, {
           position: missile.position,
           velocity: missile.velocity,
-          targetPosition: shaped,
+          targetPosition: aimPosition,
           targetVelocity: aimVelocity,
           deltaTime: step,
+          ageSeconds: missile.age,
+          guidancePhase: seeker.state.phase,
+          targetHeat: target.heatSignature,
         }, missile.guidance);
       }
       // Turn limit from the missile's g limit at its current speed (plus a low-speed cap).
-      const maxTurnRate = Math.min(definition.turnRateCap, (definition.maxG * G) / Math.max(speed, 60));
+      const accuracy = target.kind === 'ground' ? missile.accuracyFactor : 1;
+      const maxTurnRate = Math.min(
+        definition.turnRateCap * accuracy,
+        (definition.maxG * accuracy * G) / Math.max(speed, 60),
+      );
       const direction = this.turnToward(currentDirection, desired, maxTurnRate * step);
 
       // Propulsion: boost, then sustainer, then drag-only coast. Gravity always applies.
@@ -424,7 +714,7 @@ export class CombatSimulation {
           this.projectileHits.push({ targetId: PLAYER_TARGET_ID, weapon: 'missile' });
         } else {
           const contact = this.getContact(missile.targetId)!;
-          contact.health -= definition.damage;
+          contact.health -= definition.damage * (1 - contact.damageResistance);
           this.projectileHits.push({ targetId: contact.id, weapon: 'missile' });
           if (contact.health <= 0) {
             this.destroy(contact, hitPoint, {
@@ -465,7 +755,7 @@ export class CombatSimulation {
         }
       }
       if (hit) {
-        hit.health -= 1;
+        hit.health -= bullet.damage * (1 - hit.damageResistance);
         this.projectileHits.push({ targetId: hit.id, weapon: 'cannon' });
         if (hit.health <= 0) {
           this.destroy(hit, hitPoint!, {
@@ -497,6 +787,7 @@ export class CombatSimulation {
 
   private targetState(targetId: string): {
     position: Vec3; previousPosition: Vec3; velocity: Vec3; kind: CombatTargetKind;
+    heatSignature: number; radarEmitting: boolean;
   } | null {
     if (targetId === PLAYER_TARGET_ID) {
       return {
@@ -504,6 +795,8 @@ export class CombatSimulation {
         previousPosition: this.playerPreviousPosition,
         velocity: this.playerVelocity,
         kind: 'air',
+        heatSignature: this.playerHeat,
+        radarEmitting: this.playerRadarEmitting,
       };
     }
     const contact = this.getContact(targetId);
@@ -511,46 +804,12 @@ export class CombatSimulation {
     return contact;
   }
 
-  /** Trajectory shaping per profile: returns the point guidance should aim at. */
-  private shapeAimPoint(
+  private trySeduce(
     missile: CombatMissile,
     definition: MissileDefinition,
-    targetPosition: Vec3,
-    range: number,
-  ): Vec3 {
-    const aim: Vec3 = [...targetPosition];
-    switch (definition.profile) {
-      case 'loft':
-        // Climb above the line of sight early, dive in the terminal phase.
-        if (range > 2500) aim[1] += Math.min(900, range * 0.18);
-        else if (range > 900) aim[1] += (range - 900) * 0.12;
-        break;
-      case 'sea-skim': {
-        // Stay at 4 m over the surface until the terminal weave.
-        if (range > 700) aim[1] = Math.max(4, Math.min(aim[1], 4));
-        else {
-          const weave = Math.sin(missile.age * 6) * 60 * (range / 700);
-          const dir = normalize(subtract(targetPosition, missile.position));
-          aim[0] += -dir[2] * weave;
-          aim[2] += dir[0] * weave;
-          aim[1] = Math.max(4, aim[1]);
-        }
-        break;
-      }
-      case 'top-attack':
-        if (range > 450) aim[1] += 160;
-        break;
-      case 'glide':
-        // Hold altitude while far out, then dive on the target.
-        if (range > 1200) aim[1] = Math.max(aim[1], missile.position[1]);
-        break;
-      default:
-        break;
-    }
-    return aim;
-  }
-
-  private trySeduce(missile: CombatMissile, definition: MissileDefinition, targetPosition: Vec3): void {
+    target: { position: Vec3; heatSignature: number },
+  ): void {
+    const targetPosition = target.position;
     const kind = decoyKindFor(definition.seeker);
     if (!kind) return;
     for (const decoy of this.decoys) {
@@ -562,7 +821,11 @@ export class CombatSimulation {
       // One seduction roll per decoy per missile.
       if (missile.checkedDecoyIds.has(decoy.id)) continue;
       missile.checkedDecoyIds.add(decoy.id);
-      if (this.rng() > definition.countermeasureResistance) {
+      const resistance = effectiveDecoyResistance(definition, {
+        targetHeat: target.heatSignature,
+        breakLockBonus: this.defenseProfile(missile.targetId).radarBreakLockBonus,
+      });
+      if (this.rng() > resistance) {
         missile.seducedDecoyId = decoy.id;
         this.seducedCount += 1;
         return;
@@ -581,7 +844,16 @@ export class CombatSimulation {
         m.targetId === contact.id && m.seducedDecoyId === null && m.age > 0.8
         && distanceBetween(m.position, contact.position) < 2600);
       if (!threat) continue;
-      const kind = decoyKindFor(getMissileDefinition(threat.equipmentId).seeker);
+      const threatDefinition = getMissileDefinition(threat.equipmentId);
+      if (threatDefinition.seeker === 'anti-radiation') {
+        // Decoys do not work on a passive seeker: shut the radar down and
+        // let the missile fly to its GPS memory coordinate instead.
+        contact.radarEmitting = false;
+        this.radarOffUntil.set(contact.id, this.elapsedSeconds + 4);
+        this.aiDispenseTimer.set(contact.id, 1.1);
+        continue;
+      }
+      const kind = decoyKindFor(threatDefinition.seeker);
       const kinds: DecoyKind[] = kind === 'both' ? ['chaff', 'flare'] : kind ? [kind] : [];
       let dispensed = false;
       for (const k of kinds) {
