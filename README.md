@@ -122,7 +122,7 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 - **反導彈系統**：干擾絲 `X`（對雷達／反輻射／雙模尋標頭）、熱焰彈 `Z`（對紅外線／雙模），含存量、冷卻、座艙儀表板按鈕、HUD 存量與來襲警告、誘餌視覺效果；AI 被鎖定接近時自動施放對應誘餌；抗干擾率逐彈種（Stellarine-17 抗熱焰彈強、Rimefang-12 ECCM 強、Thornsting-5 弱）。雷射／GPS-INS 導引不受誘餌影響。AI 定期對玩家發射訓練導彈（紅外線／雷達交替）供反制練習，命中只提示不墜毀。機率判定可注入亂數，測試為確定性。
 - **駕駛艙重配置**：新增 `src/cockpit/layout.ts` 為版面單一來源（絕對機體座標，控制群改掛模型根節點，消除面板旋轉造成的 15/16 機型偏移）。儀表板降低、中央顯示器降為中央柱、MFD 下移並依版型（wide/twin/stack/compact）調整間距、開關列下移且 pitch 下限 0.17 m、新增 3D 自動駕駛旋鈕（高度／航向／油門，可點擊調整）與依機型數量的圓儀表、油門改為右控制台水平象限。keep-out：互動元件頂邊在畫面 68% 以下、儀表板頂 63% 以下，`tests/cockpitLayout.test.ts` 逐機型驗證不重疊與間距。DOM 儀表板（發射／干擾絲／熱焰彈／自動駕駛）改至左下角並在飛行中顯示，不再遮擋中央視線與開關列。
 - **README 同步**：進度表、已知限制、驗證狀況更新至實際狀態；附 `package-lock.json`。
-- **Workflow／測試同步**：檢查唯一 workflow `.github/workflows/deploy.yml` 並更新至目前的 Actions majors（checkout/setup-node v7、configure-pages v6、upload-pages-artifact/deploy-pages v5），Node 24 使用 npm 快取、CI 固定 `npm ci` 與 `cargo test --locked`，PR 檢查與 Pages 部署使用不同 concurrency group；TS 測試由 Vitest 自動涵蓋全部 34 個測試檔（含新增的 `cockpitLayout`、`countermeasures`），WASM 建置後整合測試不再跳過。
+- **Workflow／測試同步**：檢查唯一 workflow `.github/workflows/deploy.yml`，更新版已備妥（Actions majors 升級、Node 24 npm 快取、CI 固定 `npm ci` 與 `cargo test --locked`、PR 檢查與 Pages 部署分開 concurrency group），但 GitHub App 無 workflow 寫入權限（403），尚待手動套用；現行 workflow 仍會跑 Rust 測試、WASM 建置、型別檢查、全部 34 個 TS 測試檔（含新增的 `cockpitLayout`、`countermeasures`）與 Vite 建置後部署，WASM 建置後整合測試不再跳過。
 
 
 ### 撥動開關重設計與座艙佈局（2026-12-02）
