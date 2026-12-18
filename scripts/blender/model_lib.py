@@ -240,7 +240,7 @@ def box(name, loc, dims, mat, rot=(0, 0, 0), bevel=0.0, collection=None):
     if bevel > 0:
         mod = obj.modifiers.new('bevel', 'BEVEL')
         mod.width = bevel
-        mod.segments = 3
+        mod.segments = 2
         bpy.context.view_layer.objects.active = obj
         bpy.ops.object.modifier_apply(modifier=mod.name)
     if collection:
@@ -251,7 +251,7 @@ def box(name, loc, dims, mat, rot=(0, 0, 0), bevel=0.0, collection=None):
 
 
 def cylinder(name, loc, radius, depth, mat, rot=(math.pi / 2, 0, 0),
-             radius2=None, vertices=24, collection=None, smooth=True):
+             radius2=None, vertices=16, collection=None, smooth=True):
     bpy.ops.mesh.primitive_cone_add(
         vertices=vertices, radius1=radius,
         radius2=radius if radius2 is None else radius2, depth=depth,
@@ -265,7 +265,7 @@ def cylinder(name, loc, radius, depth, mat, rot=(math.pi / 2, 0, 0),
     return _finish(obj, mat, smooth=smooth)
 
 
-def sphere(name, loc, scale, mat, rot=(0, 0, 0), segments=28, rings=18,
+def sphere(name, loc, scale, mat, rot=(0, 0, 0), segments=18, rings=12,
            collection=None):
     bpy.ops.mesh.primitive_uv_sphere_add(
         segments=segments, ring_count=rings, location=loc, rotation=rot)
@@ -283,8 +283,8 @@ def sphere(name, loc, scale, mat, rot=(0, 0, 0), segments=28, rings=18,
 def torus(name, loc, major, minor, mat, rot=(0, 0, 0), scale=(1, 1, 1),
           collection=None):
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=major, minor_radius=minor, major_segments=28,
-        minor_segments=10, location=loc, rotation=rot)
+        major_radius=major, minor_radius=minor, major_segments=20,
+        minor_segments=8, location=loc, rotation=rot)
     obj = bpy.context.active_object
     obj.name = name
     obj.scale = scale

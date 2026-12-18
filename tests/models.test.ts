@@ -36,16 +36,42 @@ function triangleCount(doc: GltfDoc): number {
   return tris;
 }
 
-describe('realistic model manifest (batch D1)', () => {
-  it('covers the D1 flagship set with unique ids', () => {
+describe('realistic model manifest (batch D1 + D2)', () => {
+  it('covers all 16 aircraft plus the D1 stores, with unique ids', () => {
     const keys = REALISTIC_MODELS.map((e) => `${e.kind}:${e.id}`);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(realisticModelFor('aircraft', 'crotalus-21')).toBeDefined();
-    expect(realisticModelFor('aircraft', 'umbra-35')).toBeDefined();
+    // D2: every registered airframe has a Blender model.
+    const aircraftIds = REALISTIC_MODELS.filter((e) => e.kind === 'aircraft')
+      .map((e) => e.id).sort();
+    expect(aircraftIds).toEqual(aircraftRegistry.list().map((a) => a.key).sort());
     expect(REALISTIC_MODELS.filter((e) => e.kind === 'missile')).toHaveLength(2);
     expect(REALISTIC_MODELS.filter((e) => e.kind === 'pod')).toHaveLength(1);
-    // Unlisted models keep their procedural fallback.
-    expect(realisticModelFor('aircraft', 'accipiter-16')).toBeUndefined();
+    // Unlisted stores keep their procedural fallback until D4.
+    expect(realisticModelFor('missile', 'emberfall09')).toBeUndefined();
+    expect(realisticModelFor('pod', 'ew-pod')).toBeUndefined();
+  });
+
+  it('per-type trait structure is present (not recolours)', () => {
+    const nodesOf = (id: string) =>
+      new Set((loadGltf(`models/${id}.gltf`).nodes ?? []).map((n) => n.name));
+    const expectNode = (id: string, node: string) =>
+      expect(nodesOf(id).has(node), `${id} missing ${node}`).toBe(true);
+    expectNode('pelagia-9', 'arrestor_hook');       // carrier
+    expectNode('pelagia-9', 'fold_hinge_r');        // folding wing
+    expectNode('vespa-18', 'arrestor_hook');
+    expectNode('foehn-4', 'sweep_pivot_r');         // variable sweep
+    expectNode('foehn-4', 'wing_glove_r');
+    expectNode('brontide-97', 'gun_housing');       // rotary cannon
+    expectNode('brontide-97', 'nacelle_r');         // twin nacelles
+    expectNode('helios-keep-37', 'turret_dorsal');  // fortress turrets
+    expectNode('revenant-3', 'ew_blister_r');       // built-in EW
+    expectNode('revenant-3', 'canopy_rear');        // tandem
+    expectNode('aquila-22', 'bay_door_r');          // stealth bay
+    expectNode('acantha-15', 'intake_ventral');     // blended strike
+    expectNode('sirocco-8', 'canard_r');            // canard-delta
+    expectNode('accipiter-16', 'intake_chin');      // single-engine chin
+    expectNode('pallas-s', 'intake_wedge');         // hypersonic wedge
+    expectNode('noctua-12', 'sensor_strip_r');      // recon sensors
   });
 
   it('every manifest id exists in its game registry', () => {
@@ -80,7 +106,7 @@ describe('realistic model manifest (batch D1)', () => {
     expect(total).toBeLessThanOrEqual(REALISTIC_TOTAL_MAX_BYTES);
   });
 
-  it('flagship aircraft keep named animated parts with hinge pivots', () => {
+  it('all aircraft keep named animated parts with hinge pivots', () => {
     for (const entry of REALISTIC_MODELS.filter((e) => e.kind === 'aircraft')) {
       const names = new Set((loadGltf(entry.path).nodes ?? []).map((n) => n.name));
       for (const part of [

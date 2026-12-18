@@ -125,6 +125,13 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 ## 變更紀錄
 
+### 批次 D2：其餘 14 型戰機 Blender 寫實化（2026-12-19）
+
+- **參數化機隊 builder**：`scripts/blender/build_flagships.py` 新增 `build_aircraft`＋`FLEET_SPECS` 逐型參數表（機身剖面、翼形/後掠/前翼、垂尾單/雙/V/T/三角、進氣道型式、座艙罩/雙座、塗裝、traits 特殊結構：折疊翼/尾鉤、可變後掠、旋轉機炮、電戰凸包、匿蹤彈艙、楔形機身、四發砲塔等），14 型不是換色複製品；16 型全數進 manifest，圖鑑/機庫 async-swap 顯示、失敗保留程序模型，動畫分件命名/pivot 沿用 D1。
+- **體積控制**：面板紋理 384²→256²＋幾何分段瘦身，戰機預算收緊為 ≤450 KB/≤12,000 面（實際 259–441 KB、平均約 318 KB，旗艦重建後亦降至 305–346 KB）；總量約 5.42 MB/19 件、預算 5.8 MB（逐模型 lazy 載入，非首載成本），`tests/models.test.ts` 強制並驗證逐型特殊結構節點。
+- 逐型 Cycles CPU 前斜視渲染圖存 goals files/ 並逐張目視檢查；飛行中換裝＋LOD 列 D3，其餘飛彈/莢艙/機炮列 D4，駕駛艙 D5、場景 D6。詳見 [docs/MODELS.md](docs/MODELS.md)。
+- 未修改 `.github/workflows`；只更新 test。
+
 ### 批次 D1：Blender 資產管線＋旗艦寫實模型（2026-12-18）
 
 - **資產盤點與路線圖**：[docs/MODELS.md](docs/MODELS.md) 列全部模型（16 戰機／16 飛彈／5 莢艙／16 機炮／駕駛艙／場景）現況與品質落差，寫實化分 D1–D6 階段推進，不一次假裝完成。
