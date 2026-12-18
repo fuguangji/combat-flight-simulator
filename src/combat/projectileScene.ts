@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { CameraState } from '../rendering/Renderer';
 import { getMissileDefinition } from './missileCatalog';
+import { realisticModelFor } from '../models/manifest';
+import { cloneRealisticShared, loadRealisticTemplate } from '../models/realisticModel';
 import type { CombatBullet, CombatImpact, CombatMissile } from './simulation';
 
 interface ImpactVisualProfile {
@@ -15,6 +17,33 @@ interface ImpactVisualProfile {
 interface MissileVisual {
   body: THREE.Group;
   trail: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  /** Procedural stand-in / far-LOD body. */
+  procedural: THREE.Group;
+  /** D4 Blender glTF body (shared template), once loaded. */
+  realistic: THREE.Group | null;
+  /**
+   * Nozzle-exit anchor in body space (+Z forward): the D6 plume/trail
+   * interface.  Positioned from the catalog length so it is valid before
+   * and after the glTF swap.
+   */
+  exhaustAnchor: THREE.Group;
+  lodRealistic: boolean;
+  disposed: boolean;
+}
+
+/** Distance LOD for launched-missile bodies, with hysteresis. */
+export const MISSILE_LOD_NEAR_M = 2_600;
+export const MISSILE_LOD_FAR_M = 3_400;
+
+export function missileLodRealistic(distanceM: number, current: boolean): boolean {
+  if (distanceM < MISSILE_LOD_NEAR_M) return true;
+  if (distanceM > MISSILE_LOD_FAR_M) return false;
+  return current;
+}
+
+/** Exhaust anchor offset behind the missile centre (body +Z forward). */
+export function exhaustAnchorZ(profileLength: number): number {
+  return -profileLength / 2 - 0.15;
 }
 
 interface BulletVisual {
@@ -130,7 +159,7 @@ export class CombatProjectileScene {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
 
-    for (const missile of missiles) this.updateMissile(missile, this.missiles.get(missile.id)!);
+    for (const missile of missiles) this.updateMissile(missile, this.missiles.get(missile.id)!, camera.position);
     for (const bullet of bullets) this.updateBullet(bullet, this.bullets.get(bullet.id)!);
     for (const impact of impacts) this.updateImpact(impact, this.impacts.get(impact)!);
     this.renderer.render(this.scene, this.camera);
@@ -204,29 +233,32 @@ export class CombatProjectileScene {
     });
     const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x20262c, metalness: 0.55, roughness: 0.45 });
     const unitScale = profile.radius;
+    const procedural = new THREE.Group();
+    procedural.name = 'missile-procedural';
+    root.add(procedural);
     const body = new THREE.Mesh(MISSILE_BODY, bodyMaterial);
     body.rotation.x = Math.PI / 2;
     body.scale.set(unitScale, profile.length / 0.62, unitScale);
-    root.add(body);
+    procedural.add(body);
 
     const nose = new THREE.Mesh(MISSILE_NOSE, accentMaterial);
     nose.rotation.x = Math.PI / 2;
     nose.position.z = profile.length * 0.52;
     nose.scale.set(unitScale, 0.5, unitScale);
-    root.add(nose);
+    procedural.add(nose);
 
     const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.2, 8), darkMaterial);
     nozzle.rotation.x = Math.PI / 2;
     nozzle.position.z = -profile.length * 0.48;
     nozzle.scale.set(unitScale, 0.6, unitScale);
-    root.add(nozzle);
+    procedural.add(nozzle);
 
     for (let i = 0; i < profile.fins; i++) {
       const fin = new THREE.Mesh(MISSILE_FIN, accentMaterial);
       fin.position.set(unitScale * 0.65, 0, -profile.length * 0.34);
       fin.scale.set(unitScale, unitScale * 0.2, profile.length * 0.12);
       fin.rotation.z = (Math.PI * 2 * i) / profile.fins;
-      root.add(fin);
+      procedural.add(fin);
     }
 
     const trailMaterial = new THREE.LineBasicMaterial({
@@ -238,8 +270,41 @@ export class CombatProjectileScene {
     });
     const trail = new THREE.Line(new THREE.BufferGeometry(), trailMaterial);
     trail.frustumCulled = false;
+    // D6 plume interface: anchor at the nozzle exit, valid for both bodies.
+    const exhaustAnchor = new THREE.Group();
+    exhaustAnchor.name = 'missile-exhaust-anchor';
+    exhaustAnchor.position.z = exhaustAnchorZ(profile.length);
+    root.add(exhaustAnchor);
     this.scene.add(root, trail);
-    return { body: root, trail };
+    const visual: MissileVisual = {
+      body: root, trail, procedural, realistic: null, exhaustAnchor,
+      lodRealistic: true, disposed: false,
+    };
+    // D4: swap in the Blender glTF body when it arrives (shared template
+    // buffers across every missile of this type); the procedural body
+    // remains the far-LOD / load-failure fallback, so a broken asset can
+    // never blank a launched missile.
+    const entry = realisticModelFor('missile', missile.equipmentId);
+    if (entry) {
+      loadRealisticTemplate(entry)
+        .then((template) => {
+          if (visual.disposed) return;
+          const realistic = cloneRealisticShared(template);
+          // Template is body-frame +X forward at display length; the
+          // projectile body frame is +Z forward at catalog length.
+          realistic.rotation.y = -Math.PI / 2;
+          realistic.scale.setScalar(profile.length / entry.displayLength);
+          realistic.visible = visual.lodRealistic;
+          visual.realistic = realistic;
+          visual.procedural.visible = !visual.lodRealistic;
+          root.add(realistic);
+        })
+        .catch((error: unknown) => {
+          console.warn(`[ProjectileScene] ${missile.equipmentId} glTF 載入失敗，保留程序模型：${
+            error instanceof Error ? error.message : String(error)}`);
+        });
+    }
+    return visual;
   }
 
   private createBullet(): BulletVisual {
@@ -361,8 +426,21 @@ export class CombatProjectileScene {
     return { root, shell, rings, rays, particles, beam };
   }
 
-  private updateMissile(missile: CombatMissile, visual: MissileVisual): void {
+  private updateMissile(
+    missile: CombatMissile, visual: MissileVisual,
+    cameraPosition: readonly [number, number, number],
+  ): void {
     visual.body.position.set(...missile.position);
+    if (visual.realistic) {
+      const distance = Math.hypot(
+        missile.position[0] - cameraPosition[0],
+        missile.position[1] - cameraPosition[1],
+        missile.position[2] - cameraPosition[2],
+      );
+      visual.lodRealistic = missileLodRealistic(distance, visual.lodRealistic);
+      visual.realistic.visible = visual.lodRealistic;
+      visual.procedural.visible = !visual.lodRealistic;
+    }
     const direction = new THREE.Vector3(...missile.velocity).normalize();
     visual.body.quaternion.setFromUnitVectors(UNIT_Z, direction.lengthSq() > 0 ? direction : UNIT_Z);
     visual.trail.geometry.setFromPoints(missile.trail.map((point) => new THREE.Vector3(...point)));
@@ -407,9 +485,12 @@ export class CombatProjectileScene {
   }
 
   private removeMissile(visual: MissileVisual): void {
+    visual.disposed = true;
     this.scene.remove(visual.body, visual.trail);
     visual.body.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
+      // Shared glTF template buffers belong to the model cache.
+      if (object.userData.shared) return;
       disposeMaterial(object.material);
       if (object.geometry !== MISSILE_BODY && object.geometry !== MISSILE_NOSE && object.geometry !== MISSILE_FIN) {
         object.geometry.dispose();

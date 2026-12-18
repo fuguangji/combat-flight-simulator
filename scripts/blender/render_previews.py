@@ -110,7 +110,14 @@ def render_model(blend_path, model_id, out_dir, opts):
     cam = bpy.data.objects.new('preview_cam', cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
-    views = STORE_VIEWS if model_id in ('stellarine17', 'bolide88', 'targeting-pod') else VIEWS
+    # Aircraft get three views; every store (missile/pod/cannon) two.
+    aircraft = {
+        'crotalus-21', 'pelagia-9', 'acantha-15', 'umbra-35', 'borealis-7',
+        'bastion-99', 'accipiter-16', 'revenant-3', 'brontide-97',
+        'aquila-22', 'foehn-4', 'sirocco-8', 'pallas-s', 'vespa-18',
+        'noctua-12', 'helios-keep-37',
+    }
+    views = VIEWS if model_id in aircraft else STORE_VIEWS
     written = []
     for view_name, direction in views.items():
         if opts.get('views') and view_name not in opts['views'].split(','):

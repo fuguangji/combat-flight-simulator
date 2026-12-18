@@ -879,7 +879,9 @@ export class EncyclopediaViewer {
       case 'cannon': {
         const aircraftKey = entry.id.startsWith('cannon:')
           ? entry.id.slice('cannon:'.length) : entry.id;
-        return buildCannonModel(aircraftKey, entry.color);
+        // D4: per-airframe Blender cannon swaps in like missiles/pods.
+        return withRealisticModel('cannon', aircraftKey,
+          buildCannonModel(aircraftKey, entry.color));
       }
     }
   }

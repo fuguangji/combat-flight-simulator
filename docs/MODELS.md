@@ -43,16 +43,17 @@
 `skyreaver91` Skyreaver-91、`glasswing14` Glasswing-14、`seawraith28` Seawraith-28、
 `driftwing40` Driftwing-40、`skylark00` Skylark-00。
 
-現況：`src/encyclopedia/weaponModels.ts` 程序化模型（逐彈種外形參數表），
-飛行中投射物走 `projectileScene.ts`。落差：無尋標頭玻璃細節、無 stencil
-標記、鰭面為平板。
+現況：**D4 全數 Blender 參數化寫實化**（第 6 節），圖鑑/飛行掛載/發射後
+投射物一致；`src/encyclopedia/weaponModels.ts` 程序化模型保留為載入後備與
+投射物遠距 LOD。
 
 ### 1.3 莢艙（5 種）與機炮（16 型逐機型）
 
 莢艙：`ew-pod` 電戰、`targeting-pod` 標定（**D1 旗艦**）、`recon-pod` 偵照、
-`drop-tank` 副油箱、`datalink-pod` 資料鏈。現況 `storeModels.ts` 程序化。
-機炮：`cannonCatalog.ts` 逐機型口徑/管數，圖鑑模型 `buildCannonModel`
-程序化；飛行中機炮為機身內建、無外部模型。
+`drop-tank` 副油箱、`datalink-pod` 資料鏈。**D4 全數 Blender 寫實化**。
+機炮：`cannonCatalog.ts` 逐機型口徑/管數，**D4 逐機型 Blender 模型**
+（`cannon-<機型>.gltf`）進圖鑑；飛行中機炮仍為機身內建、無外部模型，
+炮口位置不變。`storeModels.ts` 程序化模型保留為後備。
 
 ### 1.4 駕駛艙與場景
 
@@ -70,6 +71,7 @@
 |---|---|
 | `scripts/blender/model_lib.py` | 共用程序建模函式庫（放樣機身、翼面、垂尾、PBR 材質、面板紋理產生） |
 | `scripts/blender/build_flagships.py` | 旗艦 builder＋D2 參數化機隊 builder（`FLEET_SPECS` 逐型參數表）＋匯出 |
+| `scripts/blender/store_builders.py` | D4 參數化掛載物 builder（`MISSILE_SPECS`／莢艙／`CANNON_SPECS`） |
 | `scripts/blender/render_previews.py` | Cycles CPU 工作室渲染（多角度預覽圖，QA 用） |
 | `public/models/<id>.gltf` | 交付資產：自包含文字 glTF（base64 內嵌 buffer/紋理） |
 | `src/models/manifest.ts` | 寫實模型註冊表＋體積/面數預算（測試強制） |
@@ -119,10 +121,12 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
 
 - 戰機 ≤ 450 KB、≤ 12,000 三角面；掛載物 ≤ 250 KB、≤ 6,000 面
   （D2 收緊：旗艦重建後 Crotalus-21 346 KB、Umbra-35 305 KB）。
-- 寫實資產總量 ≤ 5.8 MB（D2 實際約 5.42 MB／19 件：16 型戰機平均
-  約 318 KB＋3 件掛載物）。載入是逐模型 lazy async-swap，只有正在看的
-  圖鑑/機庫條目會下載，總量是 repo/Pages 體積守門、不是首載成本；
-  後續階段擴充時需同步調整並說明，不能默默膨脹。
+- 寫實資產總量 ≤ 9.6 MB（D4 實際約 9.03 MB／53 件：D2 的 5.42 MB
+  ＋34 件掛載物約 3.61 MB，掛載物 56–197 KB/件、平均約 106 KB，
+  旋轉機炮最大）。載入是逐模型 lazy async-swap，只有正在看的
+  圖鑑/機庫條目、實際掛載的掛載物或發射的飛彈會下載，總量是
+  repo/Pages 體積守門、不是首載成本；後續階段擴充時需同步調整
+  並說明，不能默默膨脹。
 - 紋理 256×256 程序面板紋理（D1 為 384²，D2 降解析度＋球/環/圓柱
   分段瘦身，幾何 buffer 才是體積主因）；量化色階避免 PNG 噪點膨脹；
   PBR 金屬度/粗糙度以材質參數表達，bump 由紋理衍生。
@@ -164,7 +168,7 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   已逐張目視檢查比例/起落架/座艙罩；修正裝甲頰板與電戰陣列過大、
   形成燈條過亮、掛架過厚。已知可接受落差：座艙罩玻璃與 HUD 玻璃
   偏方、形成燈仍為簡化色條、Helios Keep-37 內側發動機無獨立發動機艙。
-- 飛行換裝＋LOD 已於 D3 完成（第 5 節）；其餘飛彈/莢艙/機炮列 D4。
+- 飛行換裝＋LOD 已於 D3 完成（第 5 節）；飛彈/莢艙/機炮已於 D4 完成（第 6 節）。
 
 ## 5. D3 成果（飛行中換裝 glTF）
 
@@ -193,7 +197,43 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   遮擋與掛點貼合需實機確認；AI 控制面只有 pitch/gear 通道
   （snapshot 無 roll/yaw 輸入）；sweep/fold/nozzle 節點待 Blender 補。
 
-## 6. 後續階段路線圖
+## 6. D4 成果（飛彈／莢艙／機炮 Blender 細化）
+
+- 參數化 builder `scripts/blender/store_builders.py`：`MISSILE_SPECS`
+  逐彈種參數表（彈體長/徑鏡像程序 CFG 顯示比例、鼻形、尋標頭、進氣道、
+  翼面佈局、噴嘴型式、色帶），其餘 14 種飛彈各自特色——
+  Emberfall-9 雷射窗＋盒形 X 翼、Maelstrom-33 雙模圓頂＋涵道風扇尾＋
+  側進氣、Thornsting-5 尖鼻三尾翼、Stormlance-66 被動 RF 天線＋刀型
+  天線＋無噴嘴、Astraea-1 長尖鼻＋發光翼尖大 X 翼＋景觀影像條、
+  Rimefang-12 雙聯彈體、Anvilfall-20 粗短滑翔彈體＋GPS 貼片、
+  Emberwing-54 雷達罩＋三噴嘴、Sableclaw-7 大前翼＋TVC 噴流片、
+  Skyreaver-91 雙脈衝分段環、Glasswing-14 扁平影像窗＋發光翼對、
+  Seawraith-28 掠海腹進氣＋融合翼對、Driftwing-40 大直翼滑翔＋雷射窗、
+  Skylark-00 訓練彈藍色色帶。Stellarine-17／Bolide-88／標定莢艙同步
+  補電纜槽與 anchor 一致化。
+- 莢艙 4 種：電戰（扁平彈體＋雙側干擾天線陣列＋刀型天線）、偵照
+  （感測窗列＋背部穹頂）、副油箱（流線彈體＋注油口＋放油桅杆）、
+  資料鏈（天線罩隆起＋天線桅杆＋散熱孔）；皆含掛架/搖擺支撐與
+  `pylon_anchor`。
+- 機炮 16 型逐機型：依 `cannonCatalog` 口徑/管數建模（單管＋護套、
+  雙管、四管、六/七管旋轉束＋支撐環、Helios 五挺 70 mm 弧形排列），
+  含機匣、彈藥鼓/箱、供彈槽、炮口制退器與 `muzzle_anchor`；
+  模型炮管數由測試逐型核對目錄。
+- 整合：圖鑑詳情/縮圖（機炮條目同步換裝）、飛行掛載（shared template
+  一次上傳多份共用、莢艙掛點改用莢艙模型、清除時不誤刪共享資源）、
+  發射後投射物（`projectileScene` async 換 glTF、2.6/3.4 km 距離 LOD
+  遲滯、程序模型後備）。每枚飛彈模型含 `exhaust_anchor` 噴嘴出口
+  錨點，投射物場景同步建立 `missile-exhaust-anchor`，作為 D6 尾焰/
+  尾煙對位接口；現有尾跡線不變。
+- 體積：掛載物 56–197 KB/件（預算 ≤250 KB、≤6,000 面，實際
+  968–2,668 面），53 件總量約 9.03 MB（預算 9.6 MB，理由見 2.4）。
+- 逐件 Cycles CPU 前斜視渲染存
+  `~/workspace/goals/combat-flight-simulator/files/<id>-front-quarter.png`
+  並目視檢查。已知限制：無瀏覽器目視驗證，飛行掛載貼合與投射物
+  換裝需實機確認；裝備頁本身無 3D 預覽，掛載外觀在圖鑑與飛行中呈現；
+  機炮僅圖鑑模型，飛行中炮口仍為內建位置。
+
+## 7. 後續階段路線圖
 
 使用者 2026-12-19 追加：「繼續將地形、飛彈、尾焰等模型也全部使用
 Blender 細化」——後續階段據此擴充如下。
@@ -202,7 +242,7 @@ Blender 細化」——後續階段據此擴充如下。
 |---|---|---|
 | D2 | ~~其餘 14 型戰機參數化寫實化~~ **已完成**（見第 4 節） | 16 型全數進 manifest；逐型渲染檢查；總體積預算調整並說明 |
 | D3 | ~~飛行整合：玩家機/僚機/AI 換 glTF、anim_* 分件、LOD~~ **已完成**（見第 5 節） | 飛行中動畫不壞、座艙互動不壞；載入失敗後備 |
-| D4 | 其餘 14 種飛彈＋4 種莢艙（電戰/偵照/副油箱/資料鏈）＋逐機型機炮 Blender 細化；掛載點對齊裝備頁示意；飛行投射物與掛載模型換 glTF | 圖鑑/裝備頁/飛行投射物一致；尋標頭/鰭面/stencil 細節 |
+| D4 | ~~其餘 14 種飛彈＋4 種莢艙＋逐機型機炮 Blender 細化；飛行投射物與掛載模型換 glTF~~ **已完成**（見第 6 節） | 圖鑑/飛行掛載/投射物一致；尋標頭/鰭面/色帶細節 |
 | D5 | 地形/機場/航艦/場景物件 Blender 細化：地形網格與材質、跑道/滑行道標線與燈光、機場建築（塔台/機棚）、航艦甲板/艦島/升降機、地面目標（雷達站/車輛/艦船） | 盲降/著艦判定不變；效能預算內；遠距 LOD |
 | D6 | 特效模型細化：尾焰/後燃器羽流（Blender 羽流幾何＋shader）、飛彈尾煙、機炮曳光、爆炸/煙火/損傷煙粒子、干擾絲/熱焰彈視覺 | 與物理/警告時序一致；粒子預算有上限；不遮擋 HUD |
 | D7 | 駕駛艙寫實化：面板材質、磨損紋理、MFD 邊框、座椅/操縱桿/油門細節、sweep/fold/nozzle 動畫節點補齊 | 實體按鈕互動不變、標籤可讀 |

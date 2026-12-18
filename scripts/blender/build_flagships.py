@@ -30,6 +30,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import model_lib as ml  # noqa: E402
+import store_builders  # noqa: E402  (D4 missiles/pods/cannons)
 
 
 def args():
@@ -426,6 +427,9 @@ def build_stellarine(coll):
     for y in (0.9, -0.9):
         ml.box(f'lug_{y}', (0, y, radius + 0.05), (0.07, 0.16, 0.10), mats['steel'],
                collection=coll)
+    ml.box('raceway', (0, -0.2, radius * 0.98), (0.09, 2.6, 0.05),
+           mats['dark'], bevel=0.02, collection=coll)
+    ml.empty('exhaust_anchor', (0, -length / 2 - 0.30, 0), collection=coll)
     return mats
 
 
@@ -454,6 +458,9 @@ def build_bolide(coll):
     for y in (1.3, -1.1):
         ml.box(f'lug_{y}', (0, y, radius + 0.05), (0.07, 0.16, 0.10), mats['steel'],
                collection=coll)
+    ml.box('raceway', (0, -0.4, radius * 0.98), (0.1, 3.4, 0.05),
+           mats['dark'], bevel=0.02, collection=coll)
+    ml.empty('exhaust_anchor', (0, -length / 2 - 0.28, 0), collection=coll)
     return mats
 
 
@@ -491,6 +498,7 @@ def build_targeting_pod(coll):
     # Tail cone + connector.
     ml.cylinder('tail_cone', (0, -length / 2 - 0.18, 0), radius * 0.7, 0.4,
                 mats['dark'], radius2=radius * 0.4, vertices=24, collection=coll)
+    ml.empty('pylon_anchor', (0, -0.1, radius + 0.24), collection=coll)
     return mats
 
 
@@ -941,6 +949,8 @@ BUILDERS = {
     'bolide88': build_bolide,
     'targeting-pod': build_targeting_pod,
     **{model_id: _fleet(spec) for model_id, spec in FLEET_SPECS.items()},
+    # D4: remaining 14 missiles + 4 pods + 16 per-airframe cannons.
+    **store_builders.STORE_BUILDERS,
 }
 
 

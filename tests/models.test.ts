@@ -6,6 +6,12 @@ import {
 } from '../src/models/manifest';
 import { aircraftRegistry } from '../src/aircraft/registry';
 import { POD_CATALOG } from '../src/aircraft/pods';
+import { CANNON_CATALOG } from '../src/combat/cannonCatalog';
+import { buildCarriedStoreModel } from '../src/aircraft/loadoutEntities';
+import {
+  exhaustAnchorZ, missileLodRealistic,
+  MISSILE_LOD_FAR_M, MISSILE_LOD_NEAR_M,
+} from '../src/combat/projectileScene';
 import weaponCatalog from '../src/combat/weapons.json';
 
 interface GltfDoc {
@@ -36,19 +42,30 @@ function triangleCount(doc: GltfDoc): number {
   return tris;
 }
 
-describe('realistic model manifest (batch D1 + D2)', () => {
-  it('covers all 16 aircraft plus the D1 stores, with unique ids', () => {
+describe('realistic model manifest (batch D1–D4)', () => {
+  it('covers all 16 aircraft and every store, with unique ids', () => {
     const keys = REALISTIC_MODELS.map((e) => `${e.kind}:${e.id}`);
     expect(new Set(keys).size).toBe(keys.length);
     // D2: every registered airframe has a Blender model.
     const aircraftIds = REALISTIC_MODELS.filter((e) => e.kind === 'aircraft')
       .map((e) => e.id).sort();
     expect(aircraftIds).toEqual(aircraftRegistry.list().map((a) => a.key).sort());
-    expect(REALISTIC_MODELS.filter((e) => e.kind === 'missile')).toHaveLength(2);
-    expect(REALISTIC_MODELS.filter((e) => e.kind === 'pod')).toHaveLength(1);
-    // Unlisted stores keep their procedural fallback until D4.
-    expect(realisticModelFor('missile', 'emberfall09')).toBeUndefined();
-    expect(realisticModelFor('pod', 'ew-pod')).toBeUndefined();
+    // D4: all 16 missiles, all 5 pods, all 16 per-airframe cannons.
+    const missileIds = REALISTIC_MODELS.filter((e) => e.kind === 'missile')
+      .map((e) => e.id).sort();
+    expect(missileIds).toEqual(
+      (weaponCatalog as { id: string }[]).map((w) => w.id).sort());
+    const podIds = REALISTIC_MODELS.filter((e) => e.kind === 'pod')
+      .map((e) => e.id).sort();
+    expect(podIds).toEqual(Object.keys(POD_CATALOG).sort());
+    const cannonIds = REALISTIC_MODELS.filter((e) => e.kind === 'cannon')
+      .map((e) => e.id).sort();
+    expect(cannonIds).toEqual(Object.keys(CANNON_CATALOG).sort());
+    expect(REALISTIC_MODELS).toHaveLength(53);
+    expect(realisticModelFor('missile', 'emberfall09')).toBeDefined();
+    expect(realisticModelFor('pod', 'ew-pod')).toBeDefined();
+    expect(realisticModelFor('cannon', 'brontide-97')?.path)
+      .toBe('models/cannon-brontide-97.gltf');
   });
 
   it('per-type trait structure is present (not recolours)', () => {
@@ -81,6 +98,7 @@ describe('realistic model manifest (batch D1 + D2)', () => {
       if (entry.kind === 'aircraft') expect(aircraftKeys.has(entry.id), entry.id).toBe(true);
       if (entry.kind === 'missile') expect(weaponIds.has(entry.id), entry.id).toBe(true);
       if (entry.kind === 'pod') expect(POD_CATALOG[entry.id], entry.id).toBeDefined();
+      if (entry.kind === 'cannon') expect(CANNON_CATALOG[entry.id], entry.id).toBeDefined();
     }
   });
 
@@ -125,5 +143,83 @@ describe('realistic model manifest (batch D1 + D2)', () => {
     const pod = new Set((loadGltf('models/targeting-pod.gltf').nodes ?? []).map((n) => n.name));
     expect(pod.has('gimbal_ball')).toBe(true);
     expect(pod.has('sensor_lens')).toBe(true);
+  });
+
+  it('D4 missiles carry per-guidance features and exhaust anchors', () => {
+    const nodesOf = (path: string) =>
+      new Set((loadGltf(path).nodes ?? []).map((n) => n.name));
+    const expectNode = (id: string, node: string) =>
+      expect(nodesOf(`models/${id}.gltf`).has(node), `${id} missing ${node}`).toBe(true);
+    // Every missile exposes the D6 plume interface + suspension detail.
+    for (const entry of REALISTIC_MODELS.filter((e) => e.kind === 'missile')) {
+      const names = nodesOf(entry.path);
+      expect(names.has('exhaust_anchor'), entry.id).toBe(true);
+      expect(names.has('raceway'), entry.id).toBe(true);
+      expect([...names].some((n) => n?.startsWith('lug')), entry.id).toBe(true);
+    }
+    expectNode('emberfall09', 'seeker_window');   // laser window
+    expectNode('maelstrom33', 'duct_ring');       // ducted-fan cruise tail
+    expectNode('maelstrom33', 'intake_r');        // side intakes
+    expectNode('stormlance66', 'rf_antenna_0');   // passive RF seeker
+    expectNode('stormlance66', 'blade_top_0');    // antenna blades
+    expectNode('astraea01', 'imager_strip_r');    // scene matching
+    expectNode('rimefang12', 'twin_body_l');      // twin bodies
+    expectNode('rimefang12', 'twin_bridge');
+    expectNode('anvilfall20', 'gps_patch');       // GPS glide bomb
+    expectNode('anvilfall20', 'tail_cone');       // unpowered
+    expectNode('emberwing54', 'radome');          // active radar
+    expectNode('emberwing54', 'nozzle_2');        // triple nozzle
+    expectNode('sableclaw07', 'tvc_vane_0');      // thrust vectoring
+    expectNode('seawraith28', 'intake_ventral');  // sea-skimmer intake
+    expectNode('driftwing40', 'seeker_window');   // laser terminal
+    expectNode('glasswing14', 'gps_patch');
+  });
+
+  it('D4 pods and cannons carry their signature parts', () => {
+    const nodesOf = (path: string) =>
+      new Set((loadGltf(path).nodes ?? []).map((n) => n.name));
+    const expectNode = (path: string, node: string) =>
+      expect(nodesOf(path).has(node), `${path} missing ${node}`).toBe(true);
+    expectNode('models/ew-pod.gltf', 'array_panel_r');
+    expectNode('models/ew-pod.gltf', 'radome_face');
+    expectNode('models/recon-pod.gltf', 'window_strip_r');
+    expectNode('models/recon-pod.gltf', 'dorsal_dome');
+    expectNode('models/drop-tank.gltf', 'filler_cap');
+    expectNode('models/datalink-pod.gltf', 'radome_hump');
+    for (const entry of REALISTIC_MODELS.filter((e) => e.kind === 'pod')) {
+      expect(nodesOf(entry.path).has('pylon_anchor'), entry.id).toBe(true);
+    }
+    // Barrel count in the model matches the cannon catalog.
+    for (const entry of REALISTIC_MODELS.filter((e) => e.kind === 'cannon')) {
+      const names = [...nodesOf(entry.path)];
+      const barrels = names.filter((n) => /^barrel_\d+$/.test(n ?? '')).length;
+      expect(barrels, entry.id).toBe(CANNON_CATALOG[entry.id].barrels);
+      expect(names).toContain('receiver');
+      expect(names).toContain('muzzle_anchor');
+      expect(names).toContain('muzzle_brake_0');
+    }
+    expectNode('models/cannon-brontide-97.gltf', 'ammo_drum');
+    expectNode('models/cannon-brontide-97.gltf', 'support_ring_0');
+    expectNode('models/cannon-helios-keep-37.gltf', 'cross_brace');
+    expectNode('models/cannon-crotalus-21.gltf', 'ammo_box');
+    expectNode('models/cannon-crotalus-21.gltf', 'barrel_shroud');
+  });
+
+  it('carried stores wrap procedural models in realistic placeholders', () => {
+    const missile = buildCarriedStoreModel('emberfall09', '#ffc56b');
+    expect(missile.userData.realisticModelId).toBe('emberfall09');
+    expect(missile.children.length).toBeGreaterThan(0);
+    const pod = buildCarriedStoreModel('ew-pod', '#ffc56b');
+    expect(pod.userData.realisticModelId).toBe('ew-pod');
+    expect(pod.children.length).toBeGreaterThan(0);
+  });
+
+  it('launched-missile LOD hysteresis and exhaust anchor offset', () => {
+    expect(missileLodRealistic(MISSILE_LOD_NEAR_M - 1, false)).toBe(true);
+    expect(missileLodRealistic(MISSILE_LOD_FAR_M + 1, true)).toBe(false);
+    const mid = (MISSILE_LOD_NEAR_M + MISSILE_LOD_FAR_M) / 2;
+    expect(missileLodRealistic(mid, true)).toBe(true);
+    expect(missileLodRealistic(mid, false)).toBe(false);
+    expect(exhaustAnchorZ(4)).toBeCloseTo(-2.15);
   });
 });

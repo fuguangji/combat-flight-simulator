@@ -23,7 +23,10 @@ let loader: GLTFLoader | null = null;
 
 function modelUrl(entry: RealisticModelEntry): string {
   const base = import.meta.env.BASE_URL ?? '/';
-  return new URL(`${base}${entry.path}`, location.href).href;
+  // No location outside the browser (tests): fall back to a dummy origin so
+  // the load simply fails async and callers keep the procedural model.
+  const href = globalThis.location?.href ?? 'http://localhost/';
+  return new URL(`${base}${entry.path}`, href).href;
 }
 
 /** Cached parsed template (body-frame oriented, display-length scaled). */
@@ -32,7 +35,9 @@ export function loadRealisticTemplate(entry: RealisticModelEntry): Promise<THREE
   let pending = cache.get(key);
   if (!pending) {
     loader ??= new GLTFLoader();
-    pending = loader.loadAsync(modelUrl(entry)).then((gltf) => {
+    pending = Promise.resolve()
+      .then(() => loader!.loadAsync(modelUrl(entry)))
+      .then((gltf) => {
       const scene = gltf.scene;
       // glTF is Y-up with the nose toward -Z; rotate into body coordinates
       // (+X forward, +Y up, +Z right) used by every procedural model.
@@ -81,6 +86,16 @@ export interface RealisticPlaceholder extends THREE.Group {
   };
 }
 
+export interface WithRealisticOptions {
+  /**
+   * Share geometry/material buffers with the cached template instead of
+   * cloning per instance (flight stores: many copies of one missile/pod).
+   * Shared meshes are flagged `userData.shared`; dispose paths must skip
+   * them (see disposeRealisticPlaceholder).
+   */
+  shared?: boolean;
+}
+
 /**
  * Wrap a procedural model with an async realistic replacement when the
  * manifest has one for (kind, id); otherwise return it unchanged.
@@ -89,6 +104,7 @@ export function withRealisticModel(
   kind: RealisticModelKind,
   id: string,
   procedural: THREE.Group,
+  options: WithRealisticOptions = {},
 ): THREE.Group {
   const entry = realisticModelFor(kind, id);
   if (!entry) return procedural;
@@ -100,15 +116,12 @@ export function withRealisticModel(
   loadRealisticTemplate(entry)
     .then((template) => {
       if (placeholder.userData.realisticDisposed) return;
-      const realistic = cloneForUse(template);
-      // Dispose the procedural stand-in we are replacing.
-      procedural.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh || procedural.userData.shared) return;
-        mesh.geometry?.dispose();
-        if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-        else mesh.material?.dispose();
-      });
+      const realistic = options.shared
+        ? cloneRealisticShared(template)
+        : cloneForUse(template);
+      // Dispose the procedural stand-in we are replacing (shared kit
+      // geometry/materials belong to the procedural cache and survive).
+      disposeModelResources(procedural);
       placeholder.clear();
       placeholder.add(realistic);
       placeholder.userData.realisticLoaded = true;
@@ -139,4 +152,25 @@ export function cloneRealisticShared(template: THREE.Group): THREE.Group {
 /** Test hook: forget cached templates. */
 export function clearRealisticModelCache(): void {
   cache.clear();
+}
+
+/** Dispose geometry/materials under root, skipping shared-template meshes. */
+export function disposeModelResources(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.shared || root.userData.shared) return;
+    mesh.geometry?.dispose();
+    if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+    else mesh.material?.dispose();
+  });
+}
+
+/**
+ * Tear down a withRealisticModel placeholder (or plain procedural group):
+ * cancels a pending swap and disposes owned resources; shared template
+ * buffers are left for the cache.
+ */
+export function disposeRealisticPlaceholder(root: THREE.Object3D): void {
+  (root as RealisticPlaceholder).userData.realisticDisposed = true;
+  disposeModelResources(root);
 }

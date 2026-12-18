@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import type { AircraftDefinition } from './registry';
 import type { AircraftSnapshot } from '../physics/stateLayout';
 import { buildWeaponModel } from '../encyclopedia/weaponModels';
+import { buildPodModel } from '../encyclopedia/storeModels';
+import { POD_CATALOG } from './pods';
+import {
+  disposeRealisticPlaceholder, withRealisticModel,
+} from '../models/realisticModel';
 import type { Vec3 } from '../core/math';
 import { storeStationPosition } from '../models/flightModel';
 
@@ -20,6 +25,19 @@ export interface WorldEquipmentEntity {
  * query/collision proxies. All attachment positions are generic game-art sockets.
  * The emitter models are decorative and have no firing or damage behavior.
  */
+/**
+ * Carried-store model with the D4 Blender glTF swapped in asynchronously
+ * (shared template buffers: many copies of one store, one upload).  The
+ * procedural model shows immediately and remains the load-failure fallback.
+ * Pods get the pod model; everything else is treated as a missile.
+ */
+export function buildCarriedStoreModel(id: string, color: string): THREE.Group {
+  if (POD_CATALOG[id]) {
+    return withRealisticModel('pod', id, buildPodModel(id, color), { shared: true });
+  }
+  return withRealisticModel('missile', id, buildWeaponModel(id, color), { shared: true });
+}
+
 export class AircraftEquipmentEntities {
   private readonly root = new THREE.Group();
   private readonly entries: Array<{ id: string; kind: RuntimeEntityKind; localPosition: THREE.Vector3; radius: number }> = [];
@@ -66,7 +84,7 @@ export class AircraftEquipmentEntities {
     const count = Math.max(0, Math.min(rule.slotLimit, rule.capacity, Math.floor(requestedCount)));
     const scale = Math.max(0.055, Math.min(0.2, span * 0.018));
     for (let i = 0; i < count; i++) {
-      const model = buildWeaponModel(equipment.id, equipment.color);
+      const model = buildCarriedStoreModel(equipment.id, equipment.color);
       model.name = `runtime-fictional-store-${i + 1}`;
       model.scale.setScalar(scale);
       const side = i % 2 === 0 ? -1 : 1;
@@ -114,7 +132,7 @@ export class AircraftEquipmentEntities {
     const wingStores = external.filter((store) => store.stationKind.startsWith('wing'));
     const podStores = external.filter((store) => store.stationKind === 'pod');
     const place = (store: { id: string; color: string }, position: THREE.Vector3, index: number): void => {
-      const model = buildWeaponModel(store.id, store.color);
+      const model = buildCarriedStoreModel(store.id, store.color);
       model.name = `runtime-store-${store.id}-${index + 1}`;
       model.scale.setScalar(scale);
       model.position.copy(position);
@@ -219,14 +237,10 @@ export class AircraftEquipmentEntities {
   }
 
   private clear(): void {
+    // Cancel pending glTF swaps and dispose owned resources only; shared
+    // template/kit buffers belong to their caches and must survive.
     for (const child of [...this.root.children]) {
-      child.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry.dispose();
-        if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
-        else mesh.material.dispose();
-      });
+      disposeRealisticPlaceholder(child);
     }
     this.root.clear();
     this.entries.length = 0;
