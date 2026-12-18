@@ -14,7 +14,6 @@ import {
   type CampaignProgress, type MissionDefinition, type MissionState,
 } from './ui/missions';
 import { renderLoadoutPage } from './ui/loadoutPage';
-import weaponCatalog from './combat/weapons.json';
 import { detectCapabilities } from './core/capabilities';
 import { CameraRig, attitudeFromQuat } from './cockpit/camera';
 import { mountCockpitShell } from './cockpit/cockpitShell';
@@ -206,16 +205,10 @@ async function boot(): Promise<void> {
   const settingsPage = $<HTMLElement>('settings-page');
   const loadoutRoot = $<HTMLDivElement>('loadout-root');
   let hangarTab: 'aircraft' | 'encyclopedia' = 'aircraft';
-  const encyclopedia = new EncyclopediaViewer({
-    canvas: $<HTMLCanvasElement>('encyclopedia-model'),
-    list: $<HTMLElement>('encyclopedia-list'),
-    title: $<HTMLElement>('encyclopedia-title'),
-    description: $<HTMLElement>('encyclopedia-description'),
-    specs: $<HTMLElement>('encyclopedia-specs'),
-    category: $<HTMLSelectElement>('encyclopedia-category'),
-    chart: document.getElementById('encyclopedia-chart'),
-    parts: document.getElementById('encyclopedia-parts'),
-  }, aircraftRegistry.list(), weaponCatalog);
+  const encyclopedia = new EncyclopediaViewer(
+    $<HTMLElement>('encyclopedia-root'),
+    $<HTMLCanvasElement>('encyclopedia-model'),
+  );
   const menuPanel = menuEl.querySelector('.panel') as HTMLDivElement;
   let hangarPreviewRenderer: THREE.WebGLRenderer | null = null;
   let hangarPreviewScene: THREE.Scene | null = null;

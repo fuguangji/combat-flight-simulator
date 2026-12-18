@@ -35,23 +35,7 @@
           </div>
           <div id="hangar-tab-aircraft"><div id="hangar-grid" class="selection-grid"></div></div>
           <div id="hangar-tab-encyclopedia" hidden>
-            <div class="encyclopedia-layout">
-              <aside class="encyclopedia-sidebar">
-                <label for="encyclopedia-category">資料分類 / CATEGORY</label>
-                <select id="encyclopedia-category">
-                  <option value="aircraft">航空器 / AIRCRAFT</option>
-                  <option value="missiles">飛彈 / MISSILES</option>
-                </select>
-                <div id="encyclopedia-list" class="encyclopedia-list"></div>
-              </aside>
-              <section class="encyclopedia-detail">
-                <div class="encyclopedia-model-wrap"><canvas id="encyclopedia-model" aria-label="可旋轉的 3D 模型檢視器"></canvas><span>DRAG TO ROTATE · SCROLL TO ZOOM</span></div>
-                <h3 id="encyclopedia-title">載入中…</h3>
-                <p id="encyclopedia-description"></p>
-                <p id="encyclopedia-specs" class="encyclopedia-specs"></p>
-                <div class="encyclopedia-extra"><div id="encyclopedia-chart" class="encyclopedia-chart"></div><div id="encyclopedia-parts" class="encyclopedia-parts" aria-label="部位"></div></div>
-              </section>
-            </div>
+            <div id="encyclopedia-root"><canvas id="encyclopedia-model" aria-label="可旋轉的 3D 模型檢視器"></canvas></div>
           </div>
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
