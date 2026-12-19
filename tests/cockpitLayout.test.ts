@@ -72,3 +72,21 @@ describe('physical control consoles (2026-12-18 實體化)', () => {
     }
   });
 });
+
+describe('MFD glass size (readability round 2)', () => {
+  it('glass fills the bezel inner frame on all 16 aircraft, top edge below sightline', () => {
+    for (const aircraft of aircraftRegistry.list()) {
+      const layout = layoutFor(aircraft.key);
+      // Housing/bezel inner frame is 0.42 x 0.30 m; glass stays inside it.
+      expect(layout.mfdGlass.width, aircraft.key).toBeGreaterThanOrEqual(0.36);
+      expect(layout.mfdGlass.width, aircraft.key).toBeLessThanOrEqual(0.42);
+      expect(layout.mfdGlass.height, aircraft.key).toBeGreaterThanOrEqual(0.28);
+      expect(layout.mfdGlass.height, aircraft.key).toBeLessThanOrEqual(0.30);
+      for (const mfd of [layout.mfdLeft, layout.mfdRight]) {
+        const topY = mfd.center[1] + layout.mfdGlass.height / 2;
+        expect(screenYAt(layout.mfdGlass.x, topY), aircraft.key)
+          .toBeGreaterThanOrEqual(0.68);
+      }
+    }
+  });
+});

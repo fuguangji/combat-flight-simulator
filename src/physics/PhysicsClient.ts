@@ -48,6 +48,50 @@ export type WorkerOut =
   | { type: 'snapshot'; data: ArrayBuffer }
   | { type: 'error'; message: string };
 
+/**
+ * Indices into the flat parameter array (src/aircraft/physics-keys.json,
+ * mirrored by PARAM_NAMES in wasm/physics-engine/src/aircraft.rs).
+ */
+const PARAM_INDEX = {
+  maxThrustSl: 9,
+  abThrustSl: 10,
+  alphaStall: 17,
+  gLimitNeg: 39,
+  startThrottle: 45,
+} as const;
+const PARAM_SCALAR_COUNT = 47;
+
+/**
+ * Clamp the relational / range constraints the WASM core validates in
+ * `AircraftParams::from_slice`, which trait/pod overrides can break even
+ * when the base JSON is valid. The known case: supercruise airframes get
+ * `milThrustFactor` up to ~1.38 (aquila-22, sirocco-8), pushing military
+ * thrust past the JSON afterburner thrust, so the core rejected the whole
+ * aircraft ("physics engine rejected the aircraft parameters") and every
+ * AI entity using that airframe failed to initialise. Raising the AB
+ * figure to at least the (boosted) military figure keeps the supercruise
+ * intent — dry thrust really is that strong — and AB is never weaker
+ * than military power. Returns a copy; the caller's array is untouched.
+ */
+export function sanitizePhysicsParams(params: ArrayLike<number>): number[] {
+  const out = Array.from(params);
+  if (out.length < PARAM_SCALAR_COUNT) return out;
+  const mil = out[PARAM_INDEX.maxThrustSl];
+  if (Number.isFinite(mil) && mil > 0 && out[PARAM_INDEX.abThrustSl] < mil) {
+    out[PARAM_INDEX.abThrustSl] = mil;
+  }
+  const alphaStall = out[PARAM_INDEX.alphaStall];
+  if (Number.isFinite(alphaStall)) {
+    out[PARAM_INDEX.alphaStall] = Math.min(0.95, Math.max(0.05, alphaStall));
+  }
+  if (out[PARAM_INDEX.gLimitNeg] >= 0) out[PARAM_INDEX.gLimitNeg] = -3;
+  const startThrottle = out[PARAM_INDEX.startThrottle];
+  if (Number.isFinite(startThrottle)) {
+    out[PARAM_INDEX.startThrottle] = Math.min(1, Math.max(0, startThrottle));
+  }
+  return out;
+}
+
 /** Main-thread handle to the physics worker. Owns the interpolation buffer. */
 export class PhysicsClient {
   private readonly worker: Worker;
@@ -86,7 +130,7 @@ export class PhysicsClient {
           this.onMessage(m); // initial snapshot is posted just before 'ready'
         }
       };
-      this.post({ type: 'init', wasmUrl, params: Array.from(params), initialState: options.initialState, groundLevel: options.groundLevel });
+      this.post({ type: 'init', wasmUrl, params: sanitizePhysicsParams(params), initialState: options.initialState, groundLevel: options.groundLevel });
     });
   }
 
@@ -112,7 +156,7 @@ export class PhysicsClient {
   /** Switch to another aircraft (flat parameter array); the simulation restarts from its start state. */
   setAircraft(params: ArrayLike<number>): void {
     this.buffer.clear();
-    this.post({ type: 'aircraft', params: Array.from(params) });
+    this.post({ type: 'aircraft', params: sanitizePhysicsParams(params) });
   }
 
   setControls(c: ControlInput): void {

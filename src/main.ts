@@ -15,9 +15,10 @@ import {
 } from './ui/missions';
 import { renderLoadoutPage } from './ui/loadoutPage';
 import {
-  PLAY_SETUP_RUN_ID, buildPlaySetupPlan, evaluatePlaySetup, initialPlaySetupState,
-  publishPlaySetup, readPlaySetupDataset, renderPlaySetup, resolveStartPose,
-  type PlaySetupPlan, type PlaySetupState,
+  PLAY_SETUP_RUN_ID, PLAY_START_LABELS, buildPlaySetupPlan, evaluatePlaySetup,
+  initialPlaySetupState, loadPlaySetup, publishPlaySetup, readPlaySetupDataset,
+  renderPlaySetup, resolveStartPose,
+  type PlaySetupConfig, type PlaySetupPlan, type PlaySetupState,
 } from './ui/playSetup';
 import { applyDisplaySettings, loadDisplaySettings } from './cockpit/displaySettings';
 import { detectCapabilities } from './core/capabilities';
@@ -56,7 +57,6 @@ import {
   createAutolandState, stallSpeed,
 } from './navigation/autoland';
 import type { LandingGuidance } from './navigation/landingGuidance';
-import { sampleTerrain } from './terrain/procedural';
 import type { Vec3 } from './core/math';
 import { getFollowWaypoint } from './flight/followGuidance';
 import { installViewportLayout } from './ui/viewport';
@@ -162,10 +162,21 @@ async function boot(): Promise<void> {
   const specAircraft = $<HTMLElement>('spec-aircraft');
   const specLoadout = $<HTMLElement>('spec-loadout');
   const loadoutWarningEl = $<HTMLElement>('loadout-warning');
+  // The home "起始" line must describe the start the player will actually
+  // get: the saved play-setup start location (default 機場跑道起飛, on the
+  // ground at 0 KT), not the airframe's airborne start_altitude/start_speed
+  // figures, which only apply to the 空中開始 option.
+  const showStartClaim = (cfg: PlaySetupConfig = loadPlaySetup()): void => {
+    specStart.textContent = cfg.startLocation === 'air'
+      ? `${PLAY_START_LABELS.air} · ${aircraft.startAltitude.toLocaleString('en-US')} m · ${Math.round(aircraft.startSpeed * MS_TO_KT)} KT · 北向`
+      : cfg.startLocation === 'carrier'
+        ? `${PLAY_START_LABELS.carrier} · 北向`
+        : `${PLAY_START_LABELS.airport} · 0 KT · 北向`;
+  };
   const showAircraft = (): void => {
     document.body.dataset.aircraft = aircraft.key;
     specAircraft.textContent = `${aircraft.displayName} · ${aircraft.role}`;
-    specStart.textContent = `${aircraft.startAltitude.toLocaleString('en-US')} m · ${Math.round(aircraft.startSpeed * MS_TO_KT)} KT · 北向`;
+    showStartClaim();
   };
   showAircraft();
 
@@ -1448,7 +1459,20 @@ async function boot(): Promise<void> {
     const runwayHeading = 0; // northbound start, aligned with the runway centreline
     const runwayZ = runway.cz + runway.halfLen - 120;
     const pose = playCfg ? resolveStartPose(playCfg, { aircraftStartSpeedMps: aircraft.startSpeed, aircraftStartAltitudeM: aircraft.startAltitude }) : null;
-    const groundLevel = pose?.groundLevel ?? sampleTerrain(runway.cx, runwayZ).height;
+    // Runway judgement plane is y=0: the visual terrain is flattened to 0
+    // around every airport (worldScene terrainPatchHeight) and the WASM
+    // contact test uses the same plane. Spawning at the raw sampleTerrain
+    // height (~475 m at the friendly field = the reported 1558 FT, floating
+    // over bare hills with no runway under the aircraft) was the bug, so a
+    // runway start is pinned to y=0 here regardless of the pose source.
+    // Carrier/air starts get no ground-roll constraint at all: passing a
+    // groundLevel for them made the worker reject the reset state
+    // (carrier deck is not on a runway) or armed ground-roll at altitude.
+    const runwayStart = !pose || pose.location === 'airport';
+    const startPosition: [number, number, number] = runwayStart
+      ? [runway.cx, 0, runwayZ]
+      : [...pose.position];
+    const groundLevel = runwayStart ? 0 : undefined;
     const orientation = new THREE.Quaternion()
       .setFromAxisAngle(new THREE.Vector3(0, 1, 0), runwayHeading + Math.PI / 2)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), aircraft.startAlpha));
@@ -1456,9 +1480,13 @@ async function boot(): Promise<void> {
     visualCanopy = 0;
     document.body.dataset.canopyOpen = 'false';
     aircraftView?.setControls({ pitch: 0, roll: 0, yaw: 0, gear: visualGear, flaps: 0, canopy: visualCanopy });
+    // Drop keyboard focus from any menu/setup field or button so flight
+    // keys (T/Space/L/?…) reach the game handlers instead of a hidden
+    // INPUT/SELECT, which those handlers deliberately ignore.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     physics.reset({
       initialState: {
-        position: pose?.position ?? [runway.cx, groundLevel, runwayZ],
+        position: startPosition,
         velocity: pose?.velocity ?? [0, 0, 0],
         orientation: [orientation.x, orientation.y, orientation.z, orientation.w],
       },
@@ -1498,8 +1526,17 @@ async function boot(): Promise<void> {
     window.dispatchEvent(new Event('cfs:flight-start'));
   };
 
-  const startFlight = (): void => {
-    if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed') return;
+  /**
+   * Begin (or restart) a flight with the current mission/tutorial/play-setup
+   * selection. Callers from the menu must go through the play-setup page
+   * first (start button, Enter/Space confirm, R); this is only invoked
+   * directly by the setup page's 開始飛行 and by pause/crash/mission-result
+   * restarts, which keep the selection already chosen. `allowFlying` is
+   * for the R restart key mid-flight.
+   */
+  const startFlight = (allowFlying = false): void => {
+    if (mode !== 'menu' && mode !== 'paused' && mode !== 'crashed'
+      && !(allowFlying && mode === 'flying')) return;
     if (mode === 'menu' && !summarizeLoadout(aircraft, selection).ok) {
       openSubpage(equipmentPage); // over-limit loadout: fix it before takeoff
       return;
@@ -1838,6 +1875,7 @@ async function boot(): Promise<void> {
       tutorialOn = false;
       startFlight();
     },
+    onChange: (cfg) => showStartClaim(cfg),
     onBack: closeSubpage,
   });
   startBtn.addEventListener('click', () => openSubpage(playSetupPage));
@@ -1883,9 +1921,9 @@ async function boot(): Promise<void> {
   };
   renderTutorialPage();
   $<HTMLButtonElement>('btn-resume').addEventListener('click', resumeFlight);
-  $<HTMLButtonElement>('btn-restart-pause').addEventListener('click', startFlight);
+  $<HTMLButtonElement>('btn-restart-pause').addEventListener('click', () => startFlight());
   $<HTMLButtonElement>('btn-home-pause').addEventListener('click', () => goHome());
-  $<HTMLButtonElement>('btn-restart-crash').addEventListener('click', startFlight);
+  $<HTMLButtonElement>('btn-restart-crash').addEventListener('click', () => startFlight());
   $<HTMLButtonElement>('btn-home-crash').addEventListener('click', () => goHome());
 
   // ---- free look: desktop uses Pointer Lock; touch keeps its dedicated gesture ----
@@ -1979,7 +2017,13 @@ async function boot(): Promise<void> {
   input.onSkip = () => {
     if (tutorialOn && mode === 'flying') tutorial.skip();
   };
-  input.onReset = startFlight;
+  // R: on the menu it must not bypass the play-setup page (it used to drop
+  // straight into a runway flight); in flight / pause / crash it restarts
+  // the current selection. Modifier chords never reach here (input guard).
+  input.onReset = () => {
+    if (mode === 'menu') openSubpage(playSetupPage);
+    else startFlight(true);
+  };
   input.onPause = () => {
     if (mode === 'flying') pauseFlight();
     else if (mode === 'paused') resumeFlight();

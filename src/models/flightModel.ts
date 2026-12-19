@@ -148,6 +148,35 @@ export function storeStationPosition(
 /** Cockpit-interior node names hidden from the pilot's own eye point. */
 const INTERIOR_NODE = /^(seat_|instrument_panel|mfd_|hud_glass|console_|control_stick|stick_grip|canopy_rail_|canopy_arch)/;
 
+/**
+ * First-person canopy-glass opacity cap.
+ *
+ * Root cause of the "translucent blue-grey / orange trapezoid over the
+ * centre instruments" report: the airframe glTF is scaled to display
+ * length and centred on the origin for external views, so its canopy
+ * bubble ends up entirely ahead of and below the eye point
+ * ([-0.72, 1.05, 0]) — e.g. accipiter-16 body X 0.37..2.63,
+ * Y -0.09..0.69.  Projected from the eye it covers exactly the
+ * panel/MFD band (NDC x ±0.26, y -1.49..-0.15; the eye->MFD-centre
+ * ray passes through the bubble).  The authored canopy_glass alpha is
+ * 0.52 (blue-grey on most types, orange-gold on aquila-22 / umbra-35 /
+ * pallas-s), and the old hideInterior pass only disabled depthWrite
+ * while forcing DoubleSide — two 0.52 layers ≈ 77% tint over the MFDs.
+ *
+ * From the pilot's seat real glass is nearly invisible; the physical
+ * cockpit asset already provides the canopy frame.  So first-person
+ * keeps a single faint layer (FrontSide: the eye is outside the
+ * bubble, the visible surface is its exterior) at most this opacity.
+ * External / AI views never take this path and keep the authored tint.
+ */
+export const FIRST_PERSON_CANOPY_OPACITY = 0.06;
+
+/** Opacity for the player's own canopy glass: authored value, capped faint. */
+export function firstPersonCanopyOpacity(authored: number): number {
+  const a = Number.isFinite(authored) ? Math.max(0, Math.min(1, authored)) : 1;
+  return Math.min(a, FIRST_PERSON_CANOPY_OPACITY);
+}
+
 export interface FlightModelOptions {
   /** Hide glTF cockpit interior (player first-person; physical controls show instead). */
   hideInterior?: boolean;
@@ -207,7 +236,11 @@ export class RealisticFlightModel {
             for (const material of materials) {
               material.transparent = true;
               material.depthWrite = false;
-              material.side = THREE.DoubleSide;
+              // Single faint layer only: the bubble sits ahead/below the
+              // eye and projects over the panel/MFDs, so the authored
+              // 0.52 alpha (x2 with DoubleSide) buried the instruments.
+              material.opacity = firstPersonCanopyOpacity(material.opacity);
+              material.side = THREE.FrontSide;
             }
           }
         });

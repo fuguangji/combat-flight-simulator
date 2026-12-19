@@ -3,7 +3,7 @@ import { quatRotate, radToDeg, type Quat } from '../core/math';
 import { CRASH_BUILDING, LAND_DECK, type AircraftSnapshot } from '../physics/stateLayout';
 import { activeWarnings } from '../physics/warnings';
 import { attitudeFromQuat, bodyDirToView } from './camera';
-import { BANK_MARKS, severity, tapeTicks, wrapDeg, type Severity } from './hudMath';
+import { BANK_MARKS, hudTopLayout, severity, tapeTicks, wrapDeg, type Severity } from './hudMath';
 import type { LandingGuidance } from '../navigation/landingGuidance';
 import { classifyViewport } from '../ui/viewport';
 import type { LockState } from '../combat/radarLock';
@@ -38,7 +38,7 @@ export class Hud {
   private lock: (LockState & { targetId?: string | null }) | null = null;
   /** Live helmet-sight fire solution (cfs:helmet-sight); optional enrichment. */
   private helmet: HelmetSightEventDetail | null = null;
-  /** 使用者字級倍率（displaySettings.fontScale，預設 1.1）。 */
+  /** 使用者字級倍率（displaySettings.fontScale，預設 1.2）。 */
   private fontScale = loadDisplaySettings().fontScale;
   private autolandStatus = '';
   private autolandText = '';
@@ -361,7 +361,7 @@ export class Hud {
   }
 
   /** Radar lock readout: phase, quality bar, range and closure (shared state). */
-  private drawLockState(cx: number, y: number): void {
+  private drawLockState(cx: number, y: number, barY: number): void {
     const lock = this.lock;
     if (!lock || lock.phase === 'search' || !lock.targetId) return;
     const { ctx, u } = this;
@@ -374,8 +374,8 @@ export class Hud {
     const bw = 110 * u;
     ctx.strokeStyle = ctx.fillStyle;
     ctx.lineWidth = 1 * u;
-    ctx.strokeRect(cx - bw / 2, y + 7 * u, bw, 4 * u);
-    ctx.fillRect(cx - bw / 2, y + 7 * u, bw * Math.max(0, Math.min(1, lock.quality)), 4 * u);
+    ctx.strokeRect(cx - bw / 2, barY, bw, 4 * u);
+    ctx.fillRect(cx - bw / 2, barY, bw * Math.max(0, Math.min(1, lock.quality)), 4 * u);
     ctx.restore();
   }
 
@@ -417,7 +417,15 @@ export class Hud {
       return [cx + (d[2] / d[0]) * pxPerUnit, cy - (d[1] / d[0]) * pxPerUnit];
     };
 
-    const tapeY = 36 * u;
+    // Top-centre stack (heading tape / target label / threats / ILS
+    // panel) laid out without overlap at any scale — see hudTopLayout.
+    const topStack = hudTopLayout(u, this.fontScale, {
+      lock: !s.crashed && !s.landed
+        && !!this.lock && this.lock.phase !== 'search' && !!this.lock.targetId,
+      threats: s.crashed || s.landed ? 0 : Math.min(2, this.threats.length),
+      landing: !s.crashed && !s.landed && !!this.landingGuidance,
+    });
+    const tapeY = topStack.tapeY;
     const half = (layout.shortHeight ? 0.15 : this.compact ? 0.17 : 0.2) * h;
 
     // --- Pitch ladder (rotates with the world, clipped to a central window) + bank scale
@@ -460,7 +468,7 @@ export class Hud {
 
       // Bank scale: fixed graduations on the aircraft, pointer rides with the horizon.
       const R = (this.compact ? 0.3 : 0.35) * h;
-      if (cy - R - 16 * u > tapeY + 40 * u) {
+      if (cy - R - 16 * u > topStack.bankClearY + 4 * u) {
         const scale = new Path2D();
         for (const mark of BANK_MARKS) {
           const a = (mark * Math.PI) / 180;
@@ -532,7 +540,7 @@ export class Hud {
       hdgTicks.moveTo(x, tapeY);
       hdgTicks.lineTo(x, tapeY + 8 * u);
       const label = n === 0 ? 'N' : n === 90 ? 'E' : n === 180 ? 'S' : n === 270 ? 'W' : String(n / 10).padStart(2, '0');
-      this.text(label, x, tapeY - 8 * u);
+      this.text(label, x, topStack.headingLabelY);
     }
     // intermediate 5-degree ticks
     for (let d = Math.floor((hd - 30) / 10) * 10 + 5; d <= hd + 30; d += 10) {
@@ -542,9 +550,9 @@ export class Hud {
     }
     this.stroke(hdgTicks);
     const hdgBox = new Path2D();
-    hdgBox.rect(cx - 24 * u, tapeY + 12 * u, 48 * u, 22 * u);
+    hdgBox.rect(cx - 24 * u, topStack.headingBoxTop, 48 * u, 22 * u);
     this.stroke(hdgBox);
-    this.text(String(Math.round(hd) % 360).padStart(3, '0'), cx, tapeY + 23 * u);
+    this.text(String(Math.round(hd) % 360).padStart(3, '0'), cx, topStack.headingBoxTop + 11 * u);
 
     // --- Speed tape (left) and altitude tape (right)
     const kt = s.airspeed * MS_TO_KT;
@@ -647,9 +655,11 @@ export class Hud {
       }
     }
     if (!s.crashed && !s.landed) {
-      this.drawLockState(cx, 74 * u);
-      this.drawThreats(cx, (this.lock && this.lock.phase !== 'search' ? 118 : 96) * u, nowMs);
-      this.drawLandingGuidance(cx, this.lock && this.lock.phase !== 'search' ? 96 * u : 82 * u, w);
+      if (topStack.lockY !== null && topStack.lockBarY !== null) {
+        this.drawLockState(cx, topStack.lockY, topStack.lockBarY);
+      }
+      this.drawThreats(cx, topStack.threatYs, nowMs);
+      if (topStack.landingY !== null) this.drawLandingGuidance(cx, topStack.landingY, w);
     }
     ctx.fillStyle = GREEN;
   }
@@ -659,9 +669,9 @@ export class Hud {
    * recommended decoy + timing window. Information, not a guarantee — the
    * pilot still has to time the dispense and manoeuvre across the beam.
    */
-  private drawThreats(cx: number, y: number, nowMs: number): void {
+  private drawThreats(cx: number, ys: readonly number[], nowMs: number): void {
     if (this.threats.length === 0) return;
-    const { ctx, u } = this;
+    const { ctx } = this;
     ctx.textAlign = 'center';
     ctx.font = this.font(16.5, true);
     const blink = Math.floor(nowMs / 300) % 2 === 0;
@@ -685,7 +695,7 @@ export class Hud {
       if (i > 0 || blink || t.timingWindow === 'optimal') {
         this.text(
           `⚠ ${clock}點鐘 ${(t.rangeM / 1000).toFixed(1)}km${tti} · ${decoy}＋切向機動 · ${timing}${prob}`,
-          cx, y + i * 23 * u);
+          cx, ys[i] ?? ys[ys.length - 1] ?? 0);
       }
     });
     ctx.fillStyle = GREEN;

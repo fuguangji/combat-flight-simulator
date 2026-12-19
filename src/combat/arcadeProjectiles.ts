@@ -103,6 +103,8 @@ export class ArcadeProjectileSystem {
   /** What Space fires: missile (smart launch) or cannon (hold). ` toggles. */
   private weaponMode: WeaponMode = 'missile';
   private readonly keymapOverlay: HTMLDivElement;
+  /** Visible in-flight feedback line (the dashboard panel is hidden in flight). */
+  private readonly toast: HTMLDivElement;
   private cannonBurstUntil = 0;
   private cannonAccumulator = 0;
   private cannonFlash = 0;
@@ -204,7 +206,14 @@ export class ArcadeProjectileSystem {
     this.reticle.setAttribute('aria-hidden', 'true');
     this.reticle.innerHTML = '<i></i><b></b>';
     this.keymapOverlay = createKeymapOverlay();
-    document.body.append(this.canvas, this.panel, this.status, this.reticle, this.keymapOverlay);
+    this.toast = document.createElement('div');
+    this.toast.id = 'combat-toast';
+    this.toast.setAttribute('role', 'status');
+    this.toast.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);'
+      + 'z-index:30;max-width:min(640px,92vw);padding:8px 14px;border:1px solid rgba(125,255,154,.5);'
+      + 'border-radius:6px;background:rgba(2,14,8,.88);color:#d9f7e1;text-align:center;'
+      + 'font:600 14px/1.45 ui-monospace,monospace;pointer-events:none;display:none';
+    document.body.append(this.canvas, this.panel, this.status, this.reticle, this.keymapOverlay, this.toast);
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('Combat display canvas unavailable');
     this.ctx = ctx;
@@ -356,6 +365,12 @@ export class ArcadeProjectileSystem {
       }
     });
     window.addEventListener('keydown', (event) => {
+      // Browser/OS chords (Ctrl+Shift+R…) and typing in form fields never
+      // drive the game — including the help overlay.
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const keyTarget = event.target as HTMLElement | null;
+      if (keyTarget && (keyTarget.tagName === 'INPUT' || keyTarget.tagName === 'TEXTAREA'
+        || keyTarget.tagName === 'SELECT' || keyTarget.isContentEditable)) return;
       // Help overlay works on every screen (? / F1 from keymap).
       if (!event.repeat && isActionKey(event.code, 'help')
         && (event.code !== 'Slash' || event.key === '?' || event.shiftKey)) {
@@ -366,10 +381,6 @@ export class ArcadeProjectileSystem {
       }
       if (!this.keymapOverlay.hidden) return;
       if (document.body.dataset.mode !== 'flying') return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
-        || target.tagName === 'SELECT')) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const code = event.code;
       if (isActionKey(code, 'cannon')) {
         // Shift (new) / G (legacy alias): hold to fire.
@@ -1060,21 +1071,36 @@ export class ArcadeProjectileSystem {
       this.simulation.configureCountermeasures(contact.id, cm.chaff, cm.flare);
       this.simulation.configureContactAircraft(contact.id, aircraft.key);
       await entity.start(this.wasmUrl, aircraft);
+      return { id: contact.id, aircraftName: aircraft.displayName };
     });
 
-    this.airEntitiesStarting = Promise.all(jobs)
-      .then(() => {
-        if (token === this.airEntityGeneration) {
-          this.airEntitiesReady = true;
-          this.setMessage('AI FLEET · PHYSICS ONLINE', 1800);
-        }
-      })
-      .catch((error: unknown) => {
+    // Isolate per-aircraft failures: one rejected airframe must not dispose
+    // the whole fleet (Promise.all + disposeAirEntities did exactly that).
+    this.airEntitiesStarting = Promise.allSettled(jobs)
+      .then((results) => {
         if (token !== this.airEntityGeneration) return;
-        const detail = error instanceof Error ? error.message : String(error);
-        console.error('Could not initialize physical air targets', error);
-        this.setMessage(`AI 飛機初始化失敗 · ${detail}`, 5000);
-        this.disposeAirEntities();
+        const failures: string[] = [];
+        results.forEach((result, index) => {
+          if (result.status === 'fulfilled') return;
+          const contact = contacts[index];
+          const detail = result.reason instanceof Error ? result.reason.message : String(result.reason);
+          console.error(`Could not initialize AI aircraft ${contact.id}`, result.reason);
+          failures.push(`${contact.id}（${this.airframeById.get(contact.id)?.displayName ?? '未知機型'}）：${detail}`);
+          this.airEntities.get(contact.id)?.dispose();
+          this.airEntities.delete(contact.id);
+          this.airframeById.delete(contact.id);
+          this.latestAirSnapshots.delete(contact.id);
+          this.simulation.destroyAirContact(contact.id);
+        });
+        const online = results.length - failures.length;
+        this.airEntitiesReady = online > 0;
+        if (failures.length === 0) {
+          this.setMessage('AI FLEET · PHYSICS ONLINE', 1800);
+        } else if (online > 0) {
+          this.setMessage(`AI 部分初始化失敗（${online}/${results.length} 在線）· ${failures.join('；')}`, 6000);
+        } else {
+          this.setMessage(`AI 飛機初始化失敗 · ${failures.join('；')}`, 6000);
+        }
       })
       .finally(() => {
         if (token === this.airEntityGeneration) this.airEntitiesStarting = null;
@@ -1150,7 +1176,9 @@ export class ArcadeProjectileSystem {
     const aircraft = this.randomAircraft();
     const heading = Math.random() < 0.5 ? 0 : Math.PI;
     const startZ = runway.cz + (heading === 0 ? runway.halfLen - 170 : -runway.halfLen + 170);
-    const ground = sampleTerrain(runway.cx, startZ).height;
+    // Runway judgement/visual plane is y=0 (terrain is flattened there);
+    // raw sampleTerrain height would float the AI hundreds of metres up.
+    const ground = 0;
     const position: Vec3 = [runway.cx, ground, startZ];
     const contact = this.simulation.getContact(id);
     if (!contact) return;
@@ -2031,6 +2059,11 @@ export class ArcadeProjectileSystem {
     this.message = text;
     this.messageUntil = performance.now() + durationMs;
     this.lastUiSignature = '';
+    // The dashboard that used to show this is display:none in flight
+    // (physical-cockpit mode), so T/Space feedback looked like "no
+    // reaction". Mirror it on a transient toast the pilot can see.
+    this.toast.textContent = text;
+    this.toast.style.display = text ? 'block' : 'none';
   }
 
   private renderPanel(): void {
@@ -2106,6 +2139,10 @@ export class ArcadeProjectileSystem {
     if (feedback) feedback.textContent = performance.now() < this.messageUntil
       ? this.message
       : step.message;
+    if (this.toast.style.display !== 'none'
+      && (performance.now() >= this.messageUntil || document.body.dataset.mode !== 'flying')) {
+      this.toast.style.display = 'none';
+    }
 
     const actions = this.status.querySelector<HTMLElement>('#contact-actions');
     const contactSignature = this.simulation.contacts.map((item) => `${item.id}:${item.alive}`).join('|');

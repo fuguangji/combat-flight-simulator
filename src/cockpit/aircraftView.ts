@@ -236,6 +236,15 @@ export class AircraftView {
           material.side = THREE.DoubleSide;
           material.needsUpdate = true;
         }
+        // Procedural canopy fallback (before the airframe glTF swaps in):
+        // the eye sits inside this sphere, so DoubleSide blends two
+        // layers over the panel — keep it faint and depth-free like the
+        // glTF canopy (see firstPersonCanopyOpacity in flightModel.ts).
+        if (mesh.name.toLowerCase().includes('canopy') && material.transparent) {
+          material.opacity = Math.min(material.opacity, 0.05);
+          material.depthWrite = false;
+          material.needsUpdate = true;
+        }
       }
     });
     this.scene.add(this.model);
@@ -526,6 +535,22 @@ export class AircraftView {
         if (this.disposed || token !== this.cockpitLoadToken || this.model !== modelRoot) return;
         const clone = cloneRealisticShared(template);
         clone.name = 'cockpit-asset';
+        // HUD combiner glass: authored alpha 0.16 with depthWrite on.
+        // It sits directly ahead of the glareshield/centre panel, so cap
+        // it faint and depth-free — it must never tint or depth-block
+        // the instruments behind it.  Idempotent on the shared material.
+        clone.traverse((object) => {
+          if (object.name !== 'cockpit_hud_glass') return;
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const material of materials) {
+            material.transparent = true;
+            material.opacity = Math.min(material.opacity, 0.1);
+            material.depthWrite = false;
+            material.needsUpdate = true;
+          }
+        });
         proceduralModel.traverse((object) => {
           if (isProceduralCockpitMesh(object.name)) object.visible = false;
         });

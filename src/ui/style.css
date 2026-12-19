@@ -635,3 +635,80 @@ body.touch #tutorial { width: min(calc(var(--panel-width) + 40px), 46vw); }
 .play-setup-actions{display:flex;gap:10px;margin-top:14px}
 .play-setup-start{flex:1;padding:14px;font-size:17px}
 .dashboard-next-step{margin-top:6px;padding:8px 10px;border:1px solid rgba(138,255,177,.5);background:rgba(20,60,35,.55);font-size:15px;font-weight:700}
+
+/* =====================================================================
+   Real-device layout fixes: hangar performance rows, narrow info rows,
+   bottom hint, settings sliders, encyclopedia backdrop contrast.
+   Root causes addressed here:
+   - html/body carry touch-action:none for flight controls, which also
+     blocked touch-scrolling inside menu sub-pages, so content below the
+     fold (hangar performance rows, DISPLAY brightness sliders) looked
+     truncated / missing on touch devices.
+   - Hangar styles are injected at runtime by main.ts; the #hangar-grid
+     prefixed rules below outrank them without touching that logic.
+   ===================================================================== */
+
+/* Menu sub-pages must scroll by touch/wheel even though flight input
+   disables touch gestures globally. Range inputs keep horizontal drags. */
+.overlay, .selection-page { touch-action: pan-y; overscroll-behavior: contain; }
+.selection-page { scrollbar-width: thin; padding-bottom: max(10px, var(--safe-b)); }
+.settings-audio input[type="range"] { touch-action: pan-y; min-height: 32px; }
+
+/* --- hangar: performance rows never truncate --- */
+#hangar-grid.hangar-layout { min-height: 0; }
+#hangar-grid .hangar-detail { min-width: 0; }
+#hangar-grid .hangar-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#hangar-grid .hangar-metric { min-width: 0; }
+#hangar-grid .hangar-metric-head { flex-wrap: wrap; row-gap: 2px; }
+#hangar-grid .hangar-metric-head span { overflow-wrap: anywhere; }
+#hangar-grid .hangar-metric-head strong {
+  margin-left: auto; text-align: right; white-space: normal; overflow-wrap: anywhere;
+}
+#hangar-grid .hangar-facts { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); }
+#hangar-grid .hangar-description, #hangar-grid .hangar-features { overflow-wrap: anywhere; }
+@media (max-width: 430px) {
+  #hangar-grid .hangar-metrics { gap: 8px 10px; }
+  #hangar-grid .hangar-metric-head { font-size: 8.5px; }
+}
+
+/* --- settings: brightness sliders fully visible at any width --- */
+.settings-audio { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.settings-audio label { flex-wrap: wrap; min-width: 0; }
+.settings-audio input[type="range"] { flex: 1 1 130px; min-width: 0; }
+.settings-audio output { flex: none; }
+.settings-audio select { min-width: 0; max-width: 100%; }
+.settings-display { border-color: rgba(125, 255, 154, 0.5); }
+.settings-display .note { grid-column: 1 / -1; margin: 0; font-size: 12px; color: rgba(232, 245, 236, 0.65); }
+
+/* --- narrow screens: info rows wrap cleanly, hints keep off the edges --- */
+.spec dd { overflow-wrap: anywhere; }
+#status {
+  top: max(8px, var(--safe-t)); left: max(8px, var(--safe-l));
+  max-width: calc(100vw - 16px - var(--safe-l) - var(--safe-r));
+  box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#help {
+  width: min(1100px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
+  box-sizing: border-box; padding: 6px 12px;
+  bottom: calc(max(10px, var(--safe-b)) + 2px);
+}
+.foot {
+  right: max(16px, var(--safe-r)); bottom: calc(max(14px, var(--safe-b)) + 2px);
+  line-height: 1.55; overflow-wrap: anywhere;
+}
+.mission-panel-head, #tutorial .t-head { flex-wrap: wrap; gap: 2px 12px; }
+.loadout-perf, .loadout-note { overflow-wrap: anywhere; }
+#howto td { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .spec { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+  .spec dd { font-size: 13px; }
+  #help { font-size: 11px; line-height: 1.45; }
+  .foot { font-size: 12px; }
+  .enc-keystats { grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 6px; }
+  .enc-keystat { padding: 6px 7px; }
+  .enc-keystat-value { overflow-wrap: anywhere; }
+}
+
+/* --- encyclopedia: lighter backdrop so models separate from it --- */
+.enc-thumb-wrap { background: radial-gradient(ellipse at 50% 42%, #214233, #10231b 78%); }
+.enc-model-wrap { background: radial-gradient(ellipse at 50% 45%, #234636, #0e2019 78%); }

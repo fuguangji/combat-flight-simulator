@@ -48,9 +48,10 @@ describe('display settings defaults / clamp', () => {
 
   it('default is clearly brighter / larger than the legacy cockpit', () => {
     // 舊版：exposure 1.05、hemisphere 1.7、無補光、MFD 字級 12–14px。
-    expect(DEFAULT_DISPLAY_SETTINGS.cockpitBrightness).toBeGreaterThan(1);
-    expect(DEFAULT_DISPLAY_SETTINGS.mfdBrightness).toBeGreaterThan(1);
-    expect(DEFAULT_DISPLAY_SETTINGS.fontScale).toBeGreaterThan(1);
+    // 第二輪預設（實玩回饋上一版 1.35/1.25/1.1 仍吃力）。
+    expect(DEFAULT_DISPLAY_SETTINGS).toEqual({
+      cockpitBrightness: 1.55, mfdBrightness: 1.45, fontScale: 1.2,
+    });
   });
 
   it('clamps each field to its range and drops junk', () => {
@@ -133,17 +134,17 @@ describe('cockpit material lift', () => {
 });
 
 describe('MFD resolution and font sizes', () => {
-  it('canvas is 768x480 over the unchanged 512x320 logical space', () => {
-    expect(MFD_CANVAS_WIDTH).toBe(768);
-    expect(MFD_CANVAS_HEIGHT).toBe(480);
+  it('canvas is 1024x640 over the unchanged 512x320 logical space', () => {
+    expect(MFD_CANVAS_WIDTH).toBe(1024);
+    expect(MFD_CANVAS_HEIGHT).toBe(640);
     expect(MFD_LOGICAL_WIDTH).toBe(512);
     expect(MFD_LOGICAL_HEIGHT).toBe(320);
-    expect(MFD_RENDER_SCALE).toBe(1.5);
+    expect(MFD_RENDER_SCALE).toBe(2);
   });
 
   it('body text is at least 16px logical, key numbers larger', () => {
     expect(MFD_FONT.body).toBeGreaterThanOrEqual(16);
-    expect(MFD_FONT.body * DEFAULT_DISPLAY_SETTINGS.fontScale).toBeGreaterThanOrEqual(18);
+    expect(MFD_FONT.body * DEFAULT_DISPLAY_SETTINGS.fontScale).toBeGreaterThanOrEqual(21);
     expect(MFD_FONT.value).toBeGreaterThan(MFD_FONT.body);
     expect(MFD_FONT.title).toBeGreaterThan(MFD_FONT.value);
     expect(MFD_FONT.label).toBeGreaterThanOrEqual(14);

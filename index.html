@@ -59,12 +59,19 @@
           <button type="button" class="ghost page-back" data-page-back>返回主頁 / BACK</button>
         </section>
         <section id="settings-page" class="selection-page" hidden>
-          <div class="page-heading"><p class="eyebrow">SETTINGS</p><h2>設定 / SETTINGS</h2><p>音效音量、MFD 頁面預設與操作說明。飛行中的雷達範圍／靈敏度、自動駕駛目標等都在實體駕駛艙旋鈕與 MFD 軟鍵調整，不再有懸浮面板。</p></div>
+          <div class="page-heading"><p class="eyebrow">SETTINGS</p><h2>設定 / SETTINGS</h2><p>座艙／MFD 亮度、音效音量、MFD 頁面預設與操作說明。飛行中的雷達範圍／靈敏度、自動駕駛目標等都在實體駕駛艙旋鈕與 MFD 軟鍵調整，不再有懸浮面板。</p></div>
           <div class="settings-panels" aria-label="MFD 頁面預設">
             <label><input type="checkbox" data-panel-toggle="map" /> 左 MFD 地圖 MAP（M）</label>
             <label><input type="checkbox" data-panel-toggle="nav" /> 飛行資料 NAV（V）</label>
             <label><input type="checkbox" data-panel-toggle="radar" /> 右 MFD 雷達 RADAR（B）</label>
           </div>
+          <fieldset class="settings-audio settings-display" aria-label="顯示亮度設定">
+            <legend>座艙與顯示器 / DISPLAY</legend>
+            <label>座艙亮度 <input type="range" min="0.4" max="2.2" step="0.05" data-display-setting="cockpitBrightness" /> <output data-display-output="cockpitBrightness"></output></label>
+            <label>MFD 亮度 <input type="range" min="0.5" max="1.8" step="0.05" data-display-setting="mfdBrightness" /> <output data-display-output="mfdBrightness"></output></label>
+            <label>字體大小 <input type="range" min="0.9" max="1.4" step="0.05" data-display-setting="fontScale" /> <output data-display-output="fontScale"></output></label>
+            <p class="note">飛行中按 L 放大 MFD 檢視、? 查看完整按鍵佈局。</p>
+          </fieldset>
           <fieldset class="settings-audio" aria-label="音效設定">
             <legend>音效 / AUDIO</legend>
             <label>主音量 <input type="range" min="0" max="100" step="1" data-audio-volume="master" /> <output data-audio-output="master"></output></label>
@@ -73,13 +80,6 @@
             <label>警告（鎖定／ILS／來襲） <input type="range" min="0" max="100" step="1" data-audio-volume="warnings" /> <output data-audio-output="warnings"></output></label>
             <label class="settings-audio-mute"><input type="checkbox" data-audio-muted /> 靜音 MUTE</label>
             <button type="button" class="ghost" id="btn-audio-test">試聽警告音 / TEST</button>
-          </fieldset>
-          <fieldset class="settings-audio" aria-label="顯示亮度設定">
-            <legend>座艙與顯示器 / DISPLAY</legend>
-            <label>座艙亮度 <input type="range" min="0.4" max="2.2" step="0.05" data-display-setting="cockpitBrightness" /> <output data-display-output="cockpitBrightness"></output></label>
-            <label>MFD 亮度 <input type="range" min="0.5" max="1.8" step="0.05" data-display-setting="mfdBrightness" /> <output data-display-output="mfdBrightness"></output></label>
-            <label>字體大小 <input type="range" min="0.9" max="1.4" step="0.05" data-display-setting="fontScale" /> <output data-display-output="fontScale"></output></label>
-            <p class="note">飛行中按 L 放大 MFD 檢視、? 查看完整按鍵佈局。</p>
           </fieldset>
           <fieldset class="settings-audio" aria-label="特效品質設定">
             <legend>特效品質 / EFFECTS</legend>

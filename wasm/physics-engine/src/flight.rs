@@ -880,6 +880,23 @@ impl Sim {
                     next.velocity.y = 0.0;
                     next.angular_velocity.x *= 0.72;
                     next.angular_velocity.z *= 0.82;
+                    // Rolling resistance, plus wheel/parking brake at idle
+                    // throttle. Idle thrust is 5% of military power
+                    // (propulsion), which alone accelerates a parked jet to
+                    // taxi speed and beyond; the brake deceleration must
+                    // exceed the strongest idle thrust-to-mass ratio in the
+                    // fleet (~0.75 m/s^2) so throttle 0% holds position,
+                    // and it doubles as landing-rollout braking. Any real
+                    // throttle application releases it to plain rolling
+                    // resistance so takeoff roll is unaffected.
+                    let brake = if self.controls.throttle < 0.05 { 2.2 } else { 0.25 };
+                    let horizontal = (next.velocity.x * next.velocity.x
+                        + next.velocity.z * next.velocity.z).sqrt();
+                    if horizontal > 0.0 {
+                        let slowed = (horizontal - brake * h).max(0.0) / horizontal;
+                        next.velocity.x *= slowed;
+                        next.velocity.z *= slowed;
+                    }
                     let friction = (1.0 - 0.012 * h).max(0.0);
                     next.velocity.x *= friction;
                     next.velocity.z *= friction;
@@ -1069,6 +1086,29 @@ mod tests {
         assert_eq!(s.state.landing_kind, sites::LAND_RUNWAY);
         assert!(s.state.landing_sink > 1.0 && s.state.landing_sink < 3.0);
         assert_eq!(s.state.velocity.length(), 0.0);
+    }
+
+    #[test]
+    fn parked_on_runway_at_idle_throttle_does_not_creep() {
+        // Default runway centre (-5000, -3500), half-length 1200: start near
+        // the south threshold, northbound, exactly like the game spawn.
+        let mut s = fighter();
+        let orientation = s.state.orientation;
+        assert!(s.set_initial_state(
+            Vec3::new(-5000.0, 0.0, -2420.0), Vec3::ZERO, orientation));
+        assert!(s.set_ground_roll(0.0));
+        s.set_controls(Controls { throttle: 0.0, ..Controls::default() });
+        run(&mut s, 8.0);
+        assert!(!s.state.crashed);
+        assert!(s.state.velocity.length() < 0.5,
+            "idle thrust crept to {} m/s", s.state.velocity.length());
+        assert!((s.state.position.z + 2420.0).abs() < 5.0,
+            "parked aircraft moved to z={}", s.state.position.z);
+        // Applying throttle releases the brake and the roll begins.
+        s.set_controls(Controls { throttle: 1.0, ..Controls::default() });
+        run(&mut s, 5.0);
+        assert!(s.state.velocity.length() > 15.0,
+            "takeoff roll only reached {} m/s", s.state.velocity.length());
     }
 
     #[test]

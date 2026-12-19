@@ -14,6 +14,28 @@ import {
 import {
   barsSvg, chartDataTable, envelopeSvg, launchFlowSvg, radarChartSvg, seekerSvg, stationSvg,
 } from './charts';
+import {
+  DETAIL_BACKGROUND, DETAIL_BASE_DISTANCE, DETAIL_EXPOSURE, DETAIL_MAX_DISTANCE,
+  DETAIL_MIN_DISTANCE, THUMB_BACKGROUND, THUMB_CAMERA_POSITION, THUMB_EXPOSURE,
+  THUMB_TARGET_AIRCRAFT, THUMB_TARGET_OTHER, VIEWER_LIGHTING, encyclopediaDetailDistance,
+} from './viewFraming';
+
+/** Bright three-point rig shared by the detail and thumbnail scenes. */
+function addViewerLights(scene: THREE.Scene): void {
+  scene.add(new THREE.HemisphereLight(
+    VIEWER_LIGHTING.hemisphereSky, VIEWER_LIGHTING.hemisphereGround,
+    VIEWER_LIGHTING.hemisphereIntensity));
+  const key = new THREE.DirectionalLight(0xffffff, VIEWER_LIGHTING.keyIntensity);
+  key.position.set(7, 10, 8);
+  scene.add(key);
+  // Cool fill from the opposite side so shadowed flanks stay readable.
+  const fill = new THREE.DirectionalLight(0xbfe3ff, VIEWER_LIGHTING.fillIntensity);
+  fill.position.set(-8, 3, 5);
+  scene.add(fill);
+  const rim = new THREE.PointLight(0x65e6b0, VIEWER_LIGHTING.rimIntensity, 32);
+  rim.position.set(-5, 2, -6);
+  scene.add(rim);
+}
 
 /**
  * Visual encyclopedia (批次 C): card wall + detail page.
@@ -105,7 +127,7 @@ export class EncyclopediaViewer {
   private wireframe = false;
   private yaw = VIEW_PRESETS.perspective.yaw;
   private pitch = VIEW_PRESETS.perspective.pitch;
-  private distance = 10.5;
+  private distance = DETAIL_BASE_DISTANCE;
 
   // Detail renderer
   private readonly renderer: THREE.WebGLRenderer;
@@ -171,16 +193,10 @@ export class EncyclopediaViewer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
-    this.scene.background = new THREE.Color(0x07110f);
-    this.scene.add(new THREE.HemisphereLight(0xc9f5dc, 0x101a20, 2.1));
-    const key = new THREE.DirectionalLight(0xffffff, 3.1);
-    key.position.set(7, 10, 8);
-    this.scene.add(key);
-    const rim = new THREE.PointLight(0x65e6b0, 28, 32);
-    rim.position.set(-5, 2, -6);
-    this.scene.add(rim);
-    const floor = new THREE.GridHelper(24, 24, 0x315347, 0x172b25);
+    this.renderer.toneMappingExposure = DETAIL_EXPOSURE;
+    this.scene.background = new THREE.Color(DETAIL_BACKGROUND);
+    addViewerLights(this.scene);
+    const floor = new THREE.GridHelper(24, 24, 0x3f6b58, 0x1d352b);
     floor.position.y = -2.1;
     this.scene.add(floor);
     this.scene.add(this.modelRoot);
@@ -556,18 +572,12 @@ export class EncyclopediaViewer {
     this.thumbRenderer.setPixelRatio(1);
     this.thumbRenderer.outputColorSpace = THREE.SRGBColorSpace;
     this.thumbRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.thumbRenderer.toneMappingExposure = 1.15;
+    this.thumbRenderer.toneMappingExposure = THUMB_EXPOSURE;
     this.thumbScene = new THREE.Scene();
-    this.thumbScene.background = new THREE.Color(0x0a1712);
-    this.thumbScene.add(new THREE.HemisphereLight(0xc9f5dc, 0x101a20, 2.1));
-    const key = new THREE.DirectionalLight(0xffffff, 3.1);
-    key.position.set(7, 10, 8);
-    this.thumbScene.add(key);
-    const rim = new THREE.PointLight(0x65e6b0, 28, 32);
-    rim.position.set(-5, 2, -6);
-    this.thumbScene.add(rim);
+    this.thumbScene.background = new THREE.Color(THUMB_BACKGROUND);
+    addViewerLights(this.thumbScene);
     this.thumbCamera = new THREE.PerspectiveCamera(38, 320 / 200, 0.1, 120);
-    this.thumbCamera.position.set(6.4, 3.6, 7.6);
+    this.thumbCamera.position.set(...THUMB_CAMERA_POSITION);
     this.thumbCamera.lookAt(0, 0, 0);
   }
 
@@ -590,7 +600,7 @@ export class EncyclopediaViewer {
         }
       };
     }
-    const wrapper = normalizeModel(model, entry.kind === 'aircraft' ? 6.6 : 6.2);
+    const wrapper = normalizeModel(model, entry.kind === 'aircraft' ? THUMB_TARGET_AIRCRAFT : THUMB_TARGET_OTHER);
     wrapper.rotation.y = entry.kind === 'aircraft' ? -0.5 : -0.35;
     scene.add(wrapper);
     try {
@@ -667,6 +677,11 @@ export class EncyclopediaViewer {
     }
 
     this.loadDetailModel(entry);
+    // Start every entry framed close; a previous entry's zoom-out must not
+    // carry over and leave the new model small in the frame.
+    const wrapW = this.modelWrap.clientWidth;
+    const wrapH = this.modelWrap.clientHeight;
+    this.distance = encyclopediaDetailDistance(wrapH > 0 ? wrapW / wrapH : 1.6);
     this.applyPreset('perspective');
     this.renderCharts();
     this.renderExtra(entry);
@@ -996,7 +1011,7 @@ export class EncyclopediaViewer {
         const distance = Math.hypot(a.x - b.x, a.y - b.y);
         if (this.pinchDistance > 0 && distance > 0) {
           this.distance = THREE.MathUtils.clamp(
-            this.distance * (this.pinchDistance / distance), 5.5, 20);
+            this.distance * (this.pinchDistance / distance), DETAIL_MIN_DISTANCE, DETAIL_MAX_DISTANCE);
           this.updateCamera();
         }
         this.pinchDistance = distance;
@@ -1016,7 +1031,7 @@ export class EncyclopediaViewer {
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
       this.distance = THREE.MathUtils.clamp(
-        this.distance * (event.deltaY > 0 ? 1.08 : 0.93), 5.5, 20);
+        this.distance * (event.deltaY > 0 ? 1.08 : 0.93), DETAIL_MIN_DISTANCE, DETAIL_MAX_DISTANCE);
       this.updateCamera();
     }, { passive: false });
     canvas.addEventListener('keydown', (event) => {
@@ -1025,8 +1040,8 @@ export class EncyclopediaViewer {
       else if (event.key === 'ArrowRight') this.yaw -= step;
       else if (event.key === 'ArrowUp') this.pitch = THREE.MathUtils.clamp(this.pitch + step * 0.6, -1.35, 1.45);
       else if (event.key === 'ArrowDown') this.pitch = THREE.MathUtils.clamp(this.pitch - step * 0.6, -1.35, 1.45);
-      else if (event.key === '+' || event.key === '=') this.distance = THREE.MathUtils.clamp(this.distance * 0.9, 5.5, 20);
-      else if (event.key === '-') this.distance = THREE.MathUtils.clamp(this.distance * 1.1, 5.5, 20);
+      else if (event.key === '+' || event.key === '=') this.distance = THREE.MathUtils.clamp(this.distance * 0.9, DETAIL_MIN_DISTANCE, DETAIL_MAX_DISTANCE);
+      else if (event.key === '-') this.distance = THREE.MathUtils.clamp(this.distance * 1.1, DETAIL_MIN_DISTANCE, DETAIL_MAX_DISTANCE);
       else return;
       event.preventDefault();
       this.clearPreset();

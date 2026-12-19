@@ -92,8 +92,13 @@ export function layoutFor(aircraftKey: string): CockpitLayout {
     mfdLeft: housing(mfdYLeft, -mfdZ),
     mfdRight: housing(mfdYRight, mfdZ),
     mfdGlass: {
-      width: variant.layout === 'compact' ? 0.34 : 0.38,
-      height: 0.26,
+      // 放大到接近 bezel 內框（housing 0.42×0.30、glTF bezel 黑框
+      // 0.42×0.30）：實玩回饋 MFD 內文太小，玻璃面積 +~16%。
+      // 上緣 screenY：一般版 0.50+0.1425 → 0.699、stack 左 0.52 → 0.689，
+      // 仍在互動件 keep-out（>= 0.68）內；外緣與 softkey proxy 間隙
+      // 最窄 0.025 m（wide/一般版），不重疊（cockpitInteraction 驗證）。
+      width: variant.layout === 'compact' ? 0.365 : 0.405,
+      height: 0.285,
       x: 0.744,
     },
     knobs: BASE.knobs,

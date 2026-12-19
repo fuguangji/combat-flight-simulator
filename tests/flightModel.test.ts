@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  RealisticFlightModel, animNodeRotations, calibrateNozzles,
-  lodForDistance, storeStationPosition,
+  FIRST_PERSON_CANOPY_OPACITY, RealisticFlightModel, animNodeRotations,
+  calibrateNozzles, firstPersonCanopyOpacity, lodForDistance,
+  storeStationPosition,
 } from '../src/models/flightModel';
 
 function procedural(): THREE.Group {
@@ -25,7 +26,7 @@ function template(): THREE.Group {
     'anim_rudder_l', 'anim_rudder_r', 'seat_base', 'instrument_panel',
   ]) {
     const node = name === 'anim_canopy'
-      ? new THREE.Mesh(new THREE.BoxGeometry(2, 0.6, 0.8), new THREE.MeshStandardMaterial({ transparent: true }))
+      ? new THREE.Mesh(new THREE.BoxGeometry(2, 0.6, 0.8), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.52 }))
       : new THREE.Object3D();
     node.name = name;
     root.add(node);
@@ -193,7 +194,12 @@ describe('RealisticFlightModel swap (D3)', () => {
     const canopy = model.root.getObjectByName('anim_canopy') as THREE.Mesh;
     const material = canopy.material as THREE.MeshStandardMaterial;
     expect(material.depthWrite).toBe(false);
-    expect(material.side).toBe(THREE.DoubleSide);
+    // The bubble projects over the panel/MFDs from the eye point; the
+    // authored 0.52 alpha (doubled by DoubleSide) buried the centre
+    // instruments, so first-person keeps one faint FrontSide layer.
+    expect(material.opacity).toBeLessThanOrEqual(FIRST_PERSON_CANOPY_OPACITY);
+    expect(material.opacity).toBeLessThan(0.1);
+    expect(material.side).toBe(THREE.FrontSide);
     model.dispose();
   });
 
@@ -206,6 +212,27 @@ describe('RealisticFlightModel swap (D3)', () => {
     const stats = model.stats();
     expect(stats.meshes).toBeGreaterThanOrEqual(2);
     expect(stats.triangles).toBeGreaterThan(12);
+    model.dispose();
+  });
+});
+
+describe('first-person canopy opacity cap', () => {
+  it('caps the authored 0.52 glTF alpha to a faint single layer', () => {
+    expect(firstPersonCanopyOpacity(0.52)).toBe(FIRST_PERSON_CANOPY_OPACITY);
+    expect(FIRST_PERSON_CANOPY_OPACITY).toBeLessThan(0.1);
+    expect(firstPersonCanopyOpacity(0.03)).toBe(0.03); // already faint: keep
+    expect(firstPersonCanopyOpacity(1)).toBe(FIRST_PERSON_CANOPY_OPACITY);
+    expect(firstPersonCanopyOpacity(Number.NaN)).toBe(FIRST_PERSON_CANOPY_OPACITY);
+  });
+
+  it('external/AI view (no hideInterior) keeps the authored tint untouched', async () => {
+    const model = new RealisticFlightModel('aquila-22', procedural(), {
+      loadTemplate: async () => template(),
+    });
+    await flush();
+    const canopy = model.root.getObjectByName('anim_canopy') as THREE.Mesh;
+    const material = canopy.material as THREE.MeshStandardMaterial;
+    expect(material.opacity).toBe(0.52);
     model.dispose();
   });
 });

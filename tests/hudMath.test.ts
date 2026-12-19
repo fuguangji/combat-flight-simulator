@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BANK_MARKS, severity, tapeTicks, wrapDeg } from '../src/cockpit/hudMath';
+import { BANK_MARKS, hudTopLayout, severity, tapeTicks, wrapDeg } from '../src/cockpit/hudMath';
 
 describe('tapeTicks', () => {
   it('covers the requested range with aligned ticks', () => {
@@ -45,5 +45,40 @@ describe('misc', () => {
   it('bank marks are symmetric and include level', () => {
     expect(BANK_MARKS).toContain(0);
     for (const m of BANK_MARKS) expect(BANK_MARKS).toContain(-m);
+  });
+});
+
+describe('hudTopLayout (heading tape / target label stack)', () => {
+  it('never overlaps rows at any hud scale or font scale, narrow included', () => {
+    for (const u of [0.72, 0.9, 1, 1.35]) { // phone portrait .. wide desktop
+      for (const fs of [0.9, 1.2, 1.4]) { // fontScale range incl. new default
+        const t = hudTopLayout(u, fs, { lock: true, threats: 2, landing: true });
+        const lockHalf = (13 * fs * u) / 2;
+        const threatHalf = (16.5 * fs * u) / 2;
+        // Target label clears the heading box (the reported overlap).
+        expect(t.lockY! - lockHalf).toBeGreaterThan(t.headingBoxBottom);
+        expect(t.lockBarY!).toBeGreaterThan(t.lockY! + lockHalf);
+        // Threat rows clear the lock bar and each other.
+        expect(t.threatYs[0] - threatHalf).toBeGreaterThan(t.lockBarY! + 4 * u);
+        expect(t.threatYs[1] - threatHalf).toBeGreaterThan(t.threatYs[0] + threatHalf);
+        // ILS panel clears the last threat row.
+        expect(t.landingY!).toBeGreaterThan(t.threatYs[1] + threatHalf);
+        expect(t.bottom).toBeCloseTo(t.landingY! + 72 * u);
+        // Heading labels stay on screen.
+        expect(t.headingLabelY - (15.5 * fs * u) / 2).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('collapses absent rows without leaving gaps', () => {
+    const bare = hudTopLayout(1, 1.2, { lock: false, threats: 0, landing: false });
+    expect(bare.lockY).toBeNull();
+    expect(bare.threatYs).toEqual([]);
+    expect(bare.landingY).toBeNull();
+    expect(bare.bottom).toBe(bare.headingBoxBottom);
+    const landingOnly = hudTopLayout(1, 1.2, { lock: false, threats: 0, landing: true });
+    expect(landingOnly.landingY).toBeCloseTo(bare.headingBoxBottom + 9);
+    expect(hudTopLayout(Number.NaN, Number.NaN, { lock: true, threats: 9, landing: false })
+      .threatYs).toHaveLength(2);
   });
 });

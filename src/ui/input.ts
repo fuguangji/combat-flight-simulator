@@ -25,6 +25,33 @@ const STICK_KEYS = new Set([
   ...codesFor('yaw-left'), ...codesFor('yaw-right'),
 ]);
 
+/** Minimal shape of a keydown event / its target, for the pure guard below. */
+export interface GameKeyEventLike {
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  target?: { tagName?: string; isContentEditable?: boolean } | null;
+}
+
+/**
+ * Whether a keydown may drive the game at all. Two exclusions:
+ *  - Browser/OS chords (Ctrl/Meta/Alt + key, e.g. Ctrl+Shift+R hard
+ *    reload) must never trigger game shortcuts — Shift alone is fine
+ *    (cannon / ? need it).
+ *  - Typing in a form field (play-setup number inputs, selects, settings
+ *    sliders): keys belong to the field. Without this, pressing R while
+ *    a setup input had focus restarted straight into flight, bypassing
+ *    the setup page, and W/A/S/D/arrows were preventDefault-ed away from
+ *    the field.
+ */
+export function isGameKeyEvent(event: GameKeyEventLike): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  const target = event.target;
+  if (target?.isContentEditable) return false;
+  const tag = target?.tagName;
+  return tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT';
+}
+
 export class KeyboardControls {
   readonly state: ControlInput;
   onReset: (() => void) | null = null;
@@ -47,6 +74,7 @@ export class KeyboardControls {
   constructor(startThrottle: number) {
     this.state = { throttle: startThrottle, pitch: 0, roll: 0, yaw: 0 };
     window.addEventListener('keydown', (e) => {
+      if (!isGameKeyEvent(e as GameKeyEventLike)) return;
       const flying = document.body.dataset.mode === 'flying';
       if (GAME_KEYS.has(e.code)) e.preventDefault();
       // Space fires in flight (combat system); keep it from scrolling /

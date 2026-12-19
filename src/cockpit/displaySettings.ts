@@ -31,9 +31,11 @@ export const DISPLAY_SETTINGS_KEY = 'cfs.display.settings';
 export const DISPLAY_SETTINGS_EVENT = 'cfs:display-settings';
 
 export const DISPLAY_SETTING_RANGES = {
-  cockpitBrightness: { min: 0.4, max: 2.2, default: 1.35 },
-  mfdBrightness: { min: 0.5, max: 1.8, default: 1.25 },
-  fontScale: { min: 0.9, max: 1.4, default: 1.1 },
+  // 預設值第二輪上調（實玩回饋：上一版 1.35/1.25/1.1 仍偏暗、字偏小）。
+  // 範圍不變，index.html 滑桿 min/max 仍吻合；已存檔的使用者設定不受影響。
+  cockpitBrightness: { min: 0.4, max: 2.2, default: 1.55 },
+  mfdBrightness: { min: 0.5, max: 1.8, default: 1.45 },
+  fontScale: { min: 0.9, max: 1.4, default: 1.2 },
 } as const satisfies Record<keyof DisplaySettings, { min: number; max: number; default: number }>;
 
 export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
@@ -127,7 +129,7 @@ export function displaySettingsFromEvent(event: Event): DisplaySettings | null {
 
 /**
  * 座艙亮度 → 照明參數。舊版基準：exposure 1.05、hemisphere 1.7、無 ambient /
- * point 補光、材質不提亮。預設 brightness 1.35 時每一項都明顯高於舊版。
+ * point 補光、材質不提亮。預設 brightness 1.55 時每一項都明顯高於舊版。
  */
 export interface CockpitLightRig {
   /** renderer.toneMappingExposure。 */
@@ -153,11 +155,12 @@ export function cockpitLightRig(cockpitBrightness: number): CockpitLightRig {
   return {
     exposure: 1.05 + 0.18 * b,
     hemisphere: 1.7 * (0.75 + 0.35 * b),
-    ambient: 0.55 * b,
-    point: 2.6 * b,
+    ambient: 0.62 * b,
+    point: 2.9 * b,
     colorLift: 1 + 1.1 * b,
-    emissiveFactor: 0.22 * b,
-    emissiveCap: 0.045,
+    // 儀表背光第二輪加強：係數與封頂都上調，暗面板在夜間也讀得到。
+    emissiveFactor: 0.27 * b,
+    emissiveCap: 0.06,
     metalnessScale: 1 - 0.65 * Math.min(1, b),
   };
 }
