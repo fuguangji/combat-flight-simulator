@@ -620,3 +620,18 @@ body.touch #tutorial { width: min(calc(var(--panel-width) + 40px), 46vw); }
   #menu { background: linear-gradient(90deg, rgba(0,6,4,.86) 0%, rgba(0,6,4,.55) 34%, rgba(0,6,4,0) 62%); }
   #tutorial { right: max(28px, var(--safe-r)); }
 }
+
+/* --- play setup + weapon next-step (real-device feedback) --- */
+.play-setup-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+.play-setup-mode{text-align:left;padding:12px;border:1px solid rgba(125,255,154,.25);background:rgba(5,17,12,.6);color:inherit;cursor:pointer}
+.play-setup-mode.is-selected{border-color:#8affb1;background:rgba(82,145,107,.35)}
+.play-setup-mode-label{display:block;font-weight:700;font-size:16px}
+.play-setup-mode-en{display:block;opacity:.65;font-size:11px;letter-spacing:.12em}
+.play-setup-mode-summary{display:block;margin-top:6px;font-size:12px;line-height:1.5;opacity:.85}
+.play-setup-objective,.play-setup-win{margin:6px 0;font-size:14px}
+.play-setup-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+.play-setup-field{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.play-setup-field input,.play-setup-field select{padding:8px;font-size:15px}
+.play-setup-actions{display:flex;gap:10px;margin-top:14px}
+.play-setup-start{flex:1;padding:14px;font-size:17px}
+.dashboard-next-step{margin-top:6px;padding:8px 10px;border:1px solid rgba(138,255,177,.5);background:rgba(20,60,35,.55);font-size:15px;font-weight:700}

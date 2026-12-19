@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest';
+import {
+  assessWeapon, cycleWeaponId, lockTargetChoice, nearestHostile, nextStep,
+  recommendWeapon, smartLaunchPlan, toggleWeaponMode,
+  type FlowState, type FlowTarget, type WeaponCandidate,
+} from '../src/combat/weaponFlow';
+
+const weapon = (over: Partial<WeaponCandidate>): WeaponCandidate => ({
+  id: 'w', name: 'W', kind: 'air', ammo: 4, cooldownSec: 0,
+  minRangeM: 100, maxRangeM: 2500, lockOptional: false, ...over,
+});
+const target = (over: Partial<FlowTarget>): FlowTarget => ({
+  id: 'T1', kind: 'air', faction: 'hostile', alive: true,
+  rangeM: 1500, withinRadar: true, ...over,
+});
+
+// Short-range IR + BVR radar + ground missile, like a mixed loadout.
+const shortIr = weapon({ id: 'ir', name: 'IR短程', minRangeM: 50, maxRangeM: 2500 });
+const bvr = weapon({ id: 'bvr', name: 'BVR長程', minRangeM: 1000, maxRangeM: 16000 });
+const ag = weapon({ id: 'ag', name: '對地彈', kind: 'ground', minRangeM: 100, maxRangeM: 1200 });
+const loadout = [shortIr, bvr, ag];
+
+const state = (over: Partial<FlowState>): FlowState => ({
+  mode: 'missile', radarPower: true, target: target({}), hostileExists: true,
+  lockRequested: false, locked: false, lockQuality01: 0,
+  current: shortIr, candidates: loadout, cannonRounds: 500, ...over,
+});
+
+describe('recommendWeapon 自動選彈', () => {
+  it('spends the shortest-ranged missile that reaches (saves BVR)', () => {
+    const rec = recommendWeapon(loadout, target({ rangeM: 1500 }));
+    expect(rec?.weaponId).toBe('ir');
+    expect(rec?.inEnvelope).toBe(true);
+  });
+
+  it('picks BVR when the target is beyond short-range reach', () => {
+    expect(recommendWeapon(loadout, target({ rangeM: 9000 }))?.weaponId).toBe('bvr');
+  });
+
+  it('matches target kind: ground targets get the air-to-ground missile', () => {
+    expect(recommendWeapon(loadout, target({ kind: 'ground', rangeM: 800 }))?.weaponId).toBe('ag');
+    expect(recommendWeapon([shortIr, bvr], target({ kind: 'ground' }))).toBeNull();
+  });
+
+  it('skips empty and cooling missiles when a ready one reaches', () => {
+    const empty = weapon({ ...shortIr, ammo: 0 });
+    expect(recommendWeapon([empty, bvr], target({ rangeM: 1500 }))?.weaponId).toBe('bvr');
+    const cooling = weapon({ ...shortIr, cooldownSec: 2 });
+    expect(recommendWeapon([cooling, bvr], target({ rangeM: 1500 }))?.weaponId).toBe('bvr');
+  });
+
+  it('out of envelope: longest reach when too far, shortest minimum when too close', () => {
+    const far = recommendWeapon(loadout, target({ rangeM: 30000 }));
+    expect(far).toMatchObject({ weaponId: 'bvr', inEnvelope: false });
+    const close = recommendWeapon([bvr], target({ rangeM: 300 }));
+    expect(close).toMatchObject({ weaponId: 'bvr', inEnvelope: false });
+  });
+});
+
+describe('assessWeapon', () => {
+  it('reports each blocking issue', () => {
+    expect(assessWeapon(shortIr, target({})).suitable).toBe(true);
+    expect(assessWeapon(weapon({ ammo: 0 }), target({})).issues).toContain('no-ammo');
+    expect(assessWeapon(shortIr, target({ kind: 'ground' })).issues).toContain('wrong-kind');
+    expect(assessWeapon(bvr, target({ rangeM: 300 })).issues).toContain('too-close');
+    expect(assessWeapon(shortIr, target({ rangeM: 9000 })).issues).toContain('too-far');
+  });
+});
+
+describe('one-key lock target choice', () => {
+  const targets = [
+    target({ id: 'far', rangeM: 8000 }),
+    target({ id: 'near', rangeM: 2000 }),
+    target({ id: 'friend', rangeM: 500, faction: 'friendly' }),
+    target({ id: 'dead', rangeM: 100, alive: false }),
+    target({ id: 'outside', rangeM: 300, withinRadar: false }),
+  ];
+
+  it('grabs the nearest hostile inside radar, never friendly/dead/outside', () => {
+    expect(lockTargetChoice(targets, null, false)?.id).toBe('near');
+    expect(nearestHostile(targets, { withinRadarOnly: true })?.id).toBe('near');
+  });
+
+  it('repeated T while locking walks to the next-nearest hostile and wraps', () => {
+    expect(lockTargetChoice(targets, 'near', true)?.id).toBe('far');
+    expect(lockTargetChoice(targets, 'far', true)?.id).toBe('near');
+    // Not locking yet: T re-grabs the nearest instead of cycling away.
+    expect(lockTargetChoice(targets, 'far', false)?.id).toBe('near');
+  });
+});
+
+describe('nextStep 下一步提示', () => {
+  it('no target: press T; no hostile at all: say so', () => {
+    expect(nextStep(state({ target: null })).message).toContain('按 T 一鍵鎖定');
+    expect(nextStep(state({ target: null, hostileExists: false })).code).toBe('no-target');
+  });
+
+  it('selected but unlocked: press T; locking: wait then Space', () => {
+    expect(nextStep(state({})).code).toBe('lock');
+    const locking = nextStep(state({ lockRequested: true, lockQuality01: 0.5 }));
+    expect(locking.code).toBe('locking');
+    expect(locking.message).toContain('50%');
+    expect(locking.message).toContain('Space');
+  });
+
+  it('locked and suitable: press Space to fire the current missile', () => {
+    const step = nextStep(state({ locked: true, lockRequested: true }));
+    expect(step.code).toBe('fire');
+    expect(step.message).toContain('按 Space 發射');
+    expect(step.weaponId).toBe('ir');
+  });
+
+  it('locked but current missile cannot reach: Space auto-switches', () => {
+    const step = nextStep(state({
+      locked: true, lockRequested: true, target: target({ rangeM: 9000 }),
+    }));
+    expect(step.code).toBe('switch-weapon');
+    expect(step.weaponId).toBe('bvr');
+    expect(step.message).toContain('自動換');
+  });
+
+  it('lock-optional missile may fire without a lock', () => {
+    const loal = weapon({ id: 'loal', name: 'LOAL', lockOptional: true });
+    const step = nextStep(state({ current: loal, candidates: [loal] }));
+    expect(step.code).toBe('fire');
+    expect(step.message).toContain('免鎖定');
+  });
+
+  it('friendly, radar off, out of range, and cannon mode get their own hints', () => {
+    expect(nextStep(state({ target: target({ faction: 'friendly' }) })).code).toBe('friendly');
+    expect(nextStep(state({ radarPower: false })).code).toBe('radar-off');
+    expect(nextStep(state({
+      locked: true, target: target({ rangeM: 30000 }),
+    })).code).toBe('approach');
+    expect(nextStep(state({
+      locked: true, current: bvr, candidates: [bvr], target: target({ rangeM: 300 }),
+    })).code).toBe('back-off');
+    const cannon = nextStep(state({ mode: 'cannon' }));
+    expect(cannon.code).toBe('fire-cannon');
+    expect(cannon.message).toContain('機炮模式');
+    expect(nextStep(state({ mode: 'cannon', cannonRounds: 0 })).code).toBe('no-ammo');
+  });
+
+  it('no usable missile for the target kind suggests cannon mode', () => {
+    const step = nextStep(state({
+      target: target({ kind: 'ground' }), candidates: [shortIr, bvr], locked: true,
+    }));
+    expect(step.code).toBe('no-ammo');
+    expect(step.message).toContain('機炮');
+  });
+});
+
+describe('smartLaunchPlan 一鍵發射', () => {
+  it('fires immediately when locked and suitable, keeping the current missile', () => {
+    const plan = smartLaunchPlan(state({ locked: true, lockRequested: true }), [target({})]);
+    expect(plan.action).toBe('launch');
+    expect(plan.weaponId).toBeUndefined();
+  });
+
+  it('auto-switches the missile then fires when the current one cannot reach', () => {
+    const far = target({ rangeM: 9000 });
+    const plan = smartLaunchPlan(
+      state({ locked: true, lockRequested: true, target: far }), [far]);
+    expect(plan).toMatchObject({ action: 'launch', weaponId: 'bvr' });
+  });
+
+  it('with nothing selected, selects the nearest hostile and requests lock', () => {
+    const near = target({ id: 'near', rangeM: 2000 });
+    const plan = smartLaunchPlan(state({ target: null }), [target({ id: 'far', rangeM: 8000 }), near]);
+    expect(plan.action).toBe('select-and-lock');
+    expect(plan.targetId).toBe('near');
+    expect(plan.message).toContain('Space');
+  });
+
+  it('with a friendly selected, retargets the nearest hostile instead of firing', () => {
+    const friendly = target({ id: 'escort', faction: 'friendly' });
+    const hostile = target({ id: 'bandit', rangeM: 3000 });
+    const plan = smartLaunchPlan(state({ target: friendly }), [friendly, hostile]);
+    expect(plan).toMatchObject({ action: 'select-and-lock', targetId: 'bandit' });
+  });
+
+  it('selected hostile without lock: requests lock and says press Space next', () => {
+    const plan = smartLaunchPlan(state({}), [target({})]);
+    expect(plan.action).toBe('request-lock');
+    expect(plan.message).toContain('Space');
+  });
+
+  it('blocked states explain the next step instead of firing', () => {
+    expect(smartLaunchPlan(state({ radarPower: false }), []).action).toBe('blocked');
+    const far = target({ rangeM: 30000 });
+    const plan = smartLaunchPlan(state({ locked: true, target: far }), [far]);
+    expect(plan.action).toBe('blocked');
+    expect(plan.message).toContain('接近');
+  });
+});
+
+describe('weapon cycle and mode toggle', () => {
+  it('Q cycles only loaded missiles and wraps', () => {
+    const empty = weapon({ id: 'empty', ammo: 0 });
+    expect(cycleWeaponId([shortIr, empty, bvr], 'ir')).toBe('bvr');
+    expect(cycleWeaponId([shortIr, bvr], 'bvr')).toBe('ir');
+    expect(cycleWeaponId([empty], 'empty')).toBeNull();
+  });
+
+  it('mode toggles missile <-> cannon', () => {
+    expect(toggleWeaponMode('missile')).toBe('cannon');
+    expect(toggleWeaponMode('cannon')).toBe('missile');
+  });
+});

@@ -6,6 +6,31 @@ import type { Renderer } from '../rendering/Renderer';
 import type { AircraftDefinition } from '../aircraft/registry';
 import { layoutFor } from './layout';
 import { POD_STATE_EVENT, type PodStateEventDetail, type PodUnitSnapshot } from '../aircraft/podSystems';
+import {
+  DISPLAY_SETTINGS_EVENT, displaySettingsFromEvent, isMfdZoomKey,
+  loadDisplaySettings, nextMfdZoomOpen, type DisplaySettings,
+} from './displaySettings';
+
+/**
+ * MFD 畫布：實體解析度 768×480，繪圖座標維持邏輯 512×320（ctx.scale 1.5），
+ * 點擊命中換算不變。字級以邏輯 px 計並乘上 displaySettings.fontScale
+ * （預設 1.1），內文等效至少 16–18px，關鍵數字更大更粗。
+ */
+export const MFD_CANVAS_WIDTH = 768;
+export const MFD_CANVAS_HEIGHT = 480;
+export const MFD_LOGICAL_WIDTH = 512;
+export const MFD_LOGICAL_HEIGHT = 320;
+export const MFD_RENDER_SCALE = MFD_CANVAS_WIDTH / MFD_LOGICAL_WIDTH;
+/** 邏輯字級（未乘 fontScale）；body 為內文下限。 */
+export const MFD_FONT = {
+  title: 26, subtitle: 16, button: 17, body: 17, label: 15, value: 25, small: 15,
+} as const;
+/** 高對比配色：前景提亮、次要文字不再用暗綠。 */
+export const MFD_COLORS = {
+  background: '#03130c', backgroundTop: '#0d2a1f',
+  primary: '#c2ffd6', value: '#f2fff6', secondary: '#9fd3ae', label: '#93c7a4',
+  accent: '#ffc56b', warn: '#ff9a7a',
+} as const;
 
 type LeftMode = 'MAP' | 'POD';
 type RightMode = 'RADAR' | 'FLIGHT' | 'STORES' | 'ILS' | 'SYS';
@@ -48,23 +73,37 @@ export class CockpitMfd {
   /** Latest 'cfs:pod-state' detail (podSystems snapshot); null = passive only. */
   private podState: PodStateEventDetail | null = null;
   private podFrame: ImageData | null = null;
+  /** 顯示設定（MFD 亮度/字級），事件即時套用。 */
+  private displaySettings: DisplaySettings = loadDisplaySettings();
+  /** 放大檢視 overlay（KeyL 切換）：複製兩面 MFD 畫布放大顯示，非懸浮內裝。 */
+  private zoomOpen = false;
+  private zoomOverlay: HTMLDivElement | null = null;
+  private zoomLeftContext: CanvasRenderingContext2D | null = null;
+  private zoomRightContext: CanvasRenderingContext2D | null = null;
 
   private readonly frame = (): void => {
     if (this.disposed) return;
     const now = performance.now();
     if (now - this.lastDraw < 100) return;
     this.lastDraw = now;
+    for (const ctx of [this.leftContext, this.rightContext]) {
+      ctx.setTransform(MFD_RENDER_SCALE, 0, 0, MFD_RENDER_SCALE, 0, 0);
+    }
     this.drawLeft();
     this.drawRight(now);
     this.leftTexture.needsUpdate = true;
     this.rightTexture.needsUpdate = true;
+    if (this.zoomOpen) {
+      this.zoomLeftContext?.drawImage(this.leftCanvas, 0, 0);
+      this.zoomRightContext?.drawImage(this.rightCanvas, 0, 0);
+    }
   };
 
   constructor() {
     this.group.name = 'cockpit-multifunction-displays';
     this.group.userData.cockpitAnchor = 'dashboard';
-    this.leftCanvas.width = this.rightCanvas.width = 512;
-    this.leftCanvas.height = this.rightCanvas.height = 320;
+    this.leftCanvas.width = this.rightCanvas.width = MFD_CANVAS_WIDTH;
+    this.leftCanvas.height = this.rightCanvas.height = MFD_CANVAS_HEIGHT;
     this.podCanvas.width = 256;
     this.podCanvas.height = 160;
     const left = this.leftCanvas.getContext('2d');
@@ -75,13 +114,14 @@ export class CockpitMfd {
     this.leftTexture = new THREE.CanvasTexture(this.leftCanvas);
     this.rightTexture = new THREE.CanvasTexture(this.rightCanvas);
     this.leftTexture.colorSpace = this.rightTexture.colorSpace = THREE.SRGBColorSpace;
-    this.leftTexture.anisotropy = this.rightTexture.anisotropy = 2;
+    this.leftTexture.anisotropy = this.rightTexture.anisotropy = 4;
     this.leftScreen = this.addScreen('MFD-NAV', this.leftTexture, -0.42);
     this.rightScreen = this.addScreen('MFD-RADAR', this.rightTexture, 0.42);
     this.leftHousing = this.leftScreen.parent as THREE.Group;
     this.rightHousing = this.rightScreen.parent as THREE.Group;
-    this.drawLeft();
-    this.drawRight(performance.now());
+    this.applyDisplaySettings(this.displaySettings);
+    this.buildZoomOverlay();
+    this.frame();
     window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot);
     window.addEventListener('cfs:landing-guidance', this.onLandingGuidance);
     window.addEventListener('cfs:autoland-state', this.onAutoland);
@@ -92,6 +132,88 @@ export class CockpitMfd {
     window.addEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
     window.addEventListener('cfs:player-damage', this.onPlayerDamage);
     window.addEventListener(POD_STATE_EVENT, this.onPodState);
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, this.onDisplaySettings);
+  }
+
+  /** 字級：邏輯 px × 使用者字級倍率。 */
+  private font(px: number, bold = false): string {
+    return `${bold ? 'bold ' : ''}${(px * this.displaySettings.fontScale).toFixed(1)}px ui-monospace, monospace`;
+  }
+
+  private onDisplaySettings = (event: Event): void => {
+    this.applyDisplaySettings(displaySettingsFromEvent(event) ?? loadDisplaySettings());
+    this.lastDraw = -Infinity;
+    this.frame();
+  };
+
+  /** MFD 玻璃亮度（color scalar 可 >1）+ 字級即時套用。 */
+  private applyDisplaySettings(settings: DisplaySettings): void {
+    this.displaySettings = settings;
+    for (const screen of [this.leftScreen, this.rightScreen]) {
+      const material = screen.material as THREE.MeshBasicMaterial;
+      material.color.setScalar(settings.mfdBrightness);
+    }
+  }
+
+  get isZoomOpen(): boolean { return this.zoomOpen; }
+
+  /** 切換/設定 MFD 放大檢視（KeyL）；開啟時立即重繪一幀填滿 overlay。 */
+  toggleZoom(force?: boolean): boolean {
+    this.zoomOpen = force ?? !this.zoomOpen;
+    if (this.zoomOverlay) this.zoomOverlay.style.display = this.zoomOpen ? 'flex' : 'none';
+    window.dispatchEvent(new CustomEvent('cfs:mfd-zoom', { detail: { open: this.zoomOpen } }));
+    if (this.zoomOpen) {
+      this.lastDraw = -Infinity;
+      this.frame();
+    }
+    return this.zoomOpen;
+  }
+
+  /**
+   * 放大檢視 overlay：把左右 MFD 畫布複製放大到畫面中央（顯示器放大檢視，
+   * 不是懸浮 CSS 內裝；實體座艙與按鈕不變）。pointer-events none，
+   * 不擋座艙點擊；再按 KeyL 關閉。
+   */
+  private buildZoomOverlay(): void {
+    const overlay = document.createElement('div');
+    overlay.className = 'mfd-zoom-overlay';
+    Object.assign(overlay.style, {
+      position: 'fixed', inset: '0', zIndex: '60', display: 'none',
+      alignItems: 'center', justifyContent: 'center', gap: '18px',
+      flexWrap: 'wrap', padding: '24px', boxSizing: 'border-box',
+      background: 'rgba(2, 10, 7, 0.88)', pointerEvents: 'none',
+    });
+    const makePane = (label: string): CanvasRenderingContext2D | null => {
+      const wrap = document.createElement('div');
+      Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' });
+      const caption = document.createElement('div');
+      caption.textContent = label;
+      Object.assign(caption.style, {
+        color: MFD_COLORS.primary, font: 'bold 17px ui-monospace, monospace', letterSpacing: '0.08em',
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = MFD_CANVAS_WIDTH;
+      canvas.height = MFD_CANVAS_HEIGHT;
+      Object.assign(canvas.style, {
+        width: 'min(46vw, 880px)', height: 'auto', maxHeight: '78vh',
+        border: '2px solid rgba(136,255,181,.55)', borderRadius: '10px',
+        background: MFD_COLORS.background, boxShadow: '0 12px 48px rgba(0,0,0,.65)',
+      });
+      wrap.append(caption, canvas);
+      overlay.append(wrap);
+      return canvas.getContext('2d');
+    };
+    this.zoomLeftContext = makePane('MFD 左 LEFT');
+    this.zoomRightContext = makePane('MFD 右 RIGHT');
+    const hint = document.createElement('div');
+    hint.textContent = '按 L 關閉放大檢視';
+    Object.assign(hint.style, {
+      position: 'absolute', bottom: '16px', left: '0', right: '0', textAlign: 'center',
+      color: MFD_COLORS.secondary, font: '15px ui-monospace, monospace',
+    });
+    overlay.append(hint);
+    document.body.append(overlay);
+    this.zoomOverlay = overlay;
   }
 
   private addScreen(name: string, texture: THREE.CanvasTexture, lateral: number): THREE.Mesh {
@@ -264,6 +386,12 @@ export class CockpitMfd {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+    if (isMfdZoomKey(event.code, event)) {
+      this.toggleZoom(nextMfdZoomOpen(this.zoomOpen, event.code, event));
+      return;
+    }
     const pages: Record<string, MfdPage> = {
       Digit1: 'map', KeyV: 'map', Digit2: 'pod', KeyM: 'pod',
       Digit3: 'radar', KeyB: 'radar', Digit4: 'flight',
@@ -286,41 +414,41 @@ export class CockpitMfd {
   };
 
   private drawFrame(ctx: CanvasRenderingContext2D, title: string, subtitle: string): void {
-    const w = ctx.canvas.width, h = ctx.canvas.height;
+    const w = MFD_LOGICAL_WIDTH, h = MFD_LOGICAL_HEIGHT;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#04100d';
+    ctx.fillStyle = MFD_COLORS.background;
     ctx.fillRect(0, 0, w, h);
     const gradient = ctx.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, '#0b2119');
-    gradient.addColorStop(1, '#020907');
+    gradient.addColorStop(0, MFD_COLORS.backgroundTop);
+    gradient.addColorStop(1, MFD_COLORS.background);
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(136,255,181,.24)';
+    ctx.strokeStyle = 'rgba(136,255,181,.45)';
     ctx.lineWidth = 2;
     ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = '#a8ffc9';
-    ctx.font = 'bold 22px ui-monospace, monospace';
+    ctx.fillStyle = MFD_COLORS.primary;
+    ctx.font = this.font(MFD_FONT.title, true);
     ctx.textAlign = 'left';
-    ctx.fillText(title, 22, 34);
-    ctx.fillStyle = '#789f89';
-    ctx.font = '14px ui-monospace, monospace';
+    ctx.fillText(title, 22, 38);
+    ctx.fillStyle = MFD_COLORS.secondary;
+    ctx.font = this.font(MFD_FONT.subtitle);
     ctx.textAlign = 'right';
-    ctx.fillText(subtitle, w - 22, 34);
-    ctx.strokeStyle = 'rgba(136,255,181,.22)';
+    ctx.fillText(subtitle, w - 22, 38);
+    ctx.strokeStyle = 'rgba(136,255,181,.4)';
     ctx.beginPath();
-    ctx.moveTo(20, 48);
-    ctx.lineTo(w - 20, 48);
+    ctx.moveTo(20, 52);
+    ctx.lineTo(w - 20, 52);
     ctx.stroke();
   }
 
   private drawButton(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, label: string, active = false): void {
     ctx.fillStyle = active ? 'rgba(125,255,154,.25)' : 'rgba(125,255,154,.07)';
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = active ? '#a8ffc9' : 'rgba(136,255,181,.4)';
+    ctx.strokeStyle = active ? MFD_COLORS.primary : 'rgba(136,255,181,.55)';
     ctx.lineWidth = 2;
     ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    ctx.fillStyle = active ? '#e4ffeb' : '#8fb69d';
-    ctx.font = 'bold 14px ui-monospace, monospace';
+    ctx.fillStyle = active ? MFD_COLORS.value : MFD_COLORS.secondary;
+    ctx.font = this.font(MFD_FONT.button, true);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, x + w / 2, y + h / 2);
@@ -328,14 +456,14 @@ export class CockpitMfd {
   }
 
   private drawLeftFooter(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = '#020907';
+    ctx.fillStyle = MFD_COLORS.background;
     ctx.fillRect(16, 264, 480, 44);
     this.drawButton(ctx, 20, 268, 232, 36, 'MAP', this.leftMode === 'MAP');
     this.drawButton(ctx, 260, 268, 232, 36, 'POD CAMERA', this.leftMode === 'POD');
   }
 
   private drawRightFooter(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = '#020907';
+    ctx.fillStyle = MFD_COLORS.background;
     ctx.fillRect(16, 248, 480, 64);
     const tabs: Array<[RightMode, string]> = [
       ['RADAR', 'RADAR'], ['FLIGHT', 'FLT'], ['STORES', 'STOR'], ['ILS', 'ILS'], ['SYS', 'SYS'],
@@ -355,15 +483,15 @@ export class CockpitMfd {
       const source = document.querySelector<HTMLCanvasElement>('#navigation-display canvas');
       if (source) {
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(source, 22, 62, 468, 180);
+        ctx.drawImage(source, 22, 60, 468, 166);
       } else {
-        ctx.fillStyle = '#789f89';
-        ctx.font = '18px ui-monospace, monospace';
+        ctx.fillStyle = MFD_COLORS.secondary;
+        ctx.font = this.font(19);
         ctx.fillText('NAV DATA INITIALIZING', 28, 105);
       }
       const s = this.snapshot;
-      ctx.fillStyle = '#a8ffc9';
-      ctx.font = '16px ui-monospace, monospace';
+      ctx.fillStyle = MFD_COLORS.primary;
+      ctx.font = this.font(19, true);
       ctx.textAlign = 'left';
       if (s) {
         const hdg = ((Math.round(this.heading * 180 / Math.PI) % 360) + 360) % 360;
@@ -373,15 +501,15 @@ export class CockpitMfd {
       } else ctx.fillText('WAITING FOR FLIGHT DATA', 24, 252);
       const wp = document.querySelector('#nav-waypoint')?.textContent;
       if (wp) {
-        ctx.fillStyle = '#ffc56b';
-        ctx.font = '13px ui-monospace, monospace';
+        ctx.fillStyle = MFD_COLORS.accent;
+        ctx.font = this.font(MFD_FONT.small, true);
         ctx.textAlign = 'left';
-        ctx.fillText(wp.slice(0, 52), 24, 236);
+        ctx.fillText(wp.slice(0, 44), 24, 234);
       }
     } else if (this.snapshot && this.worldRenderer?.renderToImageData) {
       if (this.podFrame) {
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(this.podCanvas, 22, 62, 468, 180);
+        ctx.drawImage(this.podCanvas, 22, 60, 468, 166);
         this.drawPodAnnotations(ctx);
       }
       const camera = this.makePodCamera();
@@ -400,11 +528,11 @@ export class CockpitMfd {
       }
       this.drawPodStatus(ctx);
     } else {
-      ctx.fillStyle = '#789f89';
-      ctx.font = '17px ui-monospace, monospace';
+      ctx.fillStyle = MFD_COLORS.secondary;
+      ctx.font = this.font(19);
       ctx.textAlign = 'center';
-      ctx.fillText(this.snapshot ? 'INITIALIZING POD VIDEO…' : 'WAITING FOR FLIGHT DATA', 256, 150);
-      if (this.leftMode === 'POD' && !this.worldRenderer?.renderToImageData) ctx.fillText('POD FEED NOT AVAILABLE', 256, 178);
+      ctx.fillText(this.snapshot ? 'INITIALIZING POD VIDEO…' : 'WAITING FOR FLIGHT DATA', 256, 140);
+      if (this.leftMode === 'POD' && !this.worldRenderer?.renderToImageData) ctx.fillText('POD FEED NOT AVAILABLE', 256, 168);
       if (this.leftMode === 'POD') this.drawPodStatus(ctx);
     }
     this.drawLeftFooter(ctx);
@@ -443,20 +571,20 @@ export class CockpitMfd {
       if (targeting.failed) line2 = '標定莢艙失效 FAILED';
       else if (targeting.cooldownLock) line2 = `過熱冷卻中 HEAT ${Math.round(targeting.heat01 * 100)}%`;
     }
-    ctx.fillStyle = 'rgba(2,12,8,.82)';
-    ctx.fillRect(18, 218, 476, 42);
-    ctx.strokeStyle = laserHot ? 'rgba(255,125,117,.75)' : 'rgba(136,255,181,.35)';
+    ctx.fillStyle = 'rgba(2,12,8,.88)';
+    ctx.fillRect(18, 212, 476, 48);
+    ctx.strokeStyle = laserHot ? 'rgba(255,125,117,.85)' : 'rgba(136,255,181,.5)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(18, 218, 476, 42);
+    ctx.strokeRect(18, 212, 476, 48);
     ctx.textAlign = 'left';
-    ctx.font = 'bold 14px ui-monospace, monospace';
-    ctx.fillStyle = '#a8ffc9';
-    ctx.fillText(line1.slice(0, 46), 26, 237);
-    ctx.fillStyle = laserHot ? '#ff9a7a' : '#789f89';
-    ctx.fillText(line2.slice(0, 46), 26, 255);
+    ctx.font = this.font(MFD_FONT.body, true);
+    ctx.fillStyle = MFD_COLORS.primary;
+    ctx.fillText(line1.slice(0, 40), 26, 233);
+    ctx.fillStyle = laserHot ? MFD_COLORS.warn : MFD_COLORS.secondary;
+    ctx.fillText(line2.slice(0, 40), 26, 254);
   }
 
-  private drawPodAnnotations(ctx: CanvasRenderingContext2D): void { ctx.save(); for (const a of this.annotations) { const x = 22 + Math.max(0, Math.min(1, a.x)) * 468, y = 62 + Math.max(0, Math.min(1, a.y)) * 180; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - 10, y); ctx.lineTo(x + 10, y); ctx.moveTo(x, y - 10); ctx.lineTo(x, y + 10); ctx.stroke(); if (a.label) { ctx.font = '11px ui-monospace, monospace'; ctx.fillText(a.label, x + 10, y - 8); } } ctx.restore(); }
+  private drawPodAnnotations(ctx: CanvasRenderingContext2D): void { ctx.save(); for (const a of this.annotations) { const x = 22 + Math.max(0, Math.min(1, a.x)) * 468, y = 60 + Math.max(0, Math.min(1, a.y)) * 166; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - 10, y); ctx.lineTo(x + 10, y); ctx.moveTo(x, y - 10); ctx.lineTo(x, y + 10); ctx.stroke(); if (a.label) { ctx.font = this.font(14, true); ctx.fillText(a.label, x + 10, y - 8); } } ctx.restore(); }
 
   private drawRight(now: number): void {
     const ctx = this.rightContext;
@@ -472,9 +600,9 @@ export class CockpitMfd {
     this.drawFrame(ctx, 'FLIGHT DATA', 'PRIMARY / SECONDARY');
     const s = this.snapshot;
     if (!s) {
-      ctx.fillStyle = '#789f89';
-      ctx.font = '20px ui-monospace, monospace';
-      ctx.fillText('WAITING FOR TELEMETRY', 24, 100);
+      ctx.fillStyle = MFD_COLORS.secondary;
+      ctx.font = this.font(21);
+      ctx.fillText('WAITING FOR TELEMETRY', 24, 105);
       return;
     }
     const hdg = ((Math.round(this.heading * 180 / Math.PI) % 360) + 360) % 360;
@@ -490,30 +618,30 @@ export class CockpitMfd {
     ];
     values.forEach(([label, value], index) => {
       const col = index % 2, row = Math.floor(index / 2);
-      const x = 26 + col * 236, y = 82 + row * 40;
-      ctx.fillStyle = '#729783';
-      ctx.font = '13px ui-monospace, monospace';
+      const x = 26 + col * 236, y = 80 + row * 40;
+      ctx.fillStyle = MFD_COLORS.label;
+      ctx.font = this.font(MFD_FONT.label, true);
       ctx.textAlign = 'left';
       ctx.fillText(label, x, y);
-      ctx.fillStyle = '#e0ffeb';
-      ctx.font = 'bold 21px ui-monospace, monospace';
-      ctx.fillText(value, x, y + 22);
+      ctx.fillStyle = MFD_COLORS.value;
+      ctx.font = this.font(MFD_FONT.value, true);
+      ctx.fillText(value, x, y + 25);
     });
-    ctx.fillStyle = s.stallWarning ? '#ffc56b' : '#a8ffc9';
-    ctx.font = 'bold 14px ui-monospace, monospace';
+    ctx.fillStyle = s.stallWarning ? MFD_COLORS.accent : MFD_COLORS.primary;
+    ctx.font = this.font(16, true);
     ctx.textAlign = 'left';
     ctx.fillText(s.stallWarning ? 'STALL WARNING' : s.afterburner ? 'ENGINE BOOST' : 'FLIGHT NORMAL', 26, 246);
     if (this.landing?.ils) {
       const ils = this.landing.ils;
       ctx.textAlign = 'right';
       ctx.fillStyle = ils.stable ? '#8dffb8' : '#ffc56b';
-      ctx.font = 'bold 12px ui-monospace, monospace';
+      ctx.font = this.font(MFD_FONT.small, true);
       ctx.fillText(`ILS ${ils.phase.toUpperCase()} LOC ${ils.locDots.toFixed(1)}◆ G/S ${ils.gsDots.toFixed(1)}◆ · ${(((this.landing.distanceAlong ?? this.landing.distanceToThreshold) ?? 0) / 1000).toFixed(1)} KM`, 488, 246);
     } else if (this.autolandText && performance.now() < this.autolandUntil) {
       ctx.textAlign = 'right';
       ctx.fillStyle = this.autolandText.includes('LOCKED') || this.autolandText.includes('未') ? '#ff9a7a' : '#8dffb8';
-      ctx.font = 'bold 12px ui-monospace, monospace';
-      ctx.fillText(this.autolandText.slice(0, 44), 488, 246);
+      ctx.font = this.font(MFD_FONT.small, true);
+      ctx.fillText(this.autolandText.slice(0, 40), 488, 246);
     }
   }
 
@@ -521,16 +649,16 @@ export class CockpitMfd {
     return document.querySelector(selector)?.textContent?.trim() ?? '';
   }
 
-  private drawLines(ctx: CanvasRenderingContext2D, lines: Array<[string, string]>, top = 84): void {
+  private drawLines(ctx: CanvasRenderingContext2D, lines: Array<[string, string]>, top = 78): void {
     lines.forEach(([label, value], index) => {
       const y = top + index * 34;
-      ctx.fillStyle = '#729783';
-      ctx.font = '12px ui-monospace, monospace';
+      ctx.fillStyle = MFD_COLORS.label;
+      ctx.font = this.font(MFD_FONT.label, true);
       ctx.textAlign = 'left';
       ctx.fillText(label, 26, y);
-      ctx.fillStyle = '#e0ffeb';
-      ctx.font = 'bold 17px ui-monospace, monospace';
-      ctx.fillText(value.slice(0, 44), 26, y + 19);
+      ctx.fillStyle = MFD_COLORS.value;
+      ctx.font = this.font(20, true);
+      ctx.fillText(value.slice(0, 38), 26, y + 21);
     });
   }
 
@@ -546,30 +674,30 @@ export class CockpitMfd {
     ];
     ctx.textAlign = 'left';
     rows.forEach(([label, value], i) => {
-      const y = 74 + i * 22;
-      ctx.fillStyle = '#729783';
-      ctx.font = '12px ui-monospace, monospace';
+      const y = 78 + i * 25;
+      ctx.fillStyle = MFD_COLORS.label;
+      ctx.font = this.font(MFD_FONT.label, true);
       ctx.fillText(label, 26, y);
-      ctx.fillStyle = '#e0ffeb';
-      ctx.font = 'bold 14px ui-monospace, monospace';
-      ctx.fillText(value.slice(0, 40), 170, y);
+      ctx.fillStyle = MFD_COLORS.value;
+      ctx.font = this.font(MFD_FONT.body, true);
+      ctx.fillText(value.slice(0, 34), 186, y);
     });
     // Pod section: mode / heat / power / tank fuel per unit. Without the
     // event, pods are simply at their passive baseline.
-    ctx.fillStyle = '#a8ffc9';
-    ctx.font = 'bold 13px ui-monospace, monospace';
+    ctx.fillStyle = MFD_COLORS.primary;
+    ctx.font = this.font(16, true);
     const state = this.podState;
     ctx.fillText(state
       ? `莢艙 PODS · 電力 ${state.powerDrawKw.toFixed(0)}/${state.powerCapacityKw.toFixed(0)} kW${state.powerFactor < 1 ? ' 過載!' : ''} · 暴露 ${Math.round(state.exposureFactor * 100)}%`
-      : '莢艙 PODS · 被動待命 PASSIVE（主動狀態未啟用）', 26, 152);
+      : '莢艙 PODS · 被動待命 PASSIVE（主動狀態未啟用）', 26, 158);
     if (!state || state.pods.length === 0) {
-      ctx.fillStyle = '#789f89';
-      ctx.font = '13px ui-monospace, monospace';
-      ctx.fillText(state ? '未掛載莢艙' : '電戰/標定/偵照/副油箱以被動效果運作', 26, 174);
+      ctx.fillStyle = MFD_COLORS.secondary;
+      ctx.font = this.font(MFD_FONT.body);
+      ctx.fillText(state ? '未掛載莢艙' : '電戰/標定/偵照/副油箱以被動效果運作', 26, 186);
       return;
     }
-    state.pods.slice(0, state.message ? 4 : 5).forEach((pod, i) => {
-      const y = 174 + i * 17;
+    state.pods.slice(0, state.message ? 3 : 4).forEach((pod, i) => {
+      const y = 184 + i * 20;
       const heat = pod.kind === 'tank' ? '' : ` 熱${Math.round(pod.heat01 * 100)}%`;
       const power = pod.powerKw > 0 ? ` ${pod.powerKw.toFixed(0)}kW` : '';
       const tank = pod.kind === 'tank'
@@ -577,13 +705,13 @@ export class CockpitMfd {
         : '';
       const health = pod.failed ? ' · 失效' : pod.degraded ? ` · 效能衰減 ${Math.round(pod.health * 100)}%` : '';
       ctx.fillStyle = pod.failed ? '#ff7d75' : pod.cooldownLock ? '#ffc56b' : '#c9f5d8';
-      ctx.font = 'bold 12.5px ui-monospace, monospace';
-      ctx.fillText(`${pod.name.split(' ')[0]} ${pod.modeLabel}${heat}${power}${tank}${health}`.slice(0, 52), 26, y);
+      ctx.font = this.font(MFD_FONT.body, true);
+      ctx.fillText(`${pod.name.split(' ')[0]} ${pod.modeLabel}${heat}${power}${tank}${health}`.slice(0, 44), 26, y);
     });
     if (state.message) {
-      ctx.fillStyle = '#ffc56b';
-      ctx.font = '12px ui-monospace, monospace';
-      ctx.fillText(state.message.slice(0, 52), 26, 174 + Math.min(4, state.pods.length) * 17);
+      ctx.fillStyle = MFD_COLORS.accent;
+      ctx.font = this.font(MFD_FONT.small, true);
+      ctx.fillText(state.message.slice(0, 46), 26, 184 + Math.min(3, state.pods.length) * 20);
     }
   }
 
@@ -592,13 +720,13 @@ export class CockpitMfd {
     this.drawFrame(ctx, 'ILS APPROACH', 'BLIND LANDING');
     const g = this.landing;
     if (!g) {
-      ctx.fillStyle = '#ffc56b';
-      ctx.font = '17px ui-monospace, monospace';
+      ctx.fillStyle = MFD_COLORS.accent;
+      ctx.font = this.font(20, true);
       ctx.textAlign = 'left';
-      ctx.fillText('ILS 未啟用 · 按 APP / ILS 鍵啟用進場', 26, 110);
-      ctx.fillStyle = '#789f89';
-      ctx.font = '14px ui-monospace, monospace';
-      ctx.fillText('PRESS APP OR ILS TO ENABLE APPROACH', 26, 140);
+      ctx.fillText('ILS 未啟用 · 按 APP / ILS 鍵啟用進場', 26, 115);
+      ctx.fillStyle = MFD_COLORS.secondary;
+      ctx.font = this.font(MFD_FONT.body);
+      ctx.fillText('PRESS APP OR ILS TO ENABLE APPROACH', 26, 148);
       return;
     }
     const ils = g.ils;
@@ -608,12 +736,12 @@ export class CockpitMfd {
       ['DISTANCE 距離', `${(((g.distanceAlong ?? g.distanceToThreshold) ?? 0) / 1000).toFixed(1)} km · THR ${((g.distanceToThreshold ?? 0) / 1000).toFixed(1)} km`],
       ['LOC / G/S 偏差', ils ? `LOC ${ils.locDots.toFixed(1)}◆ · G/S ${ils.gsDots.toFixed(1)}◆ · ${ils.stable ? 'STABLE 穩定' : 'UNSTABLE 未穩定'}` : '—'],
       ['ADVICE 建議', (ils?.advice ?? this.textOf('#landing-advice') ?? '—').slice(0, 44)],
-    ], 76);
+    ], 78);
     if (this.autolandText && performance.now() < this.autolandUntil) {
       ctx.fillStyle = '#8dffb8';
-      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.font = this.font(MFD_FONT.small, true);
       ctx.textAlign = 'left';
-      ctx.fillText(this.autolandText.slice(0, 52), 26, 244);
+      ctx.fillText(this.autolandText.slice(0, 46), 26, 244);
     }
   }
 
@@ -626,7 +754,7 @@ export class CockpitMfd {
     const hullPct = Math.round((dmg?.fraction ?? 1) * 100);
     // Hull bar
     ctx.textAlign = 'left';
-    ctx.font = 'bold 15px ui-monospace, monospace';
+    ctx.font = this.font(18, true);
     ctx.fillStyle = hullPct > 75 ? '#8dffb8' : hullPct > 50 ? '#ffc56b' : '#ff7d75';
     ctx.fillText(`機身 HULL ${hullPct}% ${dmg?.tierLabel ?? '完整 INTACT'}`, 26, 68);
     ctx.strokeStyle = ctx.fillStyle;
@@ -635,17 +763,17 @@ export class CockpitMfd {
     ctx.fillRect(26, 74, 300 * Math.max(0, Math.min(1, hullPct / 100)), 9);
     if (s && (s.structuralStress > 0.03 || s.structuralDamage > 0.01)) {
       ctx.fillStyle = s.structuralStress > 0.55 ? '#ff7d75' : '#ffc56b';
-      ctx.font = 'bold 12px ui-monospace, monospace';
+      ctx.font = this.font(MFD_FONT.small, true);
       ctx.fillText(
         `應力 ${Math.round(s.structuralStress * 100)}% · 結構損傷 ${Math.round(s.structuralDamage * 100)}%`,
         340, 68);
     }
     // Subsystem bars (two columns)
     const subs = fx?.subsystems ?? [];
-    ctx.font = '12px ui-monospace, monospace';
+    ctx.font = this.font(MFD_FONT.small, true);
     subs.forEach((sub, i) => {
       const x = 26 + (i % 2) * 238;
-      const y = 104 + Math.floor(i / 2) * 27;
+      const y = 106 + Math.floor(i / 2) * 27;
       ctx.fillStyle = sub.status === 'OK' ? '#8dffb8' : sub.status === 'DEGRADED' ? '#ffc56b' : '#ff7d75';
       ctx.fillText(`${sub.label} ${sub.status}`, x, y);
       ctx.strokeStyle = ctx.fillStyle;
@@ -676,16 +804,16 @@ export class CockpitMfd {
         : `莢艙 ${podState.pods.map((pod) => pod.kind === 'tank'
             ? `${pod.name.split(' ')[0]}${pod.jettisoned ? '已拋棄' : `${Math.round(pod.tankFuelKg ?? 0)}kg`}`
             : `${pod.name.split(' ')[0]}:${pod.modeLabel} 熱${Math.round(pod.heat01 * 100)}%`).join(' · ')} · 電力 ${podState.powerDrawKw.toFixed(0)}/${podState.powerCapacityKw.toFixed(0)}kW`;
-    ctx.font = 'bold 12.5px ui-monospace, monospace';
-    ctx.fillStyle = podState?.pods.some((pod) => pod.failed || pod.cooldownLock) ? '#ffc56b' : '#a8ffc9';
-    ctx.fillText(podLine.slice(0, 58), 26, 216);
-    ctx.font = 'bold 12.5px ui-monospace, monospace';
-    ctx.fillStyle = '#e0ffeb';
-    ctx.fillText(`${perf} · ${faults}`.slice(0, 58), 26, 232);
-    ctx.fillStyle = '#a8ffc9';
+    ctx.font = this.font(MFD_FONT.small, true);
+    ctx.fillStyle = podState?.pods.some((pod) => pod.failed || pod.cooldownLock) ? MFD_COLORS.accent : MFD_COLORS.primary;
+    ctx.fillText(podLine.slice(0, 50), 26, 214);
+    ctx.font = this.font(MFD_FONT.small, true);
+    ctx.fillStyle = MFD_COLORS.value;
+    ctx.fillText(`${perf} · ${faults}`.slice(0, 50), 26, 230);
+    ctx.fillStyle = MFD_COLORS.primary;
     ctx.fillText(
       `ENG ${s ? Math.round(s.power * 100) : '—'}% · FUEL ${s ? Math.round(s.fuel).toLocaleString() : '—'} kg · GEAR ${document.body.dataset.gearDown === 'true' ? 'DOWN' : 'UP'} · AP ${document.body.dataset.autopilot === 'true' ? 'ON' : 'OFF'} · RADAR ${range ?? '—'}km/${sens ?? '—'}%`,
-      26, 246);
+      26, 245);
   }
 
   private drawRadarPage(ctx: CanvasRenderingContext2D, now: number): void {
@@ -694,7 +822,7 @@ export class CockpitMfd {
     if (source) {
       // Reuse the already-running radar display; this is a presentation move, not a new sensor.
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(source, 150, 58, 212, 184);
+      ctx.drawImage(source, 146, 58, 220, 178);
     } else {
       const cx = 256, cy = 150, radius = 82;
       ctx.strokeStyle = 'rgba(136,255,181,.32)';
@@ -719,23 +847,23 @@ export class CockpitMfd {
     const rangeKm = document.querySelector<HTMLInputElement>('#lock-range')?.value;
     const sensPct = document.querySelector<HTMLInputElement>('#lock-sens')?.value;
     if (rangeKm) {
-      ctx.fillStyle = '#789f89';
-      ctx.font = '12px ui-monospace, monospace';
+      ctx.fillStyle = MFD_COLORS.secondary;
+      ctx.font = this.font(MFD_FONT.small, true);
       ctx.textAlign = 'left';
-      ctx.fillText(`RNG ${rangeKm} km · SENS ${sensPct ?? '—'}%`, 22, 62);
+      ctx.fillText(`RNG ${rangeKm} km · SENS ${sensPct ?? '—'}%`, 22, 70);
     }
     ctx.textAlign = 'center';
     if (this.lock?.targetId && this.lock.phase !== 'search') {
       ctx.fillStyle = this.lock.phase === 'locked' ? '#8dffb8' : '#ffc56b';
-      ctx.font = 'bold 14px ui-monospace, monospace';
+      ctx.font = this.font(16, true);
       ctx.fillText(`${this.lock.targetId} ${(this.lock.phase ?? '').toUpperCase()} ${Math.round((this.lock.quality ?? 0) * 100)}% · ${((this.lock.rangeM ?? 0) / 1000).toFixed(1)} KM · ${Math.round(this.lock.closureMps ?? 0)} m/s`, 256, 244);
     } else if (this.landing?.ils) {
-      ctx.fillStyle = '#ffc56b';
-      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.fillStyle = MFD_COLORS.accent;
+      ctx.font = this.font(MFD_FONT.small, true);
       ctx.fillText(`ILS ${this.landing.ils.phase.toUpperCase()} LOC ${this.landing.ils.locDots.toFixed(1)}◆ G/S ${this.landing.ils.gsDots.toFixed(1)}◆`, 256, 244);
     } else {
-      ctx.fillStyle = '#a8ffc9';
-      ctx.font = 'bold 14px ui-monospace, monospace';
+      ctx.fillStyle = MFD_COLORS.primary;
+      ctx.font = this.font(16, true);
       ctx.fillText('RADAR FEED LINKED', 256, 244);
     }
   }
@@ -752,6 +880,9 @@ export class CockpitMfd {
     window.removeEventListener('cfs:pod-annotations', this.onPodAnnotations as EventListener);
     window.removeEventListener('cfs:player-damage', this.onPlayerDamage);
     window.removeEventListener(POD_STATE_EVENT, this.onPodState);
+    window.removeEventListener(DISPLAY_SETTINGS_EVENT, this.onDisplaySettings);
+    this.zoomOverlay?.remove();
+    this.zoomOverlay = null;
     this.leftTexture.dispose();
     this.rightTexture.dispose();
     this.group.traverse((object) => {

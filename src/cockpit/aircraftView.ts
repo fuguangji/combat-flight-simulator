@@ -17,6 +17,11 @@ import { WorldScene, type GroundSiteVisual } from '../world/worldScene';
 import {
   EFFECTS_QUALITY_PRESETS, contrailParameters, loadEffectsQuality,
 } from '../rendering/effectsModel';
+import {
+  DISPLAY_SETTINGS_EVENT, cockpitEmissiveChannel, cockpitLightRig,
+  displaySettingsFromEvent, liftCockpitChannel, loadDisplaySettings,
+  type DisplaySettings,
+} from './displaySettings';
 
 /**
  * Renders the editor-authored aircraft hierarchy around the pilot's actual eye point.
@@ -64,6 +69,13 @@ export class AircraftView {
   /** Latest stick input from setControls, for the cockpit_stick pivot. */
   private lastStick = { pitch: 0, roll: 0 };
   private readonly mfd = new CockpitMfd();
+  /** 座艙顯示設定（亮度/字級）；變更經 DISPLAY_SETTINGS_EVENT 即時套用。 */
+  private displaySettings: DisplaySettings = loadDisplaySettings();
+  private readonly hemisphereLight = new THREE.HemisphereLight(0xdcefe5, 0x2a3530, 1.7);
+  /** 座艙內底光：面板朝向飛行員、外部方向光吃不到，靠它保底（日夜一致）。 */
+  private readonly cockpitAmbient = new THREE.AmbientLight(0xfff2e0, 0);
+  /** 飛行員頭部上方補光（場景座標：相機在原點看 -Z，面板約在 z=-0.75）。 */
+  private readonly cockpitLight = new THREE.PointLight(0xffe8c8, 0, 7, 1.8);
   private readonly cockpitRaycaster = new THREE.Raycaster();
   private readonly cockpitPointer = new THREE.Vector2();
   private disposed = false;
@@ -93,14 +105,22 @@ export class AircraftView {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.scene.add(new THREE.HemisphereLight(0xdcefe5, 0x18201d, 1.7));
+    // 根因：座艙材質 base color 線性值僅約 0.012–0.04、金屬度 0.4–0.6 且無
+    // 環境貼圖，外部方向光照不到朝向飛行員的面板，ACES 再壓暗 → 近乎全黑。
+    // 修法：座艙內 ambient + 頭部上方 point 補光 + 材質提亮/背光 + 曝光微調，
+    // 強度全由 displaySettings.cockpitBrightness 控制（見 applyDisplaySettings）。
+    this.scene.add(this.hemisphereLight);
     const key = new THREE.DirectionalLight(0xffffff, 2.1);
     key.position.set(5, 8, 6);
     this.scene.add(key);
     const fill = new THREE.DirectionalLight(0x8bcdb2, 0.75);
     fill.position.set(-5, 2, -6);
     this.scene.add(fill);
+    this.scene.add(this.cockpitAmbient);
+    // 略偏右上，避免 HUD 玻璃正中央出現鏡面亮斑；距離上限 7 m 只照座艙。
+    this.cockpitLight.position.set(0.12, 0.42, 0.32);
+    this.scene.add(this.cockpitLight);
+    this.applyDisplaySettings(this.displaySettings);
     this.scene.add(this.trafficRoot);
     this.worldScene = new WorldScene(this.scene);
     this.camera.position.set(0, 0, 0);
@@ -110,6 +130,65 @@ export class AircraftView {
     window.addEventListener('cfs:flight-snapshot', this.onFlightSnapshot as EventListener);
     window.addEventListener('cfs:aircraft-traffic-visuals', this.onTrafficVisuals as EventListener);
     window.addEventListener('cfs:player-damage', this.onPlayerDamage as EventListener);
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, this.onDisplaySettings);
+  }
+
+  private onDisplaySettings = (event: Event): void => {
+    this.applyDisplaySettings(displaySettingsFromEvent(event) ?? loadDisplaySettings());
+  };
+
+  /** 套用座艙亮度：曝光、補光強度與已載入座艙材質的提亮/背光。 */
+  private applyDisplaySettings(settings: DisplaySettings): void {
+    this.displaySettings = settings;
+    const rig = cockpitLightRig(settings.cockpitBrightness);
+    this.renderer.toneMappingExposure = rig.exposure;
+    this.hemisphereLight.intensity = rig.hemisphere;
+    this.cockpitAmbient.intensity = rig.ambient;
+    this.cockpitLight.intensity = rig.point;
+    if (this.cockpitAsset) this.liftCockpitMaterials(this.cockpitAsset);
+  }
+
+  /**
+   * 提亮 Blender 座艙材質：base color 軟提亮、加背光 emissive、壓低金屬度
+   * （無環境貼圖時金屬面近乎全黑）。材質與快取 template 共享，原始值存
+   * userData 只存一次，每次套用都從原始值重算，不累積。透明件（HUD 玻璃）
+   * 與已有強 emissive 的燈號件保留原貌，只疊加封頂的背光底。
+   */
+  private liftCockpitMaterials(root: THREE.Group): void {
+    const rig = cockpitLightRig(this.displaySettings.cockpitBrightness);
+    const seen = new Set<THREE.Material>();
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        if (seen.has(material)) continue;
+        seen.add(material);
+        const std = material as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial || std.transparent) continue;
+        const orig = (std.userData.cfsDisplayOrig ??= {
+          color: std.color.clone(),
+          emissive: std.emissive.clone(),
+          emissiveIntensity: std.emissiveIntensity,
+          metalness: std.metalness,
+        }) as { color: THREE.Color; emissive: THREE.Color; emissiveIntensity: number; metalness: number };
+        std.color.setRGB(
+          liftCockpitChannel(orig.color.r, rig.colorLift),
+          liftCockpitChannel(orig.color.g, rig.colorLift),
+          liftCockpitChannel(orig.color.b, rig.colorLift),
+        );
+        // 有貼圖的面板（panel_tex）背光減量，避免平坦 emissive 洗掉貼圖對比。
+        const backlight = std.map ? { ...rig, emissiveCap: rig.emissiveCap * 0.4 } : rig;
+        std.emissive.setRGB(
+          orig.emissive.r + cockpitEmissiveChannel(std.color.r, backlight),
+          orig.emissive.g + cockpitEmissiveChannel(std.color.g, backlight),
+          orig.emissive.b + cockpitEmissiveChannel(std.color.b, backlight),
+        );
+        std.emissiveIntensity = orig.emissiveIntensity;
+        std.metalness = orig.metalness * rig.metalnessScale;
+        std.needsUpdate = true;
+      }
+    });
   }
 
   setAircraft(definition: AircraftDefinition): void {
@@ -452,6 +531,7 @@ export class AircraftView {
         });
         modelRoot.add(clone);
         this.cockpitAsset = clone;
+        this.liftCockpitMaterials(clone);
         this.syncRuntimeThrottleVisibility();
         this.cockpitStick = clone.getObjectByName('cockpit_stick') ?? null;
         this.cockpitThrottle = clone.getObjectByName('cockpit_throttle') ?? null;
@@ -573,6 +653,7 @@ export class AircraftView {
     window.removeEventListener('cfs:flight-snapshot', this.onFlightSnapshot as EventListener);
     window.removeEventListener('cfs:aircraft-traffic-visuals', this.onTrafficVisuals as EventListener);
     window.removeEventListener('cfs:player-damage', this.onPlayerDamage as EventListener);
+    window.removeEventListener(DISPLAY_SETTINGS_EVENT, this.onDisplaySettings);
     for (const [id, visual] of [...this.trafficModels]) this.disposeTrafficModel(id, visual);
     this.worldScene.dispose();
     this.canvas.remove();

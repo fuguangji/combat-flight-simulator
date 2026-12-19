@@ -1,20 +1,37 @@
 import { clamp } from '../core/math';
 import type { ControlInput } from '../physics/PhysicsClient';
-
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
-const STICK_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD']);
+import { bindingsForAction, isActionKey } from './keymap';
 
 /**
  * Keyboard → smoothed control axes. Axes ramp toward the pressed direction and return to centre
  * when released, which approximates a spring-loaded stick.
+ *
+ * Key codes come from keymap.ts (single source of truth). Weapon keys are
+ * handled by the combat system; this class owns flight axes + system keys.
+ * Space is context-shared: in flight it is 一鍵發射 (combat), on menu /
+ * paused / crashed screens it confirms — Enter always confirms.
  */
+const codesFor = (action: string): string[] => bindingsForAction(action).map((entry) => entry.code);
+
+const GAME_KEYS = new Set([
+  ...codesFor('pitch-up'), ...codesFor('pitch-down'),
+  ...codesFor('roll-left'), ...codesFor('roll-right'),
+  ...codesFor('yaw-left'), ...codesFor('yaw-right'),
+  ...codesFor('throttle-up'), ...codesFor('throttle-down'),
+]);
+const STICK_KEYS = new Set([
+  ...codesFor('pitch-up'), ...codesFor('pitch-down'),
+  ...codesFor('roll-left'), ...codesFor('roll-right'),
+  ...codesFor('yaw-left'), ...codesFor('yaw-right'),
+]);
+
 export class KeyboardControls {
   readonly state: ControlInput;
   onReset: (() => void) | null = null;
   onManualInput: (() => void) | null = null;
   onThrottleInput: (() => void) | null = null;
   onPause: (() => void) | null = null;
-  /** Enter / Space: confirm the primary action of whatever overlay is showing. */
+  /** Enter (and Space outside flight): confirm the primary action of whatever overlay is showing. */
   onConfirm: (() => void) | null = null;
   /** C: put the head back straight ahead. */
   onRecenter: (() => void) | null = null;
@@ -30,15 +47,25 @@ export class KeyboardControls {
   constructor(startThrottle: number) {
     this.state = { throttle: startThrottle, pitch: 0, roll: 0, yaw: 0 };
     window.addEventListener('keydown', (e) => {
+      const flying = document.body.dataset.mode === 'flying';
       if (GAME_KEYS.has(e.code)) e.preventDefault();
+      // Space fires in flight (combat system); keep it from scrolling /
+      // activating a focused dashboard button. Tab cycles targets in flight.
+      if (flying && (isActionKey(e.code, 'fire') || isActionKey(e.code, 'cycle-target'))) {
+        e.preventDefault();
+      }
       if (STICK_KEYS.has(e.code)) this.onManualInput?.();
-      if (e.code === 'KeyW' || e.code === 'KeyS') this.onThrottleInput?.();
-      if (!e.repeat) {
-        if (e.code === 'KeyR') this.onReset?.();
-        else if (e.code === 'KeyN') this.onSkip?.();
-        else if (e.code === 'KeyC') this.onRecenter?.();
-        else if (e.code === 'Escape' || e.code === 'KeyP') this.onPause?.();
-        else if (e.code === 'Enter' || e.code === 'Space') this.onConfirm?.();
+      if (isActionKey(e.code, 'throttle-up') || isActionKey(e.code, 'throttle-down')) {
+        this.onThrottleInput?.();
+      }
+      if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (isActionKey(e.code, 'restart')) this.onReset?.();
+        else if (isActionKey(e.code, 'tutorial-skip')) this.onSkip?.();
+        else if (isActionKey(e.code, 'look-recenter')) this.onRecenter?.();
+        else if (isActionKey(e.code, 'pause')) this.onPause?.();
+        else if (e.code === 'Enter' || (isActionKey(e.code, 'confirm') && !flying)) {
+          this.onConfirm?.();
+        }
       }
       this.down.add(e.code);
     });
@@ -66,20 +93,23 @@ export class KeyboardControls {
     return clamp(current + target * rate * dt, -1, 1);
   }
 
+  private held(action: string): boolean {
+    return codesFor(action).some((code) => this.down.has(code));
+  }
+
   update(dt: number): void {
-    const k = this.down;
     const s = this.state;
     // ArrowDown = stick back = nose up (+1)
     const kb = this.kb;
-    kb.pitch = this.axis(kb.pitch, k.has('ArrowUp'), k.has('ArrowDown'), dt);
-    kb.roll = this.axis(kb.roll, k.has('ArrowLeft'), k.has('ArrowRight'), dt);
-    kb.yaw = this.axis(kb.yaw, k.has('KeyA'), k.has('KeyD'), dt);
+    kb.pitch = this.axis(kb.pitch, this.held('pitch-down'), this.held('pitch-up'), dt);
+    kb.roll = this.axis(kb.roll, this.held('roll-left'), this.held('roll-right'), dt);
+    kb.yaw = this.axis(kb.yaw, this.held('yaw-left'), this.held('yaw-right'), dt);
     const t = this.touch;
     const g = this.gamepad;
     s.pitch = clamp(kb.pitch + (t?.pitch ?? 0) + (g?.pitch ?? 0), -1, 1);
     s.roll = clamp(kb.roll + (t?.roll ?? 0) + (g?.roll ?? 0), -1, 1);
     s.yaw = clamp(kb.yaw + (t?.yaw ?? 0) + (g?.yaw ?? 0), -1, 1);
-    if (k.has('KeyW')) s.throttle = clamp(s.throttle + 0.4 * dt, 0, 1);
-    if (k.has('KeyS')) s.throttle = clamp(s.throttle - 0.4 * dt, 0, 1);
+    if (this.held('throttle-up')) s.throttle = clamp(s.throttle + 0.4 * dt, 0, 1);
+    if (this.held('throttle-down')) s.throttle = clamp(s.throttle - 0.4 * dt, 0, 1);
   }
 }

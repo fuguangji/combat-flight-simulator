@@ -12,6 +12,9 @@ import {
   HELMET_SIGHT_EVENT, angleBetweenDeg, lookDirectionBody,
   type HelmetSightEventDetail,
 } from '../combat/helmetCannon';
+import {
+  DISPLAY_SETTINGS_EVENT, displaySettingsFromEvent, loadDisplaySettings,
+} from './displaySettings';
 
 const GREEN = '#7dff9a';
 const WARN = '#ff5a4d';
@@ -35,6 +38,8 @@ export class Hud {
   private lock: (LockState & { targetId?: string | null }) | null = null;
   /** Live helmet-sight fire solution (cfs:helmet-sight); optional enrichment. */
   private helmet: HelmetSightEventDetail | null = null;
+  /** 使用者字級倍率（displaySettings.fontScale，預設 1.1）。 */
+  private fontScale = loadDisplaySettings().fontScale;
   private autolandStatus = '';
   private autolandText = '';
   /** Hull integrity from the damage system (cfs:player-damage). */
@@ -71,6 +76,9 @@ export class Hud {
       const d = (event as CustomEvent<HelmetSightEventDetail | null>).detail;
       this.helmet = d && typeof d.offBoresightDeg === 'number' ? d : null;
     });
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, (event) => {
+      this.fontScale = (displaySettingsFromEvent(event) ?? loadDisplaySettings()).fontScale;
+    });
     window.addEventListener('cfs:autoland-state', (event) => {
       const d = (event as CustomEvent<{ status?: string; text?: string }>).detail;
       this.autolandStatus = d?.status ?? '';
@@ -80,6 +88,11 @@ export class Hud {
 
   private colour(sev: Severity): string {
     return sev === 2 ? WARN : sev === 1 ? CAUTION : GREEN;
+  }
+
+  /** HUD 字體：邏輯 px × 響應式 u × 使用者字級倍率。 */
+  private font(px: number, bold = false, family = 'ui-monospace, Menlo, Consolas, monospace'): string {
+    return `${bold ? 'bold ' : ''}${(px * this.u * this.fontScale).toFixed(1)}px ${family}`;
   }
 
   /** Stroke a path twice: a wider dark halo first, then the HUD colour on top. */
@@ -187,7 +200,7 @@ export class Hud {
     const { ctx, u } = this;
     const ils = guidance.ils;
     const width = Math.min(w - 16 * u, 500 * u);
-    const height = 64 * u;
+    const height = 72 * u;
     const x = cx - width / 2;
     const course = String((Math.round(guidance.course * 180 / Math.PI) + 360) % 360).padStart(3, '0');
     const goAround = ils.goAroundReasons.length > 0;
@@ -198,16 +211,16 @@ export class Hud {
     ctx.lineWidth = 1.2 * u;
     ctx.strokeRect(x, y, width, height);
     ctx.textAlign = 'center';
-    ctx.font = `bold ${10 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = this.font(12, true);
     ctx.fillStyle = goAround ? WARN : GREEN;
     const phaseLabel = ils.phase.toUpperCase();
-    this.text(`${guidance.site.name.toUpperCase()} · ILS ${phaseLabel} · THR ${(guidance.distanceAlong / 1000).toFixed(1)} KM · DH ${ils.decisionHeightM}m`, cx, y + 11 * u);
-    ctx.font = `${9 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    this.text(`${guidance.site.name.toUpperCase()} · ILS ${phaseLabel} · THR ${(guidance.distanceAlong / 1000).toFixed(1)} KM · DH ${ils.decisionHeightM}m`, cx, y + 13 * u);
+    ctx.font = this.font(11, true);
     ctx.fillStyle = GREEN;
-    this.text(`CRS ${course}°  LOC ${ils.locDots >= 0 ? '+' : ''}${ils.locDots.toFixed(1)}◆  G/S ${ils.gsDots >= 0 ? '+' : ''}${ils.gsDots.toFixed(1)}◆  ${Math.round(guidance.speed * MS_TO_KT)} KT  VS ${guidance.verticalSpeed.toFixed(1)}`, cx, y + 24 * u);
+    this.text(`CRS ${course}°  LOC ${ils.locDots >= 0 ? '+' : ''}${ils.locDots.toFixed(1)}◆  G/S ${ils.gsDots >= 0 ? '+' : ''}${ils.gsDots.toFixed(1)}◆  ${Math.round(guidance.speed * MS_TO_KT)} KT  VS ${guidance.verticalSpeed.toFixed(1)}`, cx, y + 29 * u);
     // ILS needles: vertical bar = localizer (fly toward it), horizontal = glideslope.
     const nx = cx;
-    const ny = y + 42 * u;
+    const ny = y + 48 * u;
     const span = 52 * u;
     const dots = new Path2D();
     for (const d of [-2, -1, 1, 2]) {
@@ -231,13 +244,13 @@ export class Hud {
     ctx.strokeStyle = Math.abs(ils.gsDots) <= 1 ? GREEN : CAUTION;
     ctx.beginPath(); ctx.moveTo(nx - 16 * u, gsY); ctx.lineTo(nx + 16 * u, gsY); ctx.stroke();
     ctx.fillStyle = goAround ? WARN : CAUTION;
-    ctx.font = `bold ${9 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = this.font(11, true);
     const status = this.autolandStatus === 'engaged' || this.autolandStatus === 'captured'
       ? `AUTOLAND ${this.autolandStatus.toUpperCase()} · ${ils.advice}`
       : this.autolandText && (this.autolandStatus === 'locked' || this.autolandStatus === 'go-around')
         ? this.autolandText
         : ils.advice;
-    this.text(status, cx, y + height - 6 * u);
+    this.text(status, cx, y + height - 8 * u);
     ctx.restore();
   }
 
@@ -262,7 +275,7 @@ export class Hud {
       if (lookAway) {
         ctx.save();
         ctx.textAlign = 'center';
-        ctx.font = `${10 * u}px ui-monospace, Menlo, Consolas, monospace`;
+        ctx.font = this.font(12);
         ctx.fillStyle = 'rgba(180, 190, 180, 0.75)';
         this.text('NO HMD · 無頭盔瞄準', cx, cy + 46 * u);
         ctx.restore();
@@ -300,7 +313,7 @@ export class Hud {
     this.stroke(p);
     // Off-boresight readout + envelope fraction bar under the circle.
     ctx.textAlign = 'center';
-    ctx.font = `bold ${11 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = this.font(13, true);
     const dispersion = fresh && ev?.dispersionMrad !== undefined
       ? ` · ${ev.dispersionMrad.toFixed(1)} mrad` : '';
     const state = !inEnvelope ? ' 超出包線' : fresh && ev?.hasTarget ? ' LEAD' : '';
@@ -354,7 +367,7 @@ export class Hud {
     const { ctx, u } = this;
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.font = `bold ${10 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = this.font(13, true);
     ctx.fillStyle = lock.phase === 'locked' ? GREEN : lock.phase === 'lost' ? WARN : CAUTION;
     const closure = `${lock.closureMps >= 0 ? '+' : ''}${Math.round(lock.closureMps)} m/s`;
     this.text(`${lock.targetId} ${lock.phase.toUpperCase()} ${(lock.rangeM / 1000).toFixed(1)} KM · ${closure}`, cx, y);
@@ -391,7 +404,7 @@ export class Hud {
     ctx.fillStyle = GREEN;
     ctx.lineWidth = 1.5 * u;
     ctx.lineJoin = 'round';
-    ctx.font = `${14 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = this.font(15.5, true);
     ctx.textBaseline = 'middle';
 
     // The pitch ladder is only valid for a view straight ahead; while the head is turned the
@@ -600,21 +613,21 @@ export class Hud {
     const list = s.crashed || s.landed ? [] : activeWarnings(s.warnMask);
     ctx.textAlign = 'center';
     if (s.crashed) {
-      ctx.font = `bold ${26 * u}px system-ui, sans-serif`;
+      ctx.font = this.font(28, true, 'system-ui, sans-serif');
       ctx.fillStyle = WARN;
       this.text(s.crashKind === CRASH_BUILDING ? 'COLLISION' : 'CRASHED', cx, cy + 0.28 * h);
     } else if (s.landed) {
-      ctx.font = `bold ${26 * u}px system-ui, sans-serif`;
+      ctx.font = this.font(28, true, 'system-ui, sans-serif');
       ctx.fillStyle = GREEN;
       this.text(s.landingKind === LAND_DECK ? 'TRAPPED' : 'LANDED', cx, cy + 0.28 * h);
     } else if (list.length > 0) {
       const top = list[0];
       const colour = top.level === 3 ? WARN : top.level === 2 ? CAUTION : GREEN;
       ctx.fillStyle = colour;
-      ctx.font = `bold ${26 * u}px system-ui, sans-serif`;
+      ctx.font = this.font(28, true, 'system-ui, sans-serif');
       if (top.level < 3 || blink) this.text(top.text, cx, cy + 0.28 * h);
       let line = cy + 0.28 * h + 28 * u;
-      ctx.font = `${15 * u}px ui-monospace, Menlo, Consolas, monospace`;
+      ctx.font = this.font(16.5, true);
       if (s.impactTime < 8 && (s.warnMask & ((1 << 0) | (1 << 5))) !== 0) {
         this.text(`IMPACT ${s.impactTime.toFixed(1)} s`, cx, line);
         line += 20 * u;
@@ -650,7 +663,7 @@ export class Hud {
     if (this.threats.length === 0) return;
     const { ctx, u } = this;
     ctx.textAlign = 'center';
-    ctx.font = `bold ${15 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = this.font(16.5, true);
     const blink = Math.floor(nowMs / 300) % 2 === 0;
     this.threats.slice(0, 2).forEach((t, i) => {
       const rel = t.relativeBearingDeg ?? 0;
@@ -672,11 +685,11 @@ export class Hud {
       if (i > 0 || blink || t.timingWindow === 'optimal') {
         this.text(
           `⚠ ${clock}點鐘 ${(t.rangeM / 1000).toFixed(1)}km${tti} · ${decoy}＋切向機動 · ${timing}${prob}`,
-          cx, y + i * 20 * u);
+          cx, y + i * 23 * u);
       }
     });
     ctx.fillStyle = GREEN;
-    ctx.font = `${14 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = this.font(15.5, true);
   }
 
   /** Bright flash at the moment of impact, then a darkening vignette. */

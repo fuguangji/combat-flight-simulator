@@ -32,6 +32,13 @@ import { SITE_MARKERS, RUNWAYS, airportBuildings } from '../world/sites';
 import { sampleTerrain } from '../terrain/procedural';
 import weaponCatalog from './weapons.json';
 import { findMission, missionSpawnPlan, type MissionDefinition, type MissionSpawn } from '../ui/missions';
+import { PLAY_SETUP_RUN_ID, buildPlaySetupPlan, readPlaySetupDataset, type PlaySetupPlan } from '../ui/playSetup';
+import { createKeymapOverlay, isActionKey, primaryKeyLabel } from '../ui/keymap';
+import {
+  assessWeapon, cycleWeaponId, lockTargetChoice, nextStep, recommendWeapon,
+  smartLaunchPlan, toggleWeaponMode,
+  type FlowState, type FlowTarget, type WeaponCandidate, type WeaponMode,
+} from './weaponFlow';
 
 type EquipmentId = string;
 type FlightSnapshotEvent = CustomEvent<{
@@ -90,7 +97,12 @@ export class ArcadeProjectileSystem {
   private lastUiSignature = '';
   private lastContactsSignature = '';
   private readonly notifiedDestroyed = new Set<string>();
-  private cannonHeld = false;
+  /** Keys currently held for cannon fire (Shift / G / Space in cannon mode). */
+  private readonly cannonKeys = new Set<string>();
+  private get cannonHeld(): boolean { return this.cannonKeys.size > 0; }
+  /** What Space fires: missile (smart launch) or cannon (hold). ` toggles. */
+  private weaponMode: WeaponMode = 'missile';
+  private readonly keymapOverlay: HTMLDivElement;
   private cannonBurstUntil = 0;
   private cannonAccumulator = 0;
   private cannonFlash = 0;
@@ -127,6 +139,10 @@ export class ArcadeProjectileSystem {
   private activeMission: MissionDefinition | null = null;
   private readonly missionSpawnById = new Map<string, MissionSpawn>();
   private escortDestinationWorld: Vec3 | null = null;
+  private playPlan: PlaySetupPlan | null = null;
+  private playWave = 0;
+  private playOrigin: Vec3 | null = null;
+  private playHeading = 0;
   /** Active pod modes (batch B): EW/recon/datalink/targeting/drop-tank state. */
   private readonly podSystem = new PodSystem([]);
   private podPublishTimer = 0;
@@ -154,16 +170,19 @@ export class ArcadeProjectileSystem {
       <div class="dashboard-heading"><span>COCKPIT / STORES</span><span>SIM TRAINING</span></div>
       <div class="dashboard-readout" id="dashboard-readout"></div>
       <div class="dashboard-controls">
-        <button type="button" data-fire>MISSILE / 導彈發射</button>
-        <button type="button" data-cannon>CANNON 機炮 (G)</button>
-        <button type="button" data-lock>鎖定 LOCK</button>
+        <button type="button" data-fire>發射 FIRE (Space)</button>
+        <button type="button" data-cannon>機炮 CANNON (Shift)</button>
+        <button type="button" data-lock>一鍵鎖定 LOCK (T)</button>
         <button type="button" data-weapon-cycle>切換彈種 (Q)</button>
+        <button type="button" data-weapon-mode>模式：飛彈 (\`)</button>
         <button type="button" data-chaff>CHAFF 干擾絲 (X)</button>
         <button type="button" data-flare>FLARE 熱焰彈 (Z)</button>
         <button type="button" data-autopilot>自動駕駛：OFF</button>
+        <button type="button" data-keymap-help>按鍵說明 (?)</button>
       </div>
       <div class="dashboard-lock" id="lock-readout">雷達：搜尋中</div>
-      <div class="dashboard-note" id="combat-feedback">F 發射 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標</div>
+      <div class="dashboard-next-step" id="weapon-next-step" style="font-weight:600"></div>
+      <div class="dashboard-note" id="combat-feedback">Space 發射 · T 一鍵鎖定 · Q 切換彈種 · \` 機炮/飛彈 · 按住 Shift 機炮 · X 干擾絲 · Z 熱焰彈 · ? 按鍵說明</div>
     `;
     this.status = document.createElement('div');
     this.status.id = 'contact-status';
@@ -184,7 +203,8 @@ export class ArcadeProjectileSystem {
     this.reticle.id = 'view-reticle';
     this.reticle.setAttribute('aria-hidden', 'true');
     this.reticle.innerHTML = '<i></i><b></b>';
-    document.body.append(this.canvas, this.panel, this.status, this.reticle);
+    this.keymapOverlay = createKeymapOverlay();
+    document.body.append(this.canvas, this.panel, this.status, this.reticle, this.keymapOverlay);
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('Combat display canvas unavailable');
     this.ctx = ctx;
@@ -195,11 +215,15 @@ export class ArcadeProjectileSystem {
       if (!(target instanceof HTMLButtonElement)) return;
       if (target.hasAttribute('data-fire')) this.launch();
       if (target.hasAttribute('data-cannon')) this.cannonBurstUntil = performance.now() + 600;
-      if (target.hasAttribute('data-lock')) this.toggleFocus();
+      if (target.hasAttribute('data-lock')) this.oneKeyLock();
       if (target.hasAttribute('data-weapon-cycle')) this.cycleWeapon();
+      if (target.hasAttribute('data-weapon-mode')) this.toggleWeaponMode();
+      if (target.hasAttribute('data-keymap-help')) this.toggleKeymapOverlay();
       if (target.hasAttribute('data-chaff')) this.dispenseCountermeasure('chaff');
       if (target.hasAttribute('data-flare')) this.dispenseCountermeasure('flare');
       if (target.hasAttribute('data-autopilot')) window.dispatchEvent(new Event('cfs:autopilot-toggle'));
+      // Return keyboard focus to the game so Space/T/Q keep working.
+      target.blur();
     });
     this.status.addEventListener('click', (event) => {
       const target = event.target;
@@ -332,36 +356,63 @@ export class ArcadeProjectileSystem {
       }
     });
     window.addEventListener('keydown', (event) => {
-      if (event.code === 'KeyF' && !event.repeat) {
+      // Help overlay works on every screen (? / F1 from keymap).
+      if (!event.repeat && isActionKey(event.code, 'help')
+        && (event.code !== 'Slash' || event.key === '?' || event.shiftKey)) {
         event.preventDefault();
-        this.launch();
-      } else if (event.code === 'KeyQ' && !event.repeat && document.body.dataset.mode === 'flying') {
+        this.cannonKeys.clear();
+        this.toggleKeymapOverlay();
+        return;
+      }
+      if (!this.keymapOverlay.hidden) return;
+      if (document.body.dataset.mode !== 'flying') return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+        || target.tagName === 'SELECT')) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const code = event.code;
+      if (isActionKey(code, 'cannon')) {
+        // Shift (new) / G (legacy alias): hold to fire.
+        event.preventDefault();
+        this.cannonKeys.add(code);
+      } else if (isActionKey(code, 'fire')) {
+        event.preventDefault();
+        if (code === 'Space' && this.weaponMode === 'cannon') {
+          this.cannonKeys.add(code);
+        } else if (!event.repeat) {
+          this.launch();
+        }
+      } else if (!event.repeat && isActionKey(code, 'lock-nearest')) {
+        event.preventDefault();
+        this.oneKeyLock();
+      } else if (!event.repeat && isActionKey(code, 'weapon-mode')) {
+        event.preventDefault();
+        this.toggleWeaponMode();
+      } else if (!event.repeat && isActionKey(code, 'weapon-cycle')) {
         event.preventDefault();
         this.cycleWeapon();
-      } else if (event.code === 'KeyG' && document.body.dataset.mode === 'flying') {
-        event.preventDefault();
-        this.cannonHeld = true;
-      } else if (event.code === 'KeyX' && !event.repeat && document.body.dataset.mode === 'flying') {
+      } else if (!event.repeat && isActionKey(code, 'chaff')) {
         event.preventDefault();
         this.dispenseCountermeasure('chaff');
-      } else if (event.code === 'KeyZ' && !event.repeat && document.body.dataset.mode === 'flying') {
+      } else if (!event.repeat && isActionKey(code, 'flare')) {
         event.preventDefault();
         this.dispenseCountermeasure('flare');
-      } else if (event.code === 'Tab' && !event.repeat && document.body.dataset.mode === 'flying') {
+      } else if (!event.repeat && isActionKey(code, 'cycle-target')) {
         event.preventDefault();
         this.cycleContact();
-      } else if (!event.repeat && document.body.dataset.mode === 'flying'
-        && ['KeyJ', 'KeyK', 'KeyU', 'KeyI', 'KeyY', 'KeyH'].includes(event.code)) {
+      } else if (!event.repeat && (isActionKey(code, 'pod-jam') || isActionKey(code, 'pod-laser')
+        || isActionKey(code, 'pod-scan') || isActionKey(code, 'pod-link')
+        || isActionKey(code, 'pod-jettison') || isActionKey(code, 'helmet-toggle'))) {
         event.preventDefault();
-        const action = { KeyJ: 'jam', KeyK: 'laser', KeyU: 'scan', KeyI: 'link', KeyY: 'jettison' }[event.code];
+        const action = { KeyJ: 'jam', KeyK: 'laser', KeyU: 'scan', KeyI: 'link', KeyY: 'jettison' }[code];
         if (action) this.podAction(action);
         else window.dispatchEvent(new Event('cfs:helmet-toggle'));
       }
     });
     window.addEventListener('keyup', (event) => {
-      if (event.code === 'KeyG') this.cannonHeld = false;
+      this.cannonKeys.delete(event.code);
     });
-    window.addEventListener('blur', () => { this.cannonHeld = false; });
+    window.addEventListener('blur', () => { this.cannonKeys.clear(); });
 
     this.renderPanel();
     requestAnimationFrame(this.frame);
@@ -409,20 +460,152 @@ export class ArcadeProjectileSystem {
       : weaponCatalog.find((weapon) => (counts[weapon.id] ?? 0) > 0)?.id ?? this.equipment;
   }
 
-  /** Q / dashboard button: cycle to the next loaded missile type with ammo. */
+  /** Q / dashboard button / physical WPN: cycle to the next loaded missile. */
   private cycleWeapon(): void {
     if (document.body.dataset.mode !== 'flying') return;
-    const loaded = weaponCatalog.map((weapon) => weapon.id).filter((id) => (this.ammo[id] ?? 0) > 0);
-    if (loaded.length === 0) {
-      this.setMessage('未掛載飛彈或彈藥耗盡 · 回裝備頁選配', 1600);
+    const next = cycleWeaponId(this.weaponCandidates(), this.equipment);
+    if (!next) {
+      this.setMessage(`未掛載飛彈或彈藥耗盡 · 按 ${primaryKeyLabel('weapon-mode')} 用機炮，或回裝備頁選配`, 1600);
       window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
-    const index = loaded.indexOf(this.equipment);
-    this.equipment = loaded[(index + 1) % loaded.length];
-    document.body.dataset.equipment = this.equipment;
+    this.weaponMode = 'missile';
+    this.applyWeaponSelection(next);
     this.setMessage(`${EQUIPMENT[this.equipment].name} · ${this.ammo[this.equipment]} 枚`, 1200);
-    window.dispatchEvent(new CustomEvent('cfs:equipment-select', { detail: { id: this.equipment } }));
+    this.lastUiSignature = '';
+    this.updatePanel(true);
+  }
+
+  /** Select a missile type everywhere it is mirrored (dataset + event). */
+  private applyWeaponSelection(id: string): void {
+    this.equipment = id;
+    document.body.dataset.equipment = id;
+    window.dispatchEvent(new CustomEvent('cfs:equipment-select', { detail: { id } }));
+  }
+
+  /** ` / dashboard button: Space fires cannon <-> missile. */
+  private toggleWeaponMode(): void {
+    if (document.body.dataset.mode !== 'flying') return;
+    this.weaponMode = toggleWeaponMode(this.weaponMode);
+    this.cannonKeys.clear();
+    this.setMessage(this.weaponMode === 'cannon'
+      ? `機炮模式 · 按住 ${primaryKeyLabel('fire')} 連發（${primaryKeyLabel('weapon-mode')} 切回飛彈）`
+      : `飛彈模式 · ${EQUIPMENT[this.equipment].name} · 按 ${primaryKeyLabel('fire')} 發射`, 1400);
+    window.dispatchEvent(new CustomEvent('cfs:weapon-mode', { detail: { mode: this.weaponMode } }));
+    this.lastUiSignature = '';
+    this.updatePanel(true);
+  }
+
+  private toggleKeymapOverlay(): void {
+    this.keymapOverlay.hidden = !this.keymapOverlay.hidden;
+  }
+
+  /** Live contacts adapted for the pure weapon-flow logic. */
+  private flowTargets(): FlowTarget[] {
+    return this.simulation.contacts.map((contact) => ({
+      id: contact.id,
+      kind: contact.kind,
+      faction: contact.faction,
+      alive: contact.alive,
+      rangeM: this.latestSnapshot
+        ? distanceBetween(contact.position, this.latestSnapshot.position) : 0,
+      withinRadar: this.withinRadarRange(contact),
+    }));
+  }
+
+  private weaponCandidates(): WeaponCandidate[] {
+    const wingman = this.wingmanAvailable();
+    return weaponCatalog.map((weapon) => {
+      const definition = getMissileDefinition(weapon.id);
+      return {
+        id: weapon.id,
+        name: weapon.name,
+        kind: this.equipmentKind(weapon.category),
+        ammo: this.ammo[weapon.id] ?? 0,
+        cooldownSec: this.cooldowns[weapon.id] ?? 0,
+        minRangeM: definition.minRangeM,
+        maxRangeM: definition.maxRangeM,
+        lockOptional: isLockOptionalMode(definition.seekerModel.mode, wingman),
+      };
+    });
+  }
+
+  private flowState(): FlowState {
+    const candidates = this.weaponCandidates();
+    const target = this.flowTargets().find((t) => t.id === this.selectedTargetId) ?? null;
+    return {
+      mode: this.weaponMode,
+      radarPower: this.radarPower,
+      target,
+      hostileExists: this.simulation.contacts.some((c) => c.alive && c.faction === 'hostile'),
+      lockRequested: this.lockRequested,
+      locked: this.focused,
+      lockQuality01: this.lockState?.quality ?? 0,
+      current: candidates.find((w) => w.id === this.equipment) ?? null,
+      candidates,
+      cannonRounds: this.simulation.cannonRounds,
+    };
+  }
+
+  /**
+   * 自動選彈: when the current missile cannot engage this target (wrong
+   * kind / no ammo / out of envelope), switch to the recommended one.
+   * A merely-cooling suitable missile is kept. Returns the new name.
+   */
+  private autoSelectWeapon(target: FlowTarget): string | null {
+    const candidates = this.weaponCandidates();
+    const current = candidates.find((w) => w.id === this.equipment);
+    if (current) {
+      const issues = assessWeapon(current, target).issues.filter((i) => i !== 'cooldown');
+      if (issues.length === 0) return null;
+    }
+    const recommended = recommendWeapon(candidates, target);
+    if (!recommended || recommended.weaponId === this.equipment) return null;
+    this.applyWeaponSelection(recommended.weaponId);
+    return EQUIPMENT[recommended.weaponId].name;
+  }
+
+  /** Request (not toggle) lock on the selected contact. */
+  private requestLock(): void {
+    const contact = this.selectedContact();
+    if (!contact?.alive || !this.radarPower) return;
+    this.lockRequested = true;
+    this.refreshLockState(0);
+    this.dispatchFocus();
+  }
+
+  /**
+   * T / dashboard LOCK: 一鍵鎖定 — grab the nearest hostile inside radar
+   * range, auto-select a suitable missile, and request lock. Pressing T
+   * again while locking/locked walks to the next-nearest hostile.
+   */
+  private oneKeyLock(): void {
+    if (document.body.dataset.mode !== 'flying') return;
+    if (!this.radarPower) {
+      this.setMessage('雷達未開啟 · 先開左側實體 RADAR 開關', 1600);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      return;
+    }
+    const choice = lockTargetChoice(
+      this.flowTargets(), this.selectedTargetId, this.lockRequested || this.focused);
+    if (!choice) {
+      const hostile = this.simulation.contacts.some((c) => c.alive && c.faction === 'hostile');
+      this.setMessage(hostile
+        ? '敵機都在雷達範圍外 · 接近後再按 T 鎖定'
+        : '雷達上沒有敵對目標', 1600);
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      return;
+    }
+    if (choice.id === this.selectedTargetId && (this.lockRequested || this.focused)) {
+      this.setMessage(`${choice.id} · ${this.focused ? '已鎖定' : '鎖定中'}（唯一雷達內敵機）· 按 ${primaryKeyLabel('fire')} 發射`, 1600);
+      return;
+    }
+    this.selectContact(choice.id, false);
+    const switched = this.autoSelectWeapon(choice);
+    this.requestLock();
+    this.setMessage(
+      `${choice.id} · 鎖定中…${switched ? ` · 自動選彈 ${switched}` : ''} · 鎖定後按 ${primaryKeyLabel('fire')} 發射`,
+      1800);
     this.lastUiSignature = '';
     this.updatePanel(true);
   }
@@ -601,6 +784,9 @@ export class ArcadeProjectileSystem {
 
   private resetFlight(): void {
     this.activeMission = findMission(document.body.dataset.mission);
+    const playCfg = this.activeMission ? null : readPlaySetupDataset(document.body.dataset);
+    this.playPlan = playCfg ? buildPlaySetupPlan(playCfg, { playerAircraftKey: this.playerAircraft().key, playerAircraftName: this.playerAircraft().displayName }) : null;
+    this.playWave = 0; this.playOrigin = null;
     this.missionSpawnById.clear();
     this.escortDestinationWorld = null;
     this.disposeAirEntities();
@@ -609,14 +795,15 @@ export class ArcadeProjectileSystem {
     this.lockRequested = false;
     this.lockQuality = 0;
     this.lockState = null;
-    this.cannonHeld = false;
+    this.cannonKeys.clear();
+    this.weaponMode = 'missile';
     this.cannonBurstUntil = 0;
     this.cannonAccumulator = 0;
     this.applyLoadoutAmmo();
     this.cooldowns = Object.fromEntries(weaponCatalog.map((weapon) => [weapon.id, 0]));
     this.autopilotEnabled = false;
     // Missions give the player time to take off before the first hostile launch.
-    this.hostileTimer = this.activeMission ? 35 : 20;
+    this.hostileTimer = this.playPlan ? this.playPlan.hostileFirstLaunchSec : this.activeMission ? 35 : 20;
     this.hostileLaunches = 0;
     const playerAircraft = this.playerAircraft();
     this.seedPlayerStores();
@@ -649,7 +836,12 @@ export class ArcadeProjectileSystem {
       const forward = quatRotate(snapshot.orientation, [1, 0, 0]);
       const heading = Math.atan2(forward[0], -forward[2]);
       this.activeMission = findMission(document.body.dataset.mission);
+      if (!this.activeMission && !this.playPlan) {
+        const playCfg = readPlaySetupDataset(document.body.dataset);
+        if (playCfg) this.playPlan = buildPlaySetupPlan(playCfg, { playerAircraftKey: this.playerAircraft().key, playerAircraftName: this.playerAircraft().displayName });
+      }
       if (this.activeMission) this.spawnMissionContacts(snapshot.position, heading);
+      else if (this.playPlan) this.spawnPlayContacts(snapshot.position, heading);
       else this.simulation.reset(snapshot.position, heading);
       const playerAircraft = this.playerAircraft();
       this.seedPlayerStores();
@@ -693,6 +885,7 @@ export class ArcadeProjectileSystem {
       this.syncAiDamage();
       this.publishIncomingThreats(snapshot);
       this.updateHostileLaunches(dt, snapshot);
+      this.maybeAdvancePlayWave(snapshot);
       for (const hit of this.simulation.drainProjectileHits()) {
         if (hit.targetId === PLAYER_TARGET_ID) {
           this.damagePlayer(hit.damage, 'missile');
@@ -717,6 +910,7 @@ export class ArcadeProjectileSystem {
       }
       for (const id of Object.keys(this.cooldowns)) this.cooldowns[id] = Math.max(0, this.cooldowns[id] - dt);
       this.cannonAccumulator += dt;
+      if (this.playPlan?.infiniteWeapons) this.simulation.cannonRounds = this.simulation.cannonDefinition.ammoCapacity;
       const cannonActive = this.cannonHeld || performance.now() < this.cannonBurstUntil;
       const cannonInterval = cannonTriggerIntervalSeconds(this.simulation.cannonDefinition);
       while (cannonActive && this.cannonAccumulator >= cannonInterval) {
@@ -749,10 +943,26 @@ export class ArcadeProjectileSystem {
    * configureContactAircraft, exactly like free-flight AI.
    */
   private spawnMissionContacts(origin: Vec3, heading: number): void {
-    const mission = this.activeMission!;
-    this.simulation.resetEmpty(origin, heading);
-    this.missionSpawnById.clear();
-    this.escortDestinationWorld = null;
+    this.spawnPlanContacts(missionSpawnPlan(this.activeMission!), origin, heading, true);
+  }
+  private spawnPlayContacts(origin: Vec3, heading: number): void {
+    this.playOrigin = [...origin]; this.playHeading = heading; this.playWave = 0;
+    this.spawnPlanContacts(this.playPlan!.spawns.filter((sp) => (sp.wave ?? 0) === 0), origin, heading, true);
+  }
+  private maybeAdvancePlayWave(snapshot: AircraftSnapshot): void {
+    if (!this.playPlan || !this.playOrigin) return;
+    const cur = this.playPlan.spawns.filter((sp) => (sp.wave ?? 0) === this.playWave && sp.faction === 'hostile' && sp.kind === 'air');
+    if (cur.length === 0) return;
+    if (cur.some((sp) => this.simulation.getContact(sp.id)?.alive)) return;
+    const next = this.playPlan.spawns.filter((sp) => (sp.wave ?? 0) === this.playWave + 1);
+    if (next.length === 0) return;
+    this.playWave += 1;
+    this.spawnPlanContacts(next, snapshot.position, this.playHeading, false);
+    this.setMessage(`第 ${this.playWave + 1} 波敵機接近`, 2400);
+    this.startAirEntities(snapshot);
+  }
+  private spawnPlanContacts(spawns: readonly MissionSpawn[], origin: Vec3, heading: number, reset: boolean): void {
+    if (reset) { this.simulation.resetEmpty(origin, heading); this.missionSpawnById.clear(); this.escortDestinationWorld = null; }
     const forward: Vec3 = [Math.sin(heading), 0, -Math.cos(heading)];
     const right: Vec3 = [Math.cos(heading), 0, Math.sin(heading)];
     const place = (aheadM: number, acrossM: number, altitudeM: number): Vec3 => [
@@ -760,7 +970,7 @@ export class ArcadeProjectileSystem {
       altitudeM,
       origin[2] + forward[2] * aheadM + right[2] * acrossM,
     ];
-    for (const spawn of missionSpawnPlan(mission)) {
+    for (const spawn of spawns) {
       this.missionSpawnById.set(spawn.id, spawn);
       this.simulation.addContact({
         id: spawn.id,
@@ -781,10 +991,10 @@ export class ArcadeProjectileSystem {
 
   /** Mission contact state for the objective state machine in main.ts. */
   private publishMissionState(): void {
-    if (!this.activeMission) return;
+    if (!this.activeMission && !this.playPlan) return;
     window.dispatchEvent(new CustomEvent('cfs:combat-state', {
       detail: {
-        missionId: this.activeMission.id,
+        missionId: this.activeMission?.id ?? PLAY_SETUP_RUN_ID,
         escortDestination: this.escortDestinationWorld
           ? [...this.escortDestinationWorld] : null,
         contacts: this.simulation.contacts.map((contact) => ({
@@ -804,7 +1014,7 @@ export class ArcadeProjectileSystem {
   }
 
   private startAirEntities(player: AircraftSnapshot): void {
-    if (this.airEntitiesStarting || this.airEntities.size > 0) return;
+    if (this.airEntitiesStarting) return;
     const fleet = aircraftRegistry.list();
     if (fleet.length === 0) {
       this.setMessage('沒有可用的 AI 機型', 5000);
@@ -813,12 +1023,13 @@ export class ArcadeProjectileSystem {
 
     const token = this.airEntityGeneration;
     const baseHeading = attitudeFromQuat(player.orientation).heading;
-    const contacts = this.simulation.contacts.filter((contact) => contact.kind === 'air');
+    const contacts = this.simulation.contacts.filter((contact) => contact.kind === 'air' && contact.alive && !this.airEntities.has(contact.id));
+    if (contacts.length === 0) return;
     this.setMessage(this.activeMission ? '任務空域 · AI 初始化中' : 'AI FLEET · RANDOM AIRFRAMES INITIALIZING', 5000);
     const forward: Vec3 = [Math.sin(baseHeading), 0, -Math.cos(baseHeading)];
     const right: Vec3 = [Math.cos(baseHeading), 0, Math.sin(baseHeading)];
     const jobs = contacts.map(async (contact, index) => {
-      const spawn = this.activeMission ? this.missionSpawnById.get(contact.id) : undefined;
+      const spawn = (this.activeMission || this.playPlan) ? this.missionSpawnById.get(contact.id) : undefined;
       const aircraft = (spawn?.aircraftKey
         ? aircraftRegistry.find(spawn.aircraftKey)
         : undefined) ?? this.randomAircraft();
@@ -885,8 +1096,8 @@ export class ArcadeProjectileSystem {
     this.airframeById.delete(id);
     this.latestAirSnapshots.delete(id);
     this.simulation.destroyAirContact(id);
-    if (this.activeMission) {
-      // Mission contacts are finite: destroyed means destroyed.
+    if (this.activeMission || this.playPlan) {
+      // Mission/play-setup contacts are finite: destroyed means destroyed.
       this.setMessage(`${id} · ${reason}`, 2400);
       return;
     }
@@ -1173,14 +1384,20 @@ export class ArcadeProjectileSystem {
     return this.selectedTargetId ? this.simulation.getContact(this.selectedTargetId) : undefined;
   }
 
-  private selectContact(id: string): void {
+  private selectContact(id: string, announce = true): void {
     const contact = this.simulation.getContact(id);
     if (!contact) return;
     this.selectedTargetId = id;
     this.lockRequested = false;
     this.lockQuality = 0;
     this.dispatchFocus();
-    this.setMessage(`${contact.id} · ${contact.className} 已選取`, 1400);
+    if (announce) {
+      const flow = this.flowTargets().find((t) => t.id === id);
+      const switched = flow && contact.faction === 'hostile' ? this.autoSelectWeapon(flow) : null;
+      this.setMessage(
+        `${contact.id} · ${contact.className} 已選取${switched ? ` · 自動選彈 ${switched}` : ''} · 按 ${primaryKeyLabel('lock-nearest')} 鎖定`,
+        1400);
+    }
     this.lastUiSignature = '';
     this.updatePanel(true);
   }
@@ -1394,12 +1611,55 @@ export class ArcadeProjectileSystem {
     }
   }
 
+  /**
+   * Space / F / FIRE button / physical FIRE: 一鍵發射. Fires immediately
+   * when conditions allow (auto-switching the missile first if needed);
+   * otherwise does the one missing step for the pilot (select nearest
+   * hostile / request lock) and says what to press next.
+   */
   private launch(): void {
+    if (document.body.dataset.mode !== 'flying' || !this.latestSnapshot) return;
+    const plan = smartLaunchPlan({ ...this.flowState(), mode: 'missile' }, this.flowTargets());
+    if (plan.action === 'select-and-lock' && plan.targetId) {
+      this.selectContact(plan.targetId, false);
+      const flow = this.flowTargets().find((t) => t.id === plan.targetId);
+      if (flow) this.autoSelectWeapon(flow);
+      this.requestLock();
+      this.setMessage(plan.message, 2000);
+      this.lastUiSignature = '';
+      this.updatePanel(true);
+      return;
+    }
+    if (plan.action === 'request-lock') {
+      if (plan.weaponId) this.applyWeaponSelection(plan.weaponId);
+      this.requestLock();
+      this.setMessage(plan.message, 2000);
+      this.lastUiSignature = '';
+      this.updatePanel(true);
+      return;
+    }
+    if (plan.action === 'blocked') {
+      this.setMessage(plan.message, 2000);
+      this.missileFlash = 0.12;
+      window.dispatchEvent(new Event('cfs:weapon-denied'));
+      this.lastUiSignature = '';
+      this.updatePanel(true);
+      return;
+    }
+    if (plan.weaponId) {
+      this.applyWeaponSelection(plan.weaponId);
+      this.setMessage(`自動選彈 ${EQUIPMENT[plan.weaponId].name} · 發射`, 1200);
+    }
+    this.launchChecked();
+  }
+
+  /** Full launch checks (seeker lock, envelope, faults) then fire. */
+  private launchChecked(): void {
     if (document.body.dataset.mode !== 'flying' || !this.latestSnapshot) return;
     const spec = EQUIPMENT[this.equipment];
     if (!spec || this.ammo[this.equipment] <= 0 || this.cooldowns[this.equipment] > 0) {
       this.setMessage(this.ammo[this.equipment] <= 0
-        ? ((this.loadedCounts[this.equipment] ?? 0) > 0 ? '此彈種彈藥耗盡 · 按 Q 切換' : '未掛載此彈種 · 回裝備頁選配')
+        ? ((this.loadedCounts[this.equipment] ?? 0) > 0 ? '此彈種彈藥耗盡 · 按 Q 切換或 Space 自動選彈' : '未掛載此彈種 · 回裝備頁選配')
         : '裝備冷卻中', 1300);
       this.missileFlash = 0.12;
       window.dispatchEvent(new Event('cfs:weapon-denied'));
@@ -1415,7 +1675,7 @@ export class ArcadeProjectileSystem {
     if (!this.selectedTargetId || (!this.focused && !lockOptional)) {
       this.setMessage(mode === 'datalink-dual'
         ? '請先鎖定，或等待僚機數據鏈目標'
-        : '請先選取雷達接觸點並鎖定', 1800);
+        : `請先按 ${primaryKeyLabel('lock-nearest')} 一鍵鎖定`, 1800);
       window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
@@ -1508,7 +1768,7 @@ export class ArcadeProjectileSystem {
       window.dispatchEvent(new Event('cfs:weapon-denied'));
       return;
     }
-    this.ammo[this.equipment] -= 1;
+    if (!this.playPlan?.infiniteWeapons) this.ammo[this.equipment] -= 1;
     this.cooldowns[this.equipment] = spec.cooldown;
     this.missileFlash = 0.18;
     this.setMessage(`${spec.name} 發射 · ${contact.id}`, 1500);
@@ -1622,7 +1882,7 @@ export class ArcadeProjectileSystem {
       ? healthyHostiles.reduce((sum, c) => sum + Math.max(0, c.health / Math.max(1, c.maxHealth)), 0)
         / healthyHostiles.length
       : 1;
-    this.hostileTimer = (this.activeMission ? 16 : 30)
+    this.hostileTimer = (this.activeMission ? 16 : 30) * (this.playPlan?.hostileLaunchIntervalFactor ?? 1)
       * aiDamageFactors(avgHealth).launchIntervalFactor;
     // Rotate IR / radar / helmet-LOAL / dual-pulse so every seeker type and
     // countermeasure pairing gets exercised (batch B additions included).
@@ -1630,8 +1890,8 @@ export class ArcadeProjectileSystem {
     const equipmentId = hostileRotation[this.hostileLaunches % hostileRotation.length];
     // In escort missions every other hostile launch targets the escort, so
     // protecting it is a real job; otherwise hostiles shoot at the player.
-    const escort = this.activeMission
-      ? this.simulation.contacts.find((c) => c.faction === 'friendly' && c.alive)
+    const escort = (this.activeMission || this.playPlan)
+      ? this.simulation.contacts.find((c) => c.faction === 'friendly' && c.alive && c.id === 'PS-ESCORT' || (this.activeMission && c.faction === 'friendly' && c.alive))
       : undefined;
     const targetEscort = Boolean(escort) && this.hostileLaunches % 2 === 1;
     const targetPosition = targetEscort ? escort!.position : snapshot.position;
@@ -1727,7 +1987,7 @@ export class ArcadeProjectileSystem {
   private fireCannon(snapshot: AircraftSnapshot): void {
     const jamChance = this.playerDamageEffects().weaponFailureChance * 0.35;
     if (jamChance > 0 && Math.random() < jamChance) {
-      this.cannonHeld = false;
+      this.cannonKeys.clear();
       this.cannonBurstUntil = 0;
       this.setMessage('⚠ 機砲卡彈 · 武器系統受損', 1600);
       window.dispatchEvent(new Event('cfs:weapon-fault'));
@@ -1744,7 +2004,7 @@ export class ArcadeProjectileSystem {
       ? { direction: solution.aimDirection, dispersionMrad: solution.dispersionMrad }
       : undefined);
     if (!fired) {
-      this.cannonHeld = false;
+      this.cannonKeys.clear();
       this.cannonBurstUntil = 0;
       this.setMessage('機砲彈藥耗盡', 1800);
       window.dispatchEvent(new Event('cfs:weapon-denied'));
@@ -1783,8 +2043,9 @@ export class ArcadeProjectileSystem {
     const remaining = this.ammo[this.equipment] ?? 0;
     const cooldown = this.cooldowns[this.equipment] ?? 0;
     const state = cooldown > 0 ? `冷卻 ${cooldown.toFixed(1)} s` : remaining > 0 ? 'READY' : 'EMPTY';
+    const step = nextStep(this.flowState());
     const signature = [
-      this.equipment, remaining, state, this.selectedTargetId, this.focused,
+      this.equipment, this.weaponMode, step.code, step.message, remaining, state, this.selectedTargetId, this.focused,
       this.lockState?.phase, Math.round((this.lockState?.quality ?? 0) * 20),
       contact?.health, contact?.alive, this.simulation.cannonRounds, this.simulation.destroyedCount,
       this.simulation.countermeasures(PLAYER_TARGET_ID).chaff,
@@ -1799,13 +2060,25 @@ export class ArcadeProjectileSystem {
     const readout = this.panel.querySelector<HTMLElement>('#dashboard-readout');
     const cmState = this.simulation.countermeasures(PLAYER_TARGET_ID);
     const incoming = this.simulation.incomingMissiles();
-    if (readout) readout.textContent = `${spec.name} · ${remaining}/${this.loadedCounts[this.equipment] ?? spec.capacity} · ${state} · ${this.simulation.cannonDefinition.caliberMm}mm機砲 ${this.simulation.cannonRounds} · 干擾絲 ${cmState.chaff} · 熱焰彈 ${cmState.flare}${incoming.length ? ` · ⚠ 來襲 ×${incoming.length}` : ''}`;
+    if (readout) readout.textContent = `${this.weaponMode === 'cannon' ? '機炮模式' : '飛彈模式'} · ${spec.name} · ${remaining}/${this.loadedCounts[this.equipment] ?? spec.capacity} · ${state} · ${this.simulation.cannonDefinition.caliberMm}mm機砲 ${this.simulation.cannonRounds} · 干擾絲 ${cmState.chaff} · 熱焰彈 ${cmState.flare}${incoming.length ? ` · ⚠ 來襲 ×${incoming.length}` : ''}`;
+    const nextStepEl = this.panel.querySelector<HTMLElement>('#weapon-next-step');
+    if (nextStepEl) {
+      nextStepEl.textContent = `下一步：${step.message}`;
+      nextStepEl.dataset.step = step.code;
+    }
+    const modeBtn = this.panel.querySelector<HTMLButtonElement>('[data-weapon-mode]');
+    if (modeBtn) {
+      modeBtn.textContent = this.weaponMode === 'cannon' ? '模式：機炮 (`)' : '模式：飛彈 (`)';
+      modeBtn.dataset.active = String(this.weaponMode === 'cannon');
+    }
     this.panel.style.setProperty('--equipment-color', spec.color);
     this.panel.dataset.state = remaining > 0 && cooldown <= 0 ? 'ready' : 'busy';
     const fire = this.panel.querySelector<HTMLButtonElement>('[data-fire]');
-    const fireMode = getMissileDefinition(this.equipment).seekerModel.mode;
-    const lockOptional = isLockOptionalMode(fireMode, this.wingmanAvailable());
-    if (fire) fire.disabled = (!this.focused && !lockOptional) || !contact?.alive || !this.withinRadarRange(contact) || remaining <= 0 || cooldown > 0 || this.equipmentKind(spec.category) !== contact?.kind;
+    if (fire) {
+      fire.disabled = false;
+      fire.dataset.step = step.code;
+      fire.title = step.message;
+    }
 
     const name = this.status.querySelector<HTMLElement>('#contact-name');
     const focus = this.status.querySelector<HTMLButtonElement>('#focus-state');
@@ -1824,15 +2097,15 @@ export class ArcadeProjectileSystem {
     }
     this.status.dataset.focused = String(this.focused);
     if (hint) hint.textContent = contact?.alive
-      ? `${this.lockState?.advice ?? ''} · ${contact.health} HP`
-      : '按 Tab 或點選接觸點切換目標；點降落信標啟用進場';
+      ? `${this.lockState?.advice ?? ''} · ${contact.health} HP · ${step.message}`
+      : `按 ${primaryKeyLabel('lock-nearest')} 一鍵鎖定最近敵機；點降落信標啟用進場`;
     if (radarReadout) radarReadout.textContent = this.radarPower
       ? `有效 ${(this.effectiveRadarRange() / 1000).toFixed(0)} KM`
       : 'RADAR OFF';
     const feedback = this.panel.querySelector<HTMLElement>('#combat-feedback');
     if (feedback) feedback.textContent = performance.now() < this.messageUntil
       ? this.message
-      : 'F 發射 · Q 切換彈種 · 按住 G 機砲 · X 干擾絲 · Z 熱焰彈 · Tab 切換目標';
+      : step.message;
 
     const actions = this.status.querySelector<HTMLElement>('#contact-actions');
     const contactSignature = this.simulation.contacts.map((item) => `${item.id}:${item.alive}`).join('|');
@@ -1874,7 +2147,7 @@ export class ArcadeProjectileSystem {
     if (lockReadout) lockReadout.textContent = contact ? `${contact.id} · ${lockText}` : '雷達：搜尋中';
     const lockBtn = this.panel.querySelector<HTMLButtonElement>('[data-lock]');
     if (lockBtn) {
-      lockBtn.textContent = this.focused ? '已鎖定 LOCKED' : this.lockRequested ? `鎖定中 ${Math.round((lock?.quality ?? 0) * 100)}%` : '鎖定 LOCK';
+      lockBtn.textContent = this.focused ? '已鎖定 LOCKED (T 換目標)' : this.lockRequested ? `鎖定中 ${Math.round((lock?.quality ?? 0) * 100)}%` : '一鍵鎖定 LOCK (T)';
       lockBtn.dataset.active = String(this.focused);
     }
     if (focus) focus.textContent = this.focused ? '已鎖定' : this.lockRequested ? `鎖定中 ${Math.round((lock?.quality ?? 0) * 100)}%` : '鎖定';

@@ -14,6 +14,12 @@ import {
   type CampaignProgress, type MissionDefinition, type MissionState,
 } from './ui/missions';
 import { renderLoadoutPage } from './ui/loadoutPage';
+import {
+  PLAY_SETUP_RUN_ID, buildPlaySetupPlan, evaluatePlaySetup, initialPlaySetupState,
+  publishPlaySetup, readPlaySetupDataset, renderPlaySetup, resolveStartPose,
+  type PlaySetupPlan, type PlaySetupState,
+} from './ui/playSetup';
+import { applyDisplaySettings, loadDisplaySettings } from './cockpit/displaySettings';
 import { detectCapabilities } from './core/capabilities';
 import { CameraRig, attitudeFromQuat } from './cockpit/camera';
 import { mountCockpitShell } from './cockpit/cockpitShell';
@@ -204,6 +210,7 @@ async function boot(): Promise<void> {
   const hangarGrid = $<HTMLDivElement>('hangar-grid');
   const missionsPage = $<HTMLElement>('missions-page');
   const settingsPage = $<HTMLElement>('settings-page');
+  const playSetupPage = $<HTMLElement>('play-setup-page');
   const loadoutRoot = $<HTMLDivElement>('loadout-root');
   let hangarTab: 'aircraft' | 'encyclopedia' = 'aircraft';
   const encyclopedia = new EncyclopediaViewer(
@@ -324,7 +331,7 @@ async function boot(): Promise<void> {
     }
   };
 
-  const subpages = [hangarPage, missionsPage, equipmentPage, tutorialPage, settingsPage];
+  const subpages = [hangarPage, missionsPage, equipmentPage, tutorialPage, settingsPage, playSetupPage];
   const openSubpage = (page: HTMLElement): void => {
     for (const candidate of subpages) candidate.hidden = candidate !== page;
     menuPanel.classList.add('subpage-open');
@@ -386,6 +393,9 @@ async function boot(): Promise<void> {
   let activeMission: MissionDefinition | null = null;
   let missionState: MissionState | null = null;
   let missionElapsedSec = 0;
+  let playPlan: PlaySetupPlan | null = null;
+  let playState: PlaySetupState | null = null;
+  let playElapsedSec = 0;
   let missionRunId = 0;
   let missionResultShown = false;
   let missionResultPending = false;
@@ -834,6 +844,20 @@ async function boot(): Promise<void> {
         window.localStorage.removeItem(EFFECTS_QUALITY_KEY);
       }
       window.dispatchEvent(new CustomEvent('cfs:effects-quality', { detail: { quality: loadEffectsQuality() } }));
+    });
+  }
+  // Display settings: cockpit/MFD brightness + font scale, live-applied.
+  {
+    const cur = loadDisplaySettings();
+    document.querySelectorAll<HTMLInputElement>('[data-display-setting]').forEach((input) => {
+      const key = input.dataset.displaySetting as 'cockpitBrightness'|'mfdBrightness'|'fontScale';
+      input.value = String(cur[key]);
+      const out = document.querySelector<HTMLOutputElement>(`[data-display-output="${key}"]`);
+      if (out) out.textContent = `${Math.round(cur[key]*100)}%`;
+      input.addEventListener('input', () => {
+        const next = applyDisplaySettings({ ...loadDisplaySettings(), [key]: Number(input.value) });
+        if (out) out.textContent = `${Math.round(next[key]*100)}%`;
+      });
     });
   }
   document.getElementById('btn-audio-test')?.addEventListener('click', () => {
@@ -1385,6 +1409,10 @@ async function boot(): Promise<void> {
     // Publish the mission (or its absence) on the dataset channel the combat
     // layer reads, alongside dataset.loadout. Free flight publishes ''.
     document.body.dataset.mission = activeMission?.id ?? '';
+    const playCfg = activeMission || tutorialOn ? null : readPlaySetupDataset(document.body.dataset);
+    playPlan = playCfg ? buildPlaySetupPlan(playCfg, { playerAircraftKey: aircraft.key, playerAircraftName: aircraft.displayName }) : null;
+    playState = playPlan ? initialPlaySetupState(playPlan) : null;
+    playElapsedSec = 0;
     dropTanksJettisoned = false;
     syncRuntimeLoadout();
     missionRunId++;
@@ -1402,7 +1430,14 @@ async function boot(): Promise<void> {
     combatContacts = [];
     escortDestination = null;
     missionPanelSignature = '';
-    missionPanelEl.hidden = !activeMission;
+    missionPanelEl.hidden = !activeMission && !playPlan;
+    if (playPlan && !activeMission) {
+      missionPanelTitle.textContent = `遊玩目標 · ${playPlan.objectiveText}`;
+      missionPanelTime.textContent = playPlan.timeLimitSec ? formatMissionTime(playPlan.timeLimitSec) : '';
+      missionPanelObjectives.replaceChildren();
+      const li = document.createElement('li'); li.textContent = playPlan.winText; missionPanelObjectives.append(li);
+      missionPanelDistance.textContent = '';
+    }
     if (activeMission) {
       missionPanelTitle.textContent = `任務 · ${activeMission.title}`;
       missionPanelTime.textContent = formatMissionTime(activeMission.timeLimitSec);
@@ -1412,18 +1447,19 @@ async function boot(): Promise<void> {
     const runway = RUNWAYS.find((item) => item.faction === 'friendly') ?? RUNWAYS[0];
     const runwayHeading = 0; // northbound start, aligned with the runway centreline
     const runwayZ = runway.cz + runway.halfLen - 120;
-    const groundLevel = sampleTerrain(runway.cx, runwayZ).height;
+    const pose = playCfg ? resolveStartPose(playCfg, { aircraftStartSpeedMps: aircraft.startSpeed, aircraftStartAltitudeM: aircraft.startAltitude }) : null;
+    const groundLevel = pose?.groundLevel ?? sampleTerrain(runway.cx, runwayZ).height;
     const orientation = new THREE.Quaternion()
       .setFromAxisAngle(new THREE.Vector3(0, 1, 0), runwayHeading + Math.PI / 2)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), aircraft.startAlpha));
-    visualGear = 1;
+    visualGear = pose ? (pose.gearDown ? 1 : 0) : 1;
     visualCanopy = 0;
     document.body.dataset.canopyOpen = 'false';
     aircraftView?.setControls({ pitch: 0, roll: 0, yaw: 0, gear: visualGear, flaps: 0, canopy: visualCanopy });
     physics.reset({
       initialState: {
-        position: [runway.cx, groundLevel, runwayZ],
-        velocity: [0, 0, 0],
+        position: pose?.position ?? [runway.cx, groundLevel, runwayZ],
+        velocity: pose?.velocity ?? [0, 0, 0],
         orientation: [orientation.x, orientation.y, orientation.z, orientation.w],
       },
       groundLevel,
@@ -1433,7 +1469,7 @@ async function boot(): Promise<void> {
     autopilot.mode = 'hold';
     autopilot.targetId = null;
     publishAutopilotState();
-    input.reset(0); // runway start: engines idle until the pilot advances the throttle
+    input.reset(pose?.throttle ?? 0); // runway start idle; carrier/air starts carry speed
     lastSent = { ...input.state, throttle: -1 };
     rig.reset();
     look.reset();
@@ -1488,6 +1524,7 @@ async function boot(): Promise<void> {
     tutorialChapter = chapter;
     tutorialOn = true;
     activeMission = null;
+    delete document.body.dataset.playSetup; delete document.body.dataset.playMode;
     void withFade(beginFlight);
   };
 
@@ -1512,6 +1549,7 @@ async function boot(): Promise<void> {
     environmentAudio.unlock();
     combatAudio.unlock();
     activeMission = mission;
+    delete document.body.dataset.playSetup; delete document.body.dataset.playMode;
     selectedMissionId = mission.id;
     tutorialOn = false;
     tutorialEl.hidden = true;
@@ -1535,6 +1573,7 @@ async function boot(): Promise<void> {
       missionResultPending = false;
       missionRunId++;
       document.body.dataset.mission = '';
+      delete document.body.dataset.playSetup; delete document.body.dataset.playMode; playPlan = null; playState = null;
       missionPanelEl.hidden = true;
       frozenSnap = null;
       lastSnap = null;
@@ -1734,25 +1773,50 @@ async function boot(): Promise<void> {
     if (missionState.phase !== 'running') finishMission(activeMission, missionState);
   };
 
+  const updatePlaySetup = (snap: AircraftSnapshot, frameMs: number): void => {
+    if (!playPlan || !playState || playState.phase !== 'running' || activeMission) return;
+    if (mode === 'flying') playElapsedSec += Math.min(frameMs, 100) / 1000;
+    if (playPlan.timeLimitSec) missionPanelTime.textContent = `剩餘 ${formatMissionTime(Math.max(0, playPlan.timeLimitSec - playElapsedSec))}`;
+    const escort = combatContacts.find((c) => c.id === 'PS-ESCORT');
+    playState = evaluatePlaySetup(playPlan, playState, {
+      elapsedSec: playElapsedSec,
+      playerDown: missionPlayerDown || snap.crashed || snap.landed,
+      destroyedIds: combatContacts.filter((c) => !c.alive).map((c) => c.id),
+      escortAlive: escort ? escort.alive : true,
+      escortDistanceM: escort && escortDestination ? Math.hypot(escort.position[0]-escortDestination[0], escort.position[2]-escortDestination[2]) : null,
+    });
+    if (playState.phase !== 'running' && playPlan.hasWinCondition) {
+      const ok = playState.phase === 'succeeded';
+      missionPanelEl.hidden = true;
+      $<HTMLElement>('mission-result-title').textContent = ok ? '目標完成' : '目標失敗';
+      $<HTMLElement>('mission-result-text').textContent = ok ? playPlan.winText : '未達成遊玩目標。';
+      const row = (k: string, v: string): string => `<dt>${k}</dt><dd>${v}</dd>`;
+      $<HTMLElement>('mission-result-stats').innerHTML = row('時間', formatMissionTime(playElapsedSec)) + row('擊落／摧毀', `${missionStats.kills}`) + row('發射飛彈', `${missionStats.missilesFired} 枚`) + row('機身', `${missionStats.hullPercent}%`);
+      $<HTMLButtonElement>('btn-mission-next').hidden = true;
+      if (mode === 'flying') { physics.pause(); audio.silence(); frozenSnap = lastSnap; setMode('paused'); }
+      showOverlay('mission');
+      emitSound(ok ? 'mission-complete' : 'mission-failed');
+    }
+  };
   window.addEventListener('cfs:combat-state', (event) => {
     const detail = (event as CustomEvent<{
       missionId?: string;
       escortDestination?: Vec3 | null;
       contacts?: CombatContactState[];
     }>).detail;
-    if (!activeMission || detail?.missionId !== activeMission.id) return;
+    if (activeMission ? detail?.missionId !== activeMission.id : detail?.missionId !== PLAY_SETUP_RUN_ID) return;
     combatContacts = detail.contacts ?? [];
     escortDestination = detail.escortDestination ?? null;
   });
   window.addEventListener('cfs:projectile-hit', (event) => {
-    if (!activeMission || missionState?.phase !== 'running') return;
+    if ((!activeMission && !playPlan) || (activeMission && missionState?.phase !== 'running')) return;
     const detail = (event as CustomEvent<{ destroyed?: boolean; faction?: string }>).detail;
     if (detail?.faction === 'friendly') return; // enemy hits on the escort
     missionStats.hits++;
     if (detail?.destroyed) missionStats.kills++;
   });
   window.addEventListener('cfs:equipment-fire', () => {
-    if (activeMission && missionState?.phase === 'running') missionStats.missilesFired++;
+    if ((activeMission && missionState?.phase === 'running') || playPlan) missionStats.missilesFired++;
   });
   $<HTMLButtonElement>('btn-mission-next').addEventListener('click', () => {
     if (!activeMission) return;
@@ -1761,15 +1825,22 @@ async function boot(): Promise<void> {
   });
   $<HTMLButtonElement>('btn-mission-retry').addEventListener('click', () => {
     if (activeMission) startMission(activeMission, false);
+    else if (playPlan) startFlight();
   });
-  $<HTMLButtonElement>('btn-mission-home').addEventListener('click', () => goHome(true));
+  $<HTMLButtonElement>('btn-mission-home').addEventListener('click', () => goHome(Boolean(activeMission)));
 
   // ---- wiring -------------------------------------------------------------------------------
-  startBtn.addEventListener('click', () => {
-    enterImmersive();
-    activeMission = null; // takeoff button is free flight
-    startFlight();
+  renderPlaySetup($<HTMLElement>('play-setup-root'), {
+    onStart: (cfg) => {
+      enterImmersive();
+      publishPlaySetup(cfg);
+      activeMission = null;
+      tutorialOn = false;
+      startFlight();
+    },
+    onBack: closeSubpage,
   });
+  startBtn.addEventListener('click', () => openSubpage(playSetupPage));
   tutorialBtn.addEventListener('click', () => openSubpage(tutorialPage));
   const renderTutorialPage = (): void => {
     tutorialGrid.replaceChildren();
@@ -1915,7 +1986,8 @@ async function boot(): Promise<void> {
   };
   input.onConfirm = () => {
     if (tutorialOn && mode === 'flying' && tutorialView && (tutorialView.kind === 'read' || tutorialView.done)) advanceTutorial();
-    else if (mode === 'menu' || mode === 'crashed') startFlight();
+    else if (mode === 'menu') openSubpage(playSetupPage);
+    else if (mode === 'crashed') startFlight();
     else if (mode === 'paused') resumeFlight();
   };
 
@@ -2246,7 +2318,7 @@ async function boot(): Promise<void> {
           renderTutorial(tutorial.update(snap));
           if (look.active) tutorial.note('look');
         }
-        if (activeMission) updateMission(snap, frameMs);
+        if (activeMission) updateMission(snap, frameMs); else updatePlaySetup(snap, frameMs);
         audio.update(snap.crashed || snap.landed ? null : (activeWarnings(snap.warnMask)[0] ?? null), now);
         engineAudio.update(snap, mode === 'flying' && !snap.crashed);
         environmentAudio.update(snap, mode === 'flying' || mode === 'crashed');

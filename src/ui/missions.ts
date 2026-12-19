@@ -66,10 +66,18 @@ export interface MissionSpawn {
   /**
    * AI behaviour: `cruise` orbits its spawn area, `intercept` flies at its
    * target (the escort when `interceptTargetId` is set, else the player),
-   * `route` flies the escort route to `routeDestination`.
+   * `route` flies the escort route to `routeDestination`, `formation`
+   * keeps station on the player (play-setup wingmen; the combat layer's
+   * formation behaviour already follows the player leader).
    */
-  behavior: 'cruise' | 'intercept' | 'route';
+  behavior: 'cruise' | 'intercept' | 'route' | 'formation';
   interceptTargetId?: string;
+  /**
+   * Play-setup wave index (0-based). Campaign spawns omit it (= wave 0,
+   * generated at flight start); the combat layer generates wave N+1
+   * hostile air spawns once wave N's are all destroyed.
+   */
+  wave?: number;
   /** Escort destination, same relative frame as aheadM / acrossM. */
   routeDestination?: { aheadM: number; acrossM: number; altitudeM: number };
 }
