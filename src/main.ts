@@ -1595,6 +1595,7 @@ async function boot(): Promise<void> {
 
   const goHome = (openMissions = false): void => {
     if (mode === 'menu' || mode === 'loading') return;
+    helpPausedFlight = false;
     void withFade(() => {
       physics.pause();
       audio.silence();
@@ -1646,6 +1647,23 @@ async function boot(): Promise<void> {
     showOverlay(null);
     setMode('flying');
   };
+
+  // 按鍵說明（?/F1）開啟時自動暫停、關閉恢復——只恢復「說明造成」的暫停，
+  // 原本就暫停/在選單時開啟說明，關閉後維持原狀態。L 放大 MFD 不暫停：
+  // 那是瞄一眼儀表的輔助、控制仍活著，暫停反而打斷飛行節奏。
+  let helpOpen = false;
+  let helpPausedFlight = false;
+  window.addEventListener('cfs:keymap-overlay', (event) => {
+    const open = Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open);
+    helpOpen = open;
+    if (open && mode === 'flying') {
+      helpPausedFlight = true;
+      pauseFlight();
+    } else if (!open && helpPausedFlight) {
+      helpPausedFlight = false;
+      if (mode === 'paused') resumeFlight();
+    }
+  });
 
   const showCrashCard = (s: AircraftSnapshot): void => {
     const building = s.crashKind === CRASH_BUILDING;
@@ -2025,6 +2043,7 @@ async function boot(): Promise<void> {
     else startFlight(true);
   };
   input.onPause = () => {
+    if (helpOpen) return; // 說明開著時 Esc 不得在浮層下恢復飛行
     if (mode === 'flying') pauseFlight();
     else if (mode === 'paused') resumeFlight();
   };
@@ -2032,7 +2051,7 @@ async function boot(): Promise<void> {
     if (tutorialOn && mode === 'flying' && tutorialView && (tutorialView.kind === 'read' || tutorialView.done)) advanceTutorial();
     else if (mode === 'menu') openSubpage(playSetupPage);
     else if (mode === 'crashed') startFlight();
-    else if (mode === 'paused') resumeFlight();
+    else if (mode === 'paused' && !helpOpen) resumeFlight();
   };
 
   // ---- gamepad (standard mapping) alongside keyboard/touch ------------------------------

@@ -91,7 +91,7 @@ describe('keymap layout', () => {
       'cfs-keymap-key', 'cfs-keymap-alias']) {
       expect(html).toContain(cls);
     }
-    for (const text of ['Space', '一鍵發射', '一鍵鎖定', '舊鍵', '武器 WEAPON', '飛行 FLIGHT']) {
+    for (const text of ['Space', '一鍵發射', '一鍵鎖定', '舊鍵', '武器 WEAPON', '飛行 FLIGHT', '自動暫停']) {
       expect(html).toContain(text);
     }
   });

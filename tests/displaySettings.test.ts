@@ -7,7 +7,7 @@ import {
   MFD_ZOOM_KEY,
   clampDisplaySettings,
   cockpitEmissiveChannel,
-  cockpitLightRig,
+  cockpitLightRig, cockpitMaterialLiftApplies,
   isMfdZoomKey,
   liftCockpitChannel,
   loadDisplaySettings,
@@ -124,6 +124,21 @@ describe('cockpit material lift', () => {
     expect(liftCockpitChannel(1, rig.colorLift)).toBe(1);
     expect(liftCockpitChannel(0, rig.colorLift)).toBe(0);
     expect(liftCockpitChannel(Number.NaN, rig.colorLift)).toBe(0);
+  });
+
+  it('default rig no longer washes the cockpit to light grey', () => {
+    // Playtest recording: arch/mirrors/HUD frame washed white at the
+    // old point 4.5 / ambient 0.96. Caps keep the rebalance honest.
+    expect(rig.point).toBeLessThan(2.6);
+    expect(rig.ambient).toBeLessThan(0.65);
+    expect(rig.emissiveCap).toBeLessThanOrEqual(0.04);
+  });
+
+  it('light materials (steel/placard/mirror) skip the lift', () => {
+    expect(cockpitMaterialLiftApplies(0.015, 0.015, 0.019)).toBe(true); // panel
+    expect(cockpitMaterialLiftApplies(0.25, 0.29, 0.31)).toBe(false); // steel
+    expect(cockpitMaterialLiftApplies(0.58, 0.55, 0.46)).toBe(false); // placard
+    expect(cockpitMaterialLiftApplies(Number.NaN, 0, 0)).toBe(false);
   });
 
   it('backlight emissive is capped so light parts do not glow', () => {

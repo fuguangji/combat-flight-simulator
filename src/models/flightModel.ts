@@ -164,10 +164,12 @@ const INTERIOR_NODE = /^(seat_|instrument_panel|mfd_|hud_glass|console_|control_
  * while forcing DoubleSide — two 0.52 layers ≈ 77% tint over the MFDs.
  *
  * From the pilot's seat real glass is nearly invisible; the physical
- * cockpit asset already provides the canopy frame.  So first-person
- * keeps a single faint layer (FrontSide: the eye is outside the
- * bubble, the visible surface is its exterior) at most this opacity.
- * External / AI views never take this path and keep the authored tint.
+ * cockpit asset already provides the canopy frame.  A faint-layer cap
+ * (0.06) still left a visible translucent wedge over the MFDs in the
+ * 2026-12-19 playtest recording, so first-person now hides the glass
+ * mesh outright.  External / AI views never take this path and keep
+ * the authored tint.  The opacity helper stays as the documented cap
+ * for any future faint-glass path.
  */
 export const FIRST_PERSON_CANOPY_OPACITY = 0.06;
 
@@ -226,22 +228,11 @@ export class RealisticFlightModel {
           if (INTERIOR_NODE.test(object.name)) object.visible = false;
           const mesh = object as THREE.Mesh;
           if (mesh.isMesh && object.name === 'anim_canopy') {
-            // Glass must not depth-block the physical cockpit behind it.
-            // Clone the material first: buffers are shared with the template.
-            mesh.material = Array.isArray(mesh.material)
-              ? mesh.material.map((m) => m.clone())
-              : mesh.material.clone();
-            mesh.userData.ownMaterial = true;
-            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const material of materials) {
-              material.transparent = true;
-              material.depthWrite = false;
-              // Single faint layer only: the bubble sits ahead/below the
-              // eye and projects over the panel/MFDs, so the authored
-              // 0.52 alpha (x2 with DoubleSide) buried the instruments.
-              material.opacity = firstPersonCanopyOpacity(material.opacity);
-              material.side = THREE.FrontSide;
-            }
+            // Hide the bubble outright: it sits ahead/below the eye and
+            // projects over the panel/MFDs; even the 0.06 faint cap left
+            // a visible translucent wedge in the playtest recording.
+            // The physical cockpit asset provides the canopy frame.
+            object.visible = false;
           }
         });
       }

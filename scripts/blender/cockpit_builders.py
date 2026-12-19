@@ -199,8 +199,16 @@ def _mats():
                               roughness=0.92),
         'steel': ml.material('cockpit_steel', '#8a9298', metallic=0.9,
                              roughness=0.34),
-        'frame': ml.material('cockpit_frame', '#3a4046', metallic=0.6,
-                             roughness=0.45),
+        # Darker than before: playtest recording showed the arch/HUD
+        # frame washed to thick light grey against the sky.
+        'frame': ml.material('cockpit_frame', '#22262b', metallic=0.5,
+                             roughness=0.5),
+        # Rear-view mirror face: near-black blue glass, never the pale
+        # steel that read as a blank white block in the recording.
+        'mirror': ml.material('cockpit_mirror_glass', '#10161d',
+                              metallic=0.85, roughness=0.12),
+        'compass': ml.material('cockpit_compass_face', '#1d2a38',
+                               metallic=0.2, roughness=0.35),
         'seat': ml.material('cockpit_seat_fabric', '#3d4a3a', metallic=0.0,
                             roughness=0.95),
         'seat_dark': ml.material('cockpit_seat_dark', '#2c362c', metallic=0.0,
@@ -302,7 +310,7 @@ def _panel(coll, m):
                                       (-0.14, -0.20), (-0.14, 0.20))):
             bars.append(cyl(coll, f'cockpit_mfd_screw_{tag}_{i}',
                             [0.738, 0.50 + dy, cz + dz], 0.006, 0.008,
-                            m['steel'], axis='x', vertices=6))
+                            m['mirror'], axis='x', vertices=6))
         # Softkey bumps: row under the glass + outboard rail behind the
         # runtime softkey column (keys float at x=0.72, rail front x=0.76).
         for i in range(5):
@@ -318,18 +326,20 @@ def _panel(coll, m):
 
 def _hud(coll, m):
     """HUD combiner glass + frame + projector on the glareshield."""
-    # Glass: x~0.72, y 0.78..1.08, slight forward rake at the top.
-    box(coll, 'cockpit_hud_glass', [0.72, 0.93, 0], [0.008, 0.30, 0.34],
+    # Glass: x~0.72, y 0.79..1.03, slight forward rake at the top.
+    # Slimmer than the first cut: the recording showed a thick grey
+    # rectangle dominating the centre view, unlike a real combiner.
+    # No top bar (frameless top edge, common on real HUDs); posts and
+    # bottom bar are thin dark tubes.
+    box(coll, 'cockpit_hud_glass', [0.72, 0.91, 0], [0.006, 0.24, 0.28],
         m['hud_glass'], pitch=-0.08)
     for side, tag in ((-1, 'l'), (1, 'r')):
-        tube(coll, f'cockpit_hud_post_{tag}', [0.708, 0.78, side * 0.175],
-             [0.732, 1.08, side * 0.175], 0.011, m['frame'], vertices=8)
-        box(coll, f'cockpit_hud_mount_{tag}', [0.74, 0.76, side * 0.16],
-            [0.16, 0.05, 0.04], m['frame'])
-    tube(coll, 'cockpit_hud_top_bar', [0.732, 1.08, -0.175],
-         [0.732, 1.08, 0.175], 0.011, m['frame'], vertices=8)
-    tube(coll, 'cockpit_hud_bottom_bar', [0.708, 0.78, -0.175],
-         [0.708, 0.78, 0.175], 0.011, m['frame'], vertices=8)
+        tube(coll, f'cockpit_hud_post_{tag}', [0.708, 0.79, side * 0.145],
+             [0.728, 1.03, side * 0.145], 0.0055, m['frame'], vertices=8)
+        box(coll, f'cockpit_hud_mount_{tag}', [0.74, 0.765, side * 0.135],
+            [0.12, 0.035, 0.03], m['frame'])
+    tube(coll, 'cockpit_hud_bottom_bar', [0.708, 0.79, -0.145],
+         [0.708, 0.79, 0.145], 0.0055, m['frame'], vertices=8)
     # Projector housing sitting on the glareshield (top y=0.78).
     projector = box(coll, 'cockpit_hud_projector', [0.94, 0.80, 0],
                     [0.24, 0.045, 0.26], m['panel'])
@@ -344,11 +354,25 @@ def _hud(coll, m):
             box(coll, f'cockpit_hud_vent_{tag}_{i}',
                 [0.88 + i * 0.06, 0.80, side * 0.132], [0.03, 0.02, 0.006],
                 m['black'])
-    # Standby compass left of the projector, clear of the centre sightline.
-    sphere(coll, 'cockpit_compass', [0.84, 0.815, -0.38], (0.045, 0.045, 0.045),
-           m['black'], segments=10, rings=7)
-    box(coll, 'cockpit_compass_mount', [0.84, 0.775, -0.38],
-        [0.05, 0.03, 0.05], m['frame'])
+    # Standby compass left of the projector, clear of the centre
+    # sightline.  Was a plain black sphere (r=0.045) that read as an
+    # unexplained black ball on the glareshield in the recording;
+    # now smaller, in a housing, with a pale equator band and
+    # cardinal ticks so it reads as a compass ball.
+    sphere(coll, 'cockpit_compass', [0.84, 0.812, -0.38],
+           (0.033, 0.033, 0.033), m['compass'], segments=14, rings=10)
+    torus(coll, 'cockpit_compass_band', [0.84, 0.812, -0.38], 0.0335,
+          0.0035, m['placard'], axis='y', major_segments=20,
+          minor_segments=6)
+    for i, (dx, dz) in enumerate(((0.033, 0), (-0.033, 0),
+                                  (0, 0.033), (0, -0.033))):
+        box(coll, f'cockpit_compass_tick_{i}',
+            [0.84 + dx, 0.812, -0.38 + dz], [0.008, 0.014, 0.008],
+            m['placard'])
+    cyl(coll, 'cockpit_compass_housing', [0.84, 0.782, -0.38], 0.038,
+        0.02, m['frame'], axis='y', vertices=14)
+    box(coll, 'cockpit_compass_mount', [0.84, 0.768, -0.38],
+        [0.05, 0.016, 0.05], m['frame'])
 
 
 def _consoles(coll, m):
@@ -533,8 +557,8 @@ def _canopy_frame(coll, m):
             radial = Vector((0, -tangent.z, tangent.y)).normalized()
             if radial.y < 0:
                 radial = -radial
-            for dx, dr in ((-0.026, -0.026), (0.026, -0.026),
-                           (0.026, 0.026), (-0.026, 0.026)):
+            for dx, dr in ((-0.017, -0.017), (0.017, -0.017),
+                           (0.017, 0.017), (-0.017, 0.017)):
                 verts.append(B(point + Vector((dx, 0, 0)) + radial * dr))
         for i in range(len(stations) - 1):
             for k in range(4):
@@ -554,11 +578,11 @@ def _canopy_frame(coll, m):
         # Sill rail + upper side rail joining the arches.
         parts.append(tube(coll, f'cockpit_canopy_sill_{tag}',
                           [1.0, 0.58, side * 0.84], [-1.25, 0.56, side * 0.86],
-                          0.03, m['frame'], vertices=8))
+                          0.02, m['frame'], vertices=8))
         # Windscreen post from the glareshield corner up to the front arch.
         post_top = front[2] if side < 0 else front[14]
         parts.append(tube(coll, f'cockpit_windscreen_post_{tag}',
-                          [0.88, 0.74, side * 0.60], post_top, 0.024,
+                          [0.88, 0.74, side * 0.60], post_top, 0.016,
                           m['frame'], vertices=8))
         # Canopy latch handle on the sill.
         parts.append(box(coll, f'cockpit_canopy_latch_{tag}',
@@ -569,9 +593,9 @@ def _canopy_frame(coll, m):
                           [0.98, 1.36, side * 0.34], [0.96, 1.30, side * 0.38],
                           0.01, m['frame'], vertices=6))
         parts.append(box(coll, f'cockpit_mirror_{tag}', [0.96, 1.29, side * 0.38],
-                         [0.03, 0.09, 0.16], m['frame'], yaw=-side * 0.3))
+                         [0.025, 0.075, 0.135], m['frame'], yaw=-side * 0.3))
         parts.append(box(coll, f'cockpit_mirror_glass_{tag}',
-                         [0.942, 1.29, side * 0.38], [0.008, 0.07, 0.14],
+                         [0.945, 1.29, side * 0.38], [0.008, 0.06, 0.12],
                          m['steel'], yaw=-side * 0.3))
     for part in parts:
         ml.parent_to(part, frame)

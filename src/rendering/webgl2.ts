@@ -131,7 +131,25 @@ out vec4 outColor;
 void main() {
   vec3 n = normalize(vNrm);
   vec3 l = vec3(0.50508, 0.80812, 0.30305);
-  vec3 base = mix(vec3(0.55, 0.56, 0.60), vec3(0.70, 0.62, 0.50), vTint);
+  // City blocks: per-instance facade palette (brick / sand / slate /
+  // pale concrete / terracotta) instead of one grey ramp, darker
+  // red-brown roofs, and window bands on the walls — the playtest
+  // recording showed a flat grey block field against the coast.
+  vec3 base = vTint < 0.2 ? vec3(0.52, 0.34, 0.26)
+    : vTint < 0.4 ? vec3(0.66, 0.56, 0.40)
+    : vTint < 0.6 ? vec3(0.38, 0.44, 0.52)
+    : vTint < 0.8 ? vec3(0.62, 0.60, 0.54)
+    : vec3(0.58, 0.40, 0.30);
+  base *= 0.82 + 0.36 * fract(vTint * 7.31);
+  if (vKind < 0.5) {
+    vec3 wp0 = vRel + uCamPos.xyz;
+    if (n.y > 0.5) {
+      base = mix(vec3(0.36, 0.24, 0.19), vec3(0.30, 0.30, 0.32), step(0.5, fract(vTint * 3.7)));
+    } else {
+      float win = step(abs(fract(wp0.y / 11.0) - 0.5), 0.16);
+      base = mix(base, vec3(0.13, 0.18, 0.24), win * 0.55);
+    }
+  }
   if (vKind > 0.5) {
     vec3 wp = vRel + uCamPos.xyz;
     if (vKind < 1.5) {

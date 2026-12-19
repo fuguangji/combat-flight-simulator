@@ -74,9 +74,9 @@ vec3 shadeGroundTerrain(vec2 w, vec2 rel, float camY) {
   float tint = tHash(floor(w / 1000.0));
   float tex = mix(tNoise(w * 0.01), 0.5, smoothstep(1500.0, 6000.0, dist));
 
-  vec3 plain = mix(vec3(0.15, 0.25, 0.13), vec3(0.27, 0.34, 0.18), tint);
+  vec3 plain = mix(vec3(0.10, 0.28, 0.09), vec3(0.22, 0.40, 0.14), tint);
   vec3 desertC = mix(vec3(0.62, 0.54, 0.36), vec3(0.70, 0.60, 0.40), tint);
-  vec3 forestC = vec3(0.06, 0.16, 0.07) * (0.75 + 0.5 * tex);
+  vec3 forestC = vec3(0.03, 0.19, 0.05) * (0.75 + 0.5 * tex);
   float desertW = (1.0 - smoothstep(0.26, 0.38, m)) * (1.0 - smoothstep(300.0, 600.0, h));
   float forestW = smoothstep(0.5, 0.62, m) * (1.0 - smoothstep(600.0, 900.0, h)) * (1.0 - smoothstep(0.7, 1.3, slope));
   vec3 land = mix(plain, desertC, desertW);
@@ -172,9 +172,9 @@ fn shadeGroundTerrain(w: vec2<f32>, rel: vec2<f32>, camY: f32) -> vec3<f32> {
   let tint = tHash(floor(w / 1000.0));
   let tex = mix(tNoise(w * 0.01), 0.5, smoothstep(1500.0, 6000.0, dist));
 
-  let plain = mix(vec3<f32>(0.15, 0.25, 0.13), vec3<f32>(0.27, 0.34, 0.18), tint);
+  let plain = mix(vec3<f32>(0.10, 0.28, 0.09), vec3<f32>(0.22, 0.40, 0.14), tint);
   let desertC = mix(vec3<f32>(0.62, 0.54, 0.36), vec3<f32>(0.70, 0.60, 0.40), tint);
-  let forestC = vec3<f32>(0.06, 0.16, 0.07) * (0.75 + 0.5 * tex);
+  let forestC = vec3<f32>(0.03, 0.19, 0.05) * (0.75 + 0.5 * tex);
   let desertW = (1.0 - smoothstep(0.26, 0.38, m)) * (1.0 - smoothstep(300.0, 600.0, h));
   let forestW = smoothstep(0.5, 0.62, m) * (1.0 - smoothstep(600.0, 900.0, h)) * (1.0 - smoothstep(0.7, 1.3, slope));
   var land = mix(plain, desertC, desertW);

@@ -509,6 +509,12 @@ export class ArcadeProjectileSystem {
 
   private toggleKeymapOverlay(): void {
     this.keymapOverlay.hidden = !this.keymapOverlay.hidden;
+    // main.ts listens: opening help mid-flight pauses the sim (the
+    // 2026-12-19 recording read help for ~45 s while the jet descended
+    // into the ground), closing resumes only if help caused the pause.
+    window.dispatchEvent(new CustomEvent('cfs:keymap-overlay', {
+      detail: { open: !this.keymapOverlay.hidden },
+    }));
   }
 
   /** Live contacts adapted for the pure weapon-flow logic. */

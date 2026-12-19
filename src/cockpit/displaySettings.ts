@@ -152,15 +152,19 @@ export interface CockpitLightRig {
 
 export function cockpitLightRig(cockpitBrightness: number): CockpitLightRig {
   const b = level(cockpitBrightness, DISPLAY_SETTING_RANGES.cockpitBrightness);
+  // 錄影回饋（2026-12-19）：上一輪補光過頭，座艙框/後視鏡/HUD 框整片
+  // 洗成淺灰白（point 4.5 在 0.8 m 處衰減後仍約 7 倍輻照）。本輪把
+  // ambient/point/emissive 砍約半、colorLift 收斂，預設仍明顯亮於舊版
+  // （exposure/hemisphere 高於舊基準、面板提亮 >2 倍），但不再洗白；
+  // 想要更亮仍可把滑桿拉到 2.2。
   return {
-    exposure: 1.05 + 0.18 * b,
-    hemisphere: 1.7 * (0.75 + 0.35 * b),
-    ambient: 0.62 * b,
-    point: 2.9 * b,
-    colorLift: 1 + 1.1 * b,
-    // 儀表背光第二輪加強：係數與封頂都上調，暗面板在夜間也讀得到。
-    emissiveFactor: 0.27 * b,
-    emissiveCap: 0.06,
+    exposure: 1.02 + 0.1 * b,
+    hemisphere: 1.7 * (0.82 + 0.18 * b),
+    ambient: 0.34 * b,
+    point: 1.45 * b,
+    colorLift: 1 + 0.7 * b,
+    emissiveFactor: 0.15 * b,
+    emissiveCap: 0.04,
     metalnessScale: 1 - 0.65 * Math.min(1, b),
   };
 }
@@ -173,6 +177,12 @@ export function liftCockpitChannel(channel: number, colorLift: number): number {
   const c = Number.isFinite(channel) ? Math.max(0, Math.min(1, channel)) : 0;
   const lift = Number.isFinite(colorLift) ? Math.max(1, colorLift) : 1;
   return 1 - Math.pow(1 - c, lift);
+}
+
+/** 原始材質是否需要提亮：淺色件（鋼件/標牌/後視鏡）提亮只會洗白，保留原色。 */
+export function cockpitMaterialLiftApplies(r: number, g: number, b: number): boolean {
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return Number.isFinite(lum) && lum < 0.16;
 }
 
 /** 背光 emissive 單通道：提亮後色彩 × 係數，並以 cap 封頂。 */

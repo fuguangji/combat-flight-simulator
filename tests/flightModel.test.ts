@@ -192,14 +192,10 @@ describe('RealisticFlightModel swap (D3)', () => {
     expect(model.root.getObjectByName('seat_base')!.visible).toBe(false);
     expect(model.root.getObjectByName('instrument_panel')!.visible).toBe(false);
     const canopy = model.root.getObjectByName('anim_canopy') as THREE.Mesh;
-    const material = canopy.material as THREE.MeshStandardMaterial;
-    expect(material.depthWrite).toBe(false);
-    // The bubble projects over the panel/MFDs from the eye point; the
-    // authored 0.52 alpha (doubled by DoubleSide) buried the centre
-    // instruments, so first-person keeps one faint FrontSide layer.
-    expect(material.opacity).toBeLessThanOrEqual(FIRST_PERSON_CANOPY_OPACITY);
-    expect(material.opacity).toBeLessThan(0.1);
-    expect(material.side).toBe(THREE.FrontSide);
+    // The bubble projects over the panel/MFDs from the eye point; even
+    // the 0.06 faint cap left a translucent wedge in the 2026-12-19
+    // playtest recording, so first-person hides the glass outright.
+    expect(canopy.visible).toBe(false);
     model.dispose();
   });
 

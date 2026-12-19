@@ -133,7 +133,23 @@ struct VOut {
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
   let n = normalize(in.nrm);
   let l = vec3<f32>(0.50508, 0.80812, 0.30305);
-  var base = mix(vec3<f32>(0.55, 0.56, 0.60), vec3<f32>(0.70, 0.62, 0.50), in.tint);
+  // City blocks: per-instance facade palette + roof colour + window
+  // bands (mirror of webgl2.ts OBJ_FS; keep the two in sync).
+  var base = select(vec3<f32>(0.58, 0.40, 0.30),
+    select(vec3<f32>(0.62, 0.60, 0.54),
+    select(vec3<f32>(0.38, 0.44, 0.52),
+    select(vec3<f32>(0.66, 0.56, 0.40), vec3<f32>(0.52, 0.34, 0.26), in.tint < 0.2),
+    in.tint < 0.4), in.tint < 0.6), in.tint < 0.8);
+  base = base * (0.82 + 0.36 * fract(in.tint * 7.31));
+  if (in.kind < 0.5) {
+    let wp0 = in.rel + g.camPos.xyz;
+    if (n.y > 0.5) {
+      base = mix(vec3<f32>(0.36, 0.24, 0.19), vec3<f32>(0.30, 0.30, 0.32), step(0.5, fract(in.tint * 3.7)));
+    } else {
+      let win = step(abs(fract(wp0.y / 11.0) - 0.5), 0.16);
+      base = mix(base, vec3<f32>(0.13, 0.18, 0.24), win * 0.55);
+    }
+  }
   if (in.kind > 0.5) {
     let wp = in.rel + g.camPos.xyz;
     if (in.kind < 1.5) {

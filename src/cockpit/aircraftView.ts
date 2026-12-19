@@ -18,7 +18,7 @@ import {
   EFFECTS_QUALITY_PRESETS, contrailParameters, loadEffectsQuality,
 } from '../rendering/effectsModel';
 import {
-  DISPLAY_SETTINGS_EVENT, cockpitEmissiveChannel, cockpitLightRig,
+  DISPLAY_SETTINGS_EVENT, cockpitEmissiveChannel, cockpitLightRig, cockpitMaterialLiftApplies,
   displaySettingsFromEvent, liftCockpitChannel, loadDisplaySettings,
   type DisplaySettings,
 } from './displaySettings';
@@ -172,6 +172,16 @@ export class AircraftView {
           emissiveIntensity: std.emissiveIntensity,
           metalness: std.metalness,
         }) as { color: THREE.Color; emissive: THREE.Color; emissiveIntensity: number; metalness: number };
+        // 淺色件（鋼件/標牌/後視鏡面）不提亮、不加背光：錄影中它們被
+        // 洗成空白白塊；只壓金屬度讓它吃得到一點補光即可。
+        if (!cockpitMaterialLiftApplies(orig.color.r, orig.color.g, orig.color.b)) {
+          std.color.copy(orig.color);
+          std.emissive.copy(orig.emissive);
+          std.emissiveIntensity = orig.emissiveIntensity;
+          std.metalness = orig.metalness * rig.metalnessScale;
+          std.needsUpdate = true;
+          continue;
+        }
         std.color.setRGB(
           liftCockpitChannel(orig.color.r, rig.colorLift),
           liftCockpitChannel(orig.color.g, rig.colorLift),
@@ -237,13 +247,11 @@ export class AircraftView {
           material.needsUpdate = true;
         }
         // Procedural canopy fallback (before the airframe glTF swaps in):
-        // the eye sits inside this sphere, so DoubleSide blends two
-        // layers over the panel — keep it faint and depth-free like the
-        // glTF canopy (see firstPersonCanopyOpacity in flightModel.ts).
+        // hide the glass outright from the pilot's eye — even a faint
+        // layer projects a visible translucent wedge over the panel/MFDs
+        // (錄影 still_70 右半). The physical cockpit frame stays.
         if (mesh.name.toLowerCase().includes('canopy') && material.transparent) {
-          material.opacity = Math.min(material.opacity, 0.05);
-          material.depthWrite = false;
-          material.needsUpdate = true;
+          mesh.visible = false;
         }
       }
     });
@@ -546,7 +554,7 @@ export class AircraftView {
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const material of materials) {
             material.transparent = true;
-            material.opacity = Math.min(material.opacity, 0.1);
+            material.opacity = Math.min(material.opacity, 0.05);
             material.depthWrite = false;
             material.needsUpdate = true;
           }

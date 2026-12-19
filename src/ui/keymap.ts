@@ -306,7 +306,7 @@ export function keymapOverlayHtml(bindings: readonly KeyBinding[] = KEYMAP): str
     + `style="max-width:min(680px,92vw);max-height:88vh;overflow:auto;background:rgba(4,18,10,.94);color:#d9f7e1;`
     + `border:1px solid rgba(125,255,154,.45);border-radius:10px;padding:18px 22px;font:14px/1.5 system-ui,sans-serif">`
     + `<h2 class="cfs-keymap-title" style="margin:0 0 4px;font-size:18px">按鍵說明 KEYMAP</h2>`
-    + `<div class="cfs-keymap-desc" style="opacity:.8;font-size:13px">左手集中佈局：Space 發射 · T 鎖定 · Q 切彈 · \` 機炮/飛彈 · Shift 機炮 · X/Z 反制。舊鍵（F、Tab、G…）仍可用。按 ? 或 F1 關閉。</div>`
+    + `<div class="cfs-keymap-desc" style="opacity:.8;font-size:13px">左手集中佈局：Space 發射 · T 鎖定 · Q 切彈 · \` 機炮/飛彈 · Shift 機炮 · X/Z 反制。舊鍵（F、Tab、G…）仍可用。按 ? 或 F1 關閉。飛行中開啟說明會自動暫停，關閉後恢復。</div>`
     + `${sections}</div>`;
 }
 
@@ -320,7 +320,10 @@ export function createKeymapOverlay(bindings: readonly KeyBinding[] = KEYMAP): H
     + 'justify-content:center;background:rgba(0,0,0,.45);pointer-events:auto';
   overlay.innerHTML = keymapOverlayHtml(bindings);
   overlay.addEventListener('click', (event) => {
-    if (event.target === overlay) overlay.hidden = true;
+    if (event.target === overlay) {
+      overlay.hidden = true;
+      window.dispatchEvent(new CustomEvent('cfs:keymap-overlay', { detail: { open: false } }));
+    }
   });
   return overlay;
 }
