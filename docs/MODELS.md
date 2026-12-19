@@ -75,6 +75,8 @@
 | `scripts/blender/build_flagships.py` | 旗艦 builder＋D2 參數化機隊 builder（`FLEET_SPECS` 逐型參數表）＋匯出 |
 | `scripts/blender/store_builders.py` | D4 參數化掛載物 builder（`MISSILE_SPECS`／莢艙／`CANNON_SPECS`） |
 | `scripts/blender/scene_builders.py` | D5 場景 builder（機場／航艦／地面陣地／地形道具，`--only`/`--render`） |
+| `scripts/blender/effects_builders.py` | D6 特效 builder（fx-plume 羽流＋馬赫盤、fx-explosion 火球/衝擊波/煙/碎片，`--only`/`--render`） |
+| `src/rendering/effectsModel.ts` | D6 特效純邏輯：品質分級、羽流/尾煙/爆炸/誘餌/尾跡參數映射、粒子池 |
 | `src/world/worldScene.ts` | D5 場景層：地形 patch、場景 glTF 放置/LOD、道具散佈、地面目標模型 |
 | `scripts/blender/render_previews.py` | Cycles CPU 工作室渲染（多角度預覽圖，QA 用） |
 | `public/models/<id>.gltf` | 交付資產：自包含文字 glTF（base64 內嵌 buffer/紋理） |
@@ -125,7 +127,7 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
 
 - 戰機 ≤ 450 KB、≤ 12,000 三角面；掛載物 ≤ 250 KB、≤ 6,000 面
   （D2 收緊：旗艦重建後 Crotalus-21 346 KB、Umbra-35 305 KB）。
-- 寫實資產總量 ≤ 11.0 MB（D5 實際約 10.50 MB／57 件：D4 的
+- 寫實資產總量 ≤ 11.4 MB（D6 實際約 10.65 MB／59 件；D5 約 10.50 MB／57 件：D4 的
   9.03 MB／53 件＋4 件場景資產約 1.47 MB；場景件預算機場/航艦
   ≤600 KB/28,000 面、地面陣地/道具 ≤350 KB/14,000 面）。載入是
   逐模型 lazy async-swap，只有正在看的圖鑑/機庫條目、實際掛載的
@@ -279,7 +281,39 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   跑道邊燈間距 150 m（體積取捨）；未瀏覽器目視驗證，貼合/光照/
   效能需實機確認。
 
-## 8. 後續階段路線圖
+## 8. D6 成果（尾焰／尾煙／爆炸特效細化）
+
+- Blender 特效資產 2 件（`scripts/blender/effects_builders.py`，原點在
+  特效錨點、單位尺度、as-authored 載入後由特效碼縮放）：
+  `fx-plume`（69 KB/2,064 面：三層 lathe 羽流錐＋漸層貼圖、
+  `mach_disc_1..5` 間距遞增，原點在噴嘴出口、羽流往後延伸）、
+  `fx-explosion`（75 KB/2,712 面：`fireball` 雙殼噪聲球、
+  `shockwave` 水平扁環、`smoke_puff`、`debris` 四面體群）。
+- 後燃器羽流：玩家/AI 尾焰外層換 Blender 羽流（shared clone、
+  程序錐後備），`plumeParameters` 依油門/後燃器/高度/Mach 給
+  長度、寬度、核心色（橘→藍白）、馬赫盤數（僅後燃器）與不透明度，
+  對位 D3 `calibrateNozzles` 噴嘴位置。
+- 飛彈尾煙：`missileSmokeParameters` 依推力段分 boost（濃煙＋
+  發射煙霧爆發）/sustain（薄煙）/coast/滑翔（無煙，Anvilfall-20、
+  Driftwing-40 全程乾淨），馬達羽流錐掛 D4 `exhaust_anchor`，
+  煙粒子進共用池；尾跡線不透明度隨相位淡出。
+- 機炮曳光輝光＋炮口焰（首 45 ms）、爆炸 Blender 火球/衝擊波/
+  煙團/碎片（`explosionParameters` 相位曲線）＋煙柱/碎片粒子、
+  干擾絲 3D 擴散雲團與熱焰彈燃燒光球＋火花拖尾（取代 2D 標記，
+  `decoyVisualParameters`）、損傷煙火加 additive 火粒子（完整度
+  <25%）、翼尖渦流（高 G）/凝結尾跡（高空高速，
+  `contrailParameters`）。
+- 效能：單一共用 `ParticlePool`（SoA、覆寫最舊、容量上限、
+  一個 Points draw call）；特效品質分級 low/medium/high
+  （粒子預算 1200/4000/10000、羽流層數、馬赫盤、曳光/尾跡開關），
+  設定頁 AUTO/LOW/MEDIUM/HIGH 持久化（`cfs:effects-quality`）、
+  手機自動 low、即時廣播切換不重啟。
+- Cycles 預覽 `fx-plume-afterburner.png`/`fx-explosion.png` 存
+  goals files/ 並目視檢查。已知限制：未瀏覽器目視驗證，羽流
+  additive 疊加亮度、煙粒子大小與爆炸色調需實機確認；炮口焰
+  以彈丸首現位置近似炮口。
+
+## 9. 後續階段路線圖
 
 使用者 2026-12-19 追加：「繼續將地形、飛彈、尾焰等模型也全部使用
 Blender 細化」——後續階段據此擴充如下。
@@ -290,7 +324,7 @@ Blender 細化」——後續階段據此擴充如下。
 | D3 | ~~飛行整合：玩家機/僚機/AI 換 glTF、anim_* 分件、LOD~~ **已完成**（見第 5 節） | 飛行中動畫不壞、座艙互動不壞；載入失敗後備 |
 | D4 | ~~其餘 14 種飛彈＋4 種莢艙＋逐機型機炮 Blender 細化；飛行投射物與掛載模型換 glTF~~ **已完成**（見第 6 節） | 圖鑑/飛行掛載/投射物一致；尋標頭/鰭面/色帶細節 |
 | D5 | ~~地形/機場/航艦/場景物件 Blender 細化~~ **已完成**（見第 7 節） | 盲降/著艦判定不變；效能預算內；遠距 LOD |
-| D6 | 特效模型細化：尾焰/後燃器羽流（Blender 羽流幾何＋shader）、飛彈尾煙、機炮曳光、爆炸/煙火/損傷煙粒子、干擾絲/熱焰彈視覺 | 與物理/警告時序一致；粒子預算有上限；不遮擋 HUD |
+| D6 | ~~特效模型細化：尾焰/後燃器羽流、飛彈尾煙、機炮曳光、爆炸/煙火/損傷煙粒子、干擾絲/熱焰彈視覺~~ **已完成**（見第 8 節） | 與物理/警告時序一致；粒子預算有上限；不遮擋 HUD |
 | D7 | 駕駛艙寫實化：面板材質、磨損紋理、MFD 邊框、座椅/操縱桿/油門細節、sweep/fold/nozzle 動畫節點補齊 | 實體按鈕互動不變、標籤可讀 |
 
 每階段獨立提交推送、更新本文件與計畫檔；不一次假裝全部完成。

@@ -11,6 +11,9 @@ import type { Vec3 } from '../core/math';
 import type { Renderer } from '../rendering/Renderer';
 import { RealisticFlightModel, calibrateNozzles } from '../models/flightModel';
 import { WorldScene, type GroundSiteVisual } from '../world/worldScene';
+import {
+  EFFECTS_QUALITY_PRESETS, contrailParameters, loadEffectsQuality,
+} from '../rendering/effectsModel';
 
 /**
  * Renders the editor-authored aircraft hierarchy around the pilot's actual eye point.
@@ -40,6 +43,9 @@ export class AircraftView {
   private lastLoadout: { equipment: { id: string; color: string }; mount: RuntimeMount; count: number } | null = null;
   private damageFraction = 1;
   private damageSmoke: THREE.Points | null = null;
+  private damageFire: THREE.Points | null = null;
+  private contrailPoints: THREE.Points | null = null;
+  private contrailAge = 0;
   private controller: AircraftModelController | null = null;
   private playerExhaust: AircraftExhaustEffect | null = null;
   private crashEffect: AircraftCrashEffect | null = null;
@@ -521,14 +527,67 @@ export class AircraftView {
     this.damageSmoke.frustumCulled = false;
     this.damageSmoke.visible = false;
     this.model.add(this.damageSmoke);
+    // D6: additive fire particles inside the smoke when critical.
+    const fireCount = 46;
+    const firePositions = new Float32Array(fireCount * 3);
+    for (let i = 0; i < fireCount; i++) firePositions.set([-0.9 - i * 0.09, 0.42, 0], i * 3);
+    const fireGeometry = new THREE.BufferGeometry();
+    fireGeometry.setAttribute('position', new THREE.BufferAttribute(firePositions, 3));
+    this.damageFire = new THREE.Points(fireGeometry, new THREE.PointsMaterial({
+      color: 0xff8a3c, size: 0.42, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+    }));
+    this.damageFire.name = 'damage-fire';
+    this.damageFire.frustumCulled = false;
+    this.damageFire.visible = false;
+    this.model.add(this.damageFire);
+    // D6: wingtip vortex / condensation trails (two point streams).
+    const trailCount = 160;
+    const trailPositions = new Float32Array(trailCount * 3);
+    for (let i = 0; i < trailCount; i++) {
+      const side = i % 2 === 0 ? -4.3 : 4.3;
+      trailPositions.set([-0.6 - Math.floor(i / 2) * 0.35, 0.15, side], i * 3);
+    }
+    const trailGeometry = new THREE.BufferGeometry();
+    trailGeometry.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+    this.contrailPoints = new THREE.Points(trailGeometry, new THREE.PointsMaterial({
+      color: 0xeaf4ff, size: 0.34, transparent: true, opacity: 0,
+      depthWrite: false, sizeAttenuation: true,
+    }));
+    this.contrailPoints.name = 'wingtip-contrail';
+    this.contrailPoints.frustumCulled = false;
+    this.contrailPoints.visible = false;
+    this.model.add(this.contrailPoints);
   }
 
   private updateDamageSmoke(deltaSeconds: number): void {
+    this.updateContrail(deltaSeconds);
     const smoke = this.damageSmoke;
     if (!smoke) return;
     const fraction = this.damageFraction;
     const active = fraction < 0.5 && !(this.playerSnapshot?.crashed);
     smoke.visible = active;
+    if (this.damageFire) {
+      const fireActive = active && fraction < 0.25;
+      this.damageFire.visible = fireActive;
+      if (fireActive) {
+        const fireMaterial = this.damageFire.material as THREE.PointsMaterial;
+        fireMaterial.opacity = 0.55 + Math.sin(performance.now() * 0.03) * 0.18;
+        const fireAttr = this.damageFire.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const fireArray = fireAttr.array as Float32Array;
+        const fireDrift = Math.max(2, (this.playerSnapshot?.airspeed ?? 60) * 0.55) * deltaSeconds;
+        for (let i = 0; i < fireAttr.count; i++) {
+          fireArray[i * 3] -= fireDrift;
+          fireArray[i * 3 + 1] += deltaSeconds * 0.8;
+          if (fireArray[i * 3] < -5.5) {
+            fireArray[i * 3] = -0.8 - Math.random() * 0.5;
+            fireArray[i * 3 + 1] = 0.35 + Math.random() * 0.2;
+            fireArray[i * 3 + 2] = (Math.random() - 0.5) * 0.45;
+          }
+        }
+        fireAttr.needsUpdate = true;
+      }
+    }
     if (!active) return;
     const material = smoke.material as THREE.PointsMaterial;
     // Medium damage: grey smoke; critical: darker with fire tint.
@@ -545,6 +604,37 @@ export class AircraftView {
         array[i * 3] = -0.8 - Math.random() * 0.6;
         array[i * 3 + 1] = 0.4 + Math.random() * 0.25;
         array[i * 3 + 2] = (Math.random() - 0.5) * 0.5;
+      }
+    }
+    attribute.needsUpdate = true;
+  }
+
+  /** D6 wingtip vortex (high-G) + condensation trail (high altitude). */
+  private updateContrail(deltaSeconds: number): void {
+    const points = this.contrailPoints;
+    const snap = this.playerSnapshot;
+    if (!points || !snap || snap.crashed) return;
+    const preset = EFFECTS_QUALITY_PRESETS[loadEffectsQuality()];
+    const params = contrailParameters({
+      altitudeM: snap.altitude, mach: snap.mach, loadFactor: snap.loadFactor,
+    });
+    const strength = Math.max(params.wingtipVortex, params.contrail) * preset.contrail;
+    points.visible = strength > 0.04 && !snap.landed;
+    if (!points.visible) return;
+    const material = points.material as THREE.PointsMaterial;
+    material.opacity = strength * 0.5;
+    material.size = 0.26 + strength * 0.3;
+    this.contrailAge += deltaSeconds;
+    const attribute = points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const array = attribute.array as Float32Array;
+    const drift = Math.max(6, snap.airspeed * 0.9) * deltaSeconds;
+    for (let i = 0; i < attribute.count; i++) {
+      array[i * 3] -= drift;
+      array[i * 3 + 1] += deltaSeconds * (params.contrail > params.wingtipVortex ? 0.12 : -0.25);
+      if (array[i * 3] < -30) {
+        array[i * 3] = -0.6;
+        array[i * 3 + 1] = 0.15 + (Math.random() - 0.5) * 0.12;
+        array[i * 3 + 2] = (i % 2 === 0 ? -4.3 : 4.3) + (Math.random() - 0.5) * 0.15;
       }
     }
     attribute.needsUpdate = true;
@@ -568,5 +658,8 @@ export class AircraftView {
     });
     this.model = null;
     this.controller = null;
+    this.damageSmoke = null;
+    this.damageFire = null;
+    this.contrailPoints = null;
   }
 }

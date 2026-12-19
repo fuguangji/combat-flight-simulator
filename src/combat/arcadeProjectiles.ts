@@ -2014,6 +2014,7 @@ export class ArcadeProjectileSystem {
       this.simulation.bullets,
       this.simulation.impacts,
       mode === 'flying' || mode === 'crashed',
+      this.simulation.decoys,
     );
     this.resizeAndDraw(mode, now);
     if (now - this.lastUiTime > 150) this.updatePanel(false);
@@ -2092,24 +2093,8 @@ export class ArcadeProjectileSystem {
       ctx.restore();
     }
 
-    for (const decoy of this.simulation.decoys) {
-      const point = this.project(decoy.position, camera, w, h);
-      if (!point || point.x < -20 || point.x > w + 20 || point.y < -20 || point.y > h + 20) continue;
-      ctx.save();
-      if (decoy.kind === 'flare') {
-        ctx.fillStyle = '#ffb36b';
-        ctx.shadowColor = '#ff8a3c';
-        ctx.shadowBlur = 12;
-        ctx.beginPath(); ctx.arc(point.x, point.y, 3.5, 0, Math.PI * 2); ctx.fill();
-      } else {
-        ctx.fillStyle = 'rgba(200,215,225,.8)';
-        for (let k = 0; k < 5; k++) {
-          ctx.fillRect(point.x + Math.sin(decoy.id * 7 + k * 2.4) * 7, point.y + Math.cos(decoy.id * 5 + k * 1.9) * 5, 2, 2);
-        }
-      }
-      ctx.restore();
-    }
-
+    // Decoys render as 3D chaff clouds / burning flares in the
+    // projectile scene (D6); no 2D overlay markers.
     if (now < this.messageUntil) {
       ctx.save();
       ctx.textAlign = 'center';

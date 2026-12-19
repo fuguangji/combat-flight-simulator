@@ -34,6 +34,7 @@ import { EngineAudio } from './ui/engineAudio';
 import { EnvironmentAudio } from './ui/environmentAudio';
 import { CombatAudio } from './ui/combatAudio';
 import { emitSound, installAudioUnlock, loadAudioSettings, saveAudioSettings, type AudioSettings } from './ui/audioSettings';
+import { EFFECTS_QUALITY_KEY, loadEffectsQuality, saveEffectsQuality, type EffectsQuality } from './rendering/effectsModel';
 import {
   COCKPIT_CONTROL_COCKPIT_ID, TUTORIAL_CHAPTERS, Tutorial, chapterCheckpointCount, chapterSteps,
   migrateTutorialDoneIds, type TutorialFlag, type TutorialView,
@@ -819,6 +820,22 @@ async function boot(): Promise<void> {
   document.querySelector<HTMLInputElement>('[data-audio-muted]')?.addEventListener('change', (event) => {
     applyAudioSettings({ ...audioSettings, muted: (event.target as HTMLInputElement).checked });
   });
+  // D6 effects quality: persisted setting, broadcast so the exhaust /
+  // projectile scenes re-tier their particle budgets live.
+  const effectsQualitySelect = document.querySelector<HTMLSelectElement>('[data-effects-quality]');
+  if (effectsQualitySelect) {
+    const stored = window.localStorage.getItem(EFFECTS_QUALITY_KEY);
+    effectsQualitySelect.value = stored === 'low' || stored === 'medium' || stored === 'high' ? stored : 'auto';
+    effectsQualitySelect.addEventListener('change', () => {
+      const value = effectsQualitySelect.value;
+      if (value === 'low' || value === 'medium' || value === 'high') {
+        saveEffectsQuality(value as EffectsQuality);
+      } else {
+        window.localStorage.removeItem(EFFECTS_QUALITY_KEY);
+      }
+      window.dispatchEvent(new CustomEvent('cfs:effects-quality', { detail: { quality: loadEffectsQuality() } }));
+    });
+  }
   document.getElementById('btn-audio-test')?.addEventListener('click', () => {
     unlockAllAudio();
     emitSound('decision-height');

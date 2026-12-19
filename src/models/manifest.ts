@@ -31,7 +31,7 @@
  * and only render inside near-range LOD (see src/world/worldScene.ts);
  * a failed load keeps the shader block scenery, never a blank world.
  */
-export type RealisticModelKind = 'aircraft' | 'missile' | 'pod' | 'cannon' | 'scene';
+export type RealisticModelKind = 'aircraft' | 'missile' | 'pod' | 'cannon' | 'scene' | 'fx';
 
 export interface RealisticModelEntry {
   kind: RealisticModelKind;
@@ -145,6 +145,12 @@ export const REALISTIC_MODELS: readonly RealisticModelEntry[] = [
   scene('scene-carrier', 380, 600_000, 28_000),
   scene('scene-ground-site', 120, 350_000, 14_000),
   scene('scene-terrain-props', 60, 350_000, 14_000),
+  // D6 effect assets (scripts/blender/effects_builders.py): authored at
+  // unit scale with the origin on the effect anchor (fx-plume: nozzle
+  // exit, plume extending aft; fx-explosion: blast centre), loaded
+  // as-authored via loadSceneTemplate and scaled by the effects code.
+  { kind: 'fx', id: 'fx-plume', path: 'models/fx-plume.gltf', displayLength: 3, maxBytes: 250_000, maxTriangles: 6_000 },
+  { kind: 'fx', id: 'fx-explosion', path: 'models/fx-explosion.gltf', displayLength: 3.7, maxBytes: 250_000, maxTriangles: 6_000 },
 ];
 
 /**
@@ -156,11 +162,12 @@ export const REALISTIC_MODELS: readonly RealisticModelEntry[] = [
  * the guard rises to 11.0 MB.  Loading stays lazy: aircraft/stores load
  * per encyclopedia entry, carried store or launched missile, and the
  * scene pieces load once and only render inside near-range LOD around
- * the player, so this remains a repository/Pages size guard, not an
+ * the player, and the two D6 fx assets load once and are shared-cloned
+ * per nozzle/impact, so this remains a repository/Pages size guard, not an
  * initial-load cost; raising it further needs a stated reason in
  * docs/MODELS.md, not a silent bump.
  */
-export const REALISTIC_TOTAL_MAX_BYTES = 11_000_000;
+export const REALISTIC_TOTAL_MAX_BYTES = 11_400_000;
 
 export function realisticModelFor(kind: RealisticModelKind, id: string): RealisticModelEntry | undefined {
   return REALISTIC_MODELS.find((entry) => entry.kind === kind && entry.id === id);

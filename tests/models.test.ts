@@ -63,7 +63,8 @@ describe('realistic model manifest (batch D1–D5)', () => {
     expect(cannonIds).toEqual(Object.keys(CANNON_CATALOG).sort());
     // D5: + 4 scene set pieces (airport/carrier/ground-site/props).
     expect(REALISTIC_MODELS.filter((e) => e.kind === 'scene')).toHaveLength(4);
-    expect(REALISTIC_MODELS).toHaveLength(57);
+    expect(REALISTIC_MODELS.filter((e) => e.kind === 'fx')).toHaveLength(2);
+    expect(REALISTIC_MODELS).toHaveLength(59);
     expect(realisticModelFor('missile', 'emberfall09')).toBeDefined();
     expect(realisticModelFor('pod', 'ew-pod')).toBeDefined();
     expect(realisticModelFor('cannon', 'brontide-97')?.path)

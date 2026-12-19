@@ -125,6 +125,13 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 ## 變更紀錄
 
+### 批次 D6：尾焰／尾煙／爆炸特效 Blender 細化（2026-12-19）
+
+- **Blender 特效資產 2 件**（`scripts/blender/effects_builders.py`）：`fx-plume` 三層羽流錐＋5 個馬赫盤（漸層貼圖、emissive）、`fx-explosion` 火球（雙殼）＋衝擊波環＋煙團＋碎片；59 件模型全進 manifest，總量約 10.65 MB、預算 11.4 MB（lazy 載入、shared clone）。
+- **後燃器羽流**：玩家/AI 尾焰換 Blender 羽流幾何（程序錐後備），長度/寬度/顏色/馬赫盤數依油門、後燃器、高度、Mach 變化（`effectsModel.plumeParameters`），對位 D3 噴嘴校準。
+- **飛彈尾煙**：依推力段（boost 濃煙＋發射煙霧、sustain 薄煙、coast/滑翔無煙）粒子煙跡＋馬達羽流錐，對位 D4 `exhaust_anchor`；機炮曳光輝光＋炮口焰；爆炸火球/衝擊波/煙柱/碎片粒子；干擾絲 3D 雲團、熱焰彈燃燒光球＋火花拖尾（取代 2D 標記）；損傷火煙粒子、翼尖渦流/凝結尾跡。
+- **效能**：共用粒子池（單一 draw call、容量上限）、特效品質分級（設定頁 AUTO/LOW/MEDIUM/HIGH，手機自動降載、持久化、即時切換）。下一階段 D7 駕駛艙。詳見 [docs/MODELS.md](docs/MODELS.md)。
+
 ### 批次 D5：地形／機場／航艦／場景物件 Blender 細化（2026-12-19）
 
 - **場景資產 4 件**（`scripts/blender/scene_builders.py`）：機場複合體（跑道標線/邊燈/進近燈/PAPI、滑行道/停機坪、塔台、3 座弧頂機庫、航站、油庫、雷達站、車輛）、航艦（錐形艦體、甲板標線/攔阻索/彈射器/升降機、艦島、近防武器、尾跡）、地面防空陣地（雷達車、飛彈發射車×2、指揮方艙、土堤、偽裝網）、地形道具組（針葉/闊葉樹、岩石、灌木、風機）。57 件模型全數進 manifest，場景件 224–527 KB/件，總量約 10.50 MB、預算 11.0 MB（lazy 載入）。

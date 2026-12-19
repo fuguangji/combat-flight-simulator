@@ -87,7 +87,7 @@ describe('D5 world scene: manifest scene assets', () => {
     expect(budget('scene-ground-site')).toEqual(['models/scene-ground-site.gltf', 350_000, 14_000]);
     expect(budget('scene-terrain-props')).toEqual(['models/scene-terrain-props.gltf', 350_000, 14_000]);
     // Raised for the four lazy, near-LOD-only scene pieces (see manifest).
-    expect(REALISTIC_TOTAL_MAX_BYTES).toBe(11_000_000);
+    expect(REALISTIC_TOTAL_MAX_BYTES).toBe(11_400_000);
   });
 
   it('scene asset files exist, are self-contained and fit budgets', () => {

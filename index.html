@@ -70,6 +70,17 @@
             <label class="settings-audio-mute"><input type="checkbox" data-audio-muted /> 靜音 MUTE</label>
             <button type="button" class="ghost" id="btn-audio-test">試聽警告音 / TEST</button>
           </fieldset>
+          <fieldset class="settings-audio" aria-label="特效品質設定">
+            <legend>特效品質 / EFFECTS</legend>
+            <label>尾焰／尾煙／爆炸粒子
+              <select data-effects-quality>
+                <option value="auto">自動 AUTO（依裝置）</option>
+                <option value="low">低 LOW（手機省電）</option>
+                <option value="medium">中 MEDIUM</option>
+                <option value="high">高 HIGH</option>
+              </select>
+            </label>
+          </fieldset>
           <section id="howto">
           <table>
             <tr><th>↑ / ↓</th><td>俯仰（↓ = 拉桿，機頭抬起）</td></tr>
