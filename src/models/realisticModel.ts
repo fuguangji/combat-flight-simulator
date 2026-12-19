@@ -93,6 +93,40 @@ export function loadSceneTemplate(entry: RealisticModelEntry): Promise<THREE.Gro
   return pending;
 }
 
+const bodyCache = new Map<string, Promise<THREE.Group>>();
+
+/**
+ * Cached parsed template for the D7 cockpit asset, authored at true
+ * body scale with the origin on the aircraft body origin.  The only
+ * transform applied is the glTF -> body-frame rotation (scene.rotation.y
+ * = -PI/2, nose -Z -> +X forward, +X right -> +Z right); NO display-length
+ * scaling and NO centring — the cockpit must seat exactly around the
+ * layout.ts eye point and physical buttons, which never move.  Callers
+ * clone with cloneRealisticShared and add the clone to the body-frame
+ * model root; a rejected promise means "keep the procedural cockpit".
+ */
+export function loadBodyTemplate(entry: RealisticModelEntry): Promise<THREE.Group> {
+  const key = `${entry.kind}:${entry.id}`;
+  let pending = bodyCache.get(key);
+  if (!pending) {
+    loader ??= new GLTFLoader();
+    pending = Promise.resolve()
+      .then(() => loader!.loadAsync(modelUrl(entry)))
+      .then((gltf) => {
+        const scene = gltf.scene;
+        const oriented = new THREE.Group();
+        oriented.name = `body-template-${entry.id}`;
+        scene.rotation.y = -Math.PI / 2;
+        oriented.add(scene);
+        return oriented;
+      });
+    // A failed load must not poison the cache for the whole session.
+    pending.catch(() => bodyCache.delete(key));
+    bodyCache.set(key, pending);
+  }
+  return pending;
+}
+
 function cloneForUse(template: THREE.Group): THREE.Group {
   const clone = template.clone(true);
   clone.traverse((object) => {
@@ -183,6 +217,7 @@ export function cloneRealisticShared(template: THREE.Group): THREE.Group {
 export function clearRealisticModelCache(): void {
   cache.clear();
   sceneCache.clear();
+  bodyCache.clear();
 }
 
 /** Dispose geometry/materials under root, skipping shared-template meshes. */

@@ -76,6 +76,7 @@
 | `scripts/blender/store_builders.py` | D4 參數化掛載物 builder（`MISSILE_SPECS`／莢艙／`CANNON_SPECS`） |
 | `scripts/blender/scene_builders.py` | D5 場景 builder（機場／航艦／地面陣地／地形道具，`--only`/`--render`） |
 | `scripts/blender/effects_builders.py` | D6 特效 builder（fx-plume 羽流＋馬赫盤、fx-explosion 火球/衝擊波/煙/碎片，`--only`/`--render`） |
+| `scripts/blender/cockpit_builders.py` | D7 駕駛艙 builder（body 座標真實比例、對齊 layout.ts 版面） |
 | `src/rendering/effectsModel.ts` | D6 特效純邏輯：品質分級、羽流/尾煙/爆炸/誘餌/尾跡參數映射、粒子池 |
 | `src/world/worldScene.ts` | D5 場景層：地形 patch、場景 glTF 放置/LOD、道具散佈、地面目標模型 |
 | `scripts/blender/render_previews.py` | Cycles CPU 工作室渲染（多角度預覽圖，QA 用） |
@@ -100,7 +101,14 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   置中原點。
 - 動畫分件命名固定：`anim_canopy`、`anim_gear_nose/main_l/main_r`、
   `anim_aileron_l/r`、`anim_stab_l/r`、`anim_rudder_l/r`，且 origin
-  放在鉸鏈軸上，供後續飛行整合直接驅動。
+  放在鉸鏈軸上，供飛行整合直接驅動。D7 補齊
+  `anim_wing_sweep_l/r`（Foehn-4）、`anim_wing_fold_l/r`
+  （Pelagia-9/Vespa-18）、`anim_nozzle_l/r`（Aquila-22/Pallas-S
+  向量噴嘴），外翼段/副翼/圓標/翼尖燈/外側掛架 parent 到對應節點。
+- 駕駛艙資產（D7）例外：以 body 座標真實比例建模、原點在機體原點，
+  載入器（`loadBodyTemplate`）只旋轉不縮放不置中，精確對齊
+  `src/cockpit/layout.ts` 眼點與實體按鈕版面；節點 `cockpit_*`，
+  `cockpit_stick`/`cockpit_throttle` 為 pivot 節點由 runtime 驅動。
 - 材質命名 `<型號>_<用途>`（body/accent/dark/steel/nozzle/tire/seat/
   screen/nav_*），座艙玻璃共用 `canopy_glass`。
 
@@ -127,7 +135,9 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
 
 - 戰機 ≤ 450 KB、≤ 12,000 三角面；掛載物 ≤ 250 KB、≤ 6,000 面
   （D2 收緊：旗艦重建後 Crotalus-21 346 KB、Umbra-35 305 KB）。
-- 寫實資產總量 ≤ 11.4 MB（D6 實際約 10.65 MB／59 件；D5 約 10.50 MB／57 件：D4 的
+- 駕駛艙 ≤ 350 KB、≤ 14,000 三角面（D7 實際 287 KB／5,648 面）。
+- 寫實資產總量 ≤ 11.9 MB（D7 實際約 10.93 MB／60 件：D6 的 10.65 MB／59 件
+  ＋駕駛艙 0.29 MB；D5 約 10.50 MB／57 件：D4 的
   9.03 MB／53 件＋4 件場景資產約 1.47 MB；場景件預算機場/航艦
   ≤600 KB/28,000 面、地面陣地/道具 ≤350 KB/14,000 面）。載入是
   逐模型 lazy async-swap，只有正在看的圖鑑/機庫條目、實際掛載的
@@ -313,7 +323,33 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   additive 疊加亮度、煙粒子大小與爆炸色調需實機確認；炮口焰
   以彈丸首現位置近似炮口。
 
-## 9. 後續階段路線圖
+## 9. D7 成果（駕駛艙細化＋動畫節點補齊，批次 D 收尾）
+
+- Blender 駕駛艙資產 `cockpit`（`scripts/blender/cockpit_builders.py`，
+  287 KB／5,648 面／18 材質）：儀表板＋遮光罩＋警示燈列、MFD 殼與
+  邊框（玻璃區全開給 runtime MFD、軟鍵凸起）、側控台（256² 磨損
+  紋理）＋開關護蓋/斷路器、彈射座椅（座墊/靠背/頭枕/傘包/安全帶/
+  彈射拉環）、操縱桿、油門象限座、HUD 玻璃＋投影儀、座艙罩弓框/
+  側軌/後視鏡、踏板/地板/管線。以 body 座標真實比例建模、原點在
+  機體原點，`loadBodyTemplate` 只旋轉不縮放不置中，精確對齊
+  `layout.ts` 眼點與 31 顆實體按鈕版面（按鈕/hit proxy/標籤/LED
+  零變動）；載入成功才隱藏程序座艙零件與 runtime 油門可見網格
+  （proxy 保留），失敗保留程序座艙。`cockpit_stick` 隨 pitch/roll、
+  `cockpit_throttle` 隨油門驅動（`src/cockpit/cockpitAsset.ts` 純邏輯）。
+- 動畫節點補齊：Foehn-4 `anim_wing_sweep_l/r`（pivot 在既有後掠
+  整流罩）、Pelagia-9/Vespa-18 `anim_wing_fold_l/r`（折疊鉸鏈，
+  副翼 root 移到折疊線外）、Aquila-22/Pallas-S `anim_nozzle_l/r`
+  （向量噴嘴根部）；外翼段/副翼/圓標/翼尖燈/外側掛架 parent 到
+  對應節點，D3 前向相容映射正式生效。幾何驗證修正 sweep/fold
+  旋轉符號（sweep=1 翼尖向後、fold=1 翼尖向上，舊符號相反）。
+- Cycles 預覽 `cockpit-front-quarter.png`/`cockpit-pilot-view.png`/
+  `cockpit-side.png` 存 goals files/ 並目視檢查（飛行員視角：HUD
+  置中、遮光罩不遮視線、MFD 開口未遮、框架不進中央視野）。
+  已知限制：未瀏覽器目視，HUD 玻璃透明度、座艙與實體按鈕實際
+  遮擋、sweep/fold 大角度貼合需實機確認；座艙罩只有框架無玻璃
+  （玻璃由機身 anim_canopy 提供）。
+
+## 10. 路線圖（D1–D7 全完成）
 
 使用者 2026-12-19 追加：「繼續將地形、飛彈、尾焰等模型也全部使用
 Blender 細化」——後續階段據此擴充如下。
@@ -325,6 +361,10 @@ Blender 細化」——後續階段據此擴充如下。
 | D4 | ~~其餘 14 種飛彈＋4 種莢艙＋逐機型機炮 Blender 細化；飛行投射物與掛載模型換 glTF~~ **已完成**（見第 6 節） | 圖鑑/飛行掛載/投射物一致；尋標頭/鰭面/色帶細節 |
 | D5 | ~~地形/機場/航艦/場景物件 Blender 細化~~ **已完成**（見第 7 節） | 盲降/著艦判定不變；效能預算內；遠距 LOD |
 | D6 | ~~特效模型細化：尾焰/後燃器羽流、飛彈尾煙、機炮曳光、爆炸/煙火/損傷煙粒子、干擾絲/熱焰彈視覺~~ **已完成**（見第 8 節） | 與物理/警告時序一致；粒子預算有上限；不遮擋 HUD |
-| D7 | 駕駛艙寫實化：面板材質、磨損紋理、MFD 邊框、座椅/操縱桿/油門細節、sweep/fold/nozzle 動畫節點補齊 | 實體按鈕互動不變、標籤可讀 |
+| D7 | ~~駕駛艙寫實化：面板材質、磨損紋理、MFD 邊框、座椅/操縱桿/油門細節、sweep/fold/nozzle 動畫節點補齊~~ **已完成**（見第 9 節） | 實體按鈕互動不變、標籤可讀 |
 
 每階段獨立提交推送、更新本文件與計畫檔；不一次假裝全部完成。
+D1–D7 至此全數完成：60 件 Blender 資產（16 戰機／16 飛彈／5 莢艙／
+16 機炮／4 場景／2 特效／1 駕駛艙）全進 manifest，總量約
+10.93 MB（預算 11.9 MB，lazy 載入）。後續若再細化（逐機型座艙
+差異、LOD 低模、紋理圖集）另開階段。

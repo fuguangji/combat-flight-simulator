@@ -42,7 +42,7 @@ function triangleCount(doc: GltfDoc): number {
   return tris;
 }
 
-describe('realistic model manifest (batch D1–D5)', () => {
+describe('realistic model manifest (batch D1–D7)', () => {
   it('covers all 16 aircraft and every store, with unique ids', () => {
     const keys = REALISTIC_MODELS.map((e) => `${e.kind}:${e.id}`);
     expect(new Set(keys).size).toBe(keys.length);
@@ -64,7 +64,9 @@ describe('realistic model manifest (batch D1–D5)', () => {
     // D5: + 4 scene set pieces (airport/carrier/ground-site/props).
     expect(REALISTIC_MODELS.filter((e) => e.kind === 'scene')).toHaveLength(4);
     expect(REALISTIC_MODELS.filter((e) => e.kind === 'fx')).toHaveLength(2);
-    expect(REALISTIC_MODELS).toHaveLength(59);
+    // D7: + 1 physical cockpit asset.
+    expect(REALISTIC_MODELS.filter((e) => e.kind === 'cockpit')).toHaveLength(1);
+    expect(REALISTIC_MODELS).toHaveLength(60);
     expect(realisticModelFor('missile', 'emberfall09')).toBeDefined();
     expect(realisticModelFor('pod', 'ew-pod')).toBeDefined();
     expect(realisticModelFor('cannon', 'brontide-97')?.path)
@@ -142,6 +144,28 @@ describe('realistic model manifest (batch D1–D5)', () => {
         expect(names.has(part), `${entry.id} missing ${part}`).toBe(true);
       }
     }
+  });
+
+  it('D7 anim hinge nodes and cockpit pivots exist', () => {
+    const nodesOf = (path: string) =>
+      new Set((loadGltf(path).nodes ?? []).map((n) => n.name));
+    const expectNodes = (path: string, nodes: string[]) => {
+      const names = nodesOf(path);
+      for (const node of nodes) {
+        expect(names.has(node), `${path} missing ${node}`).toBe(true);
+      }
+    };
+    // Variable-sweep / folding-wing / thrust-vectoring hinges driven by
+    // animNodeRotations in src/models/flightModel.ts.
+    expectNodes('models/foehn-4.gltf', ['anim_wing_sweep_l', 'anim_wing_sweep_r']);
+    expectNodes('models/pelagia-9.gltf', ['anim_wing_fold_l', 'anim_wing_fold_r']);
+    expectNodes('models/vespa-18.gltf', ['anim_wing_fold_l', 'anim_wing_fold_r']);
+    expectNodes('models/aquila-22.gltf', ['anim_nozzle_l', 'anim_nozzle_r']);
+    expectNodes('models/pallas-s.gltf', ['anim_nozzle_l', 'anim_nozzle_r']);
+    // Physical cockpit: stick/throttle hinge pivots (cockpit_* nodes).
+    expectNodes('models/cockpit.gltf', ['cockpit_stick', 'cockpit_throttle']);
+    const cockpitNames = [...nodesOf('models/cockpit.gltf')];
+    expect(cockpitNames.some((n) => n?.startsWith('cockpit_'))).toBe(true);
   });
 
   it('stores have seeker/sensor detail parts', () => {

@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import model_lib as ml  # noqa: E402
 import store_builders  # noqa: E402  (D4 missiles/pods/cannons)
+import cockpit_builders  # noqa: E402  (D7 cockpit interior)
 
 
 def args():
@@ -146,15 +147,25 @@ def landing_gear(coll, mats, nose_y=2.6, main_y=-0.7, main_x=1.05, ground_z=-1.5
 
 def nozzle(coll, mats, x, y=-4.35, z=0.0, r=0.34, petals=12, square=False):
     if square:
-        # Thrust-vectoring / rectangular nozzle: shroud + dark throat + vanes.
-        ml.box(f'nozzle_{x:+.2f}', (x, y + 0.22, z), (r * 2.1, 0.62, r * 1.7),
-               mats['nozzle'], bevel=0.05, collection=coll)
-        ml.box(f'nozzle_inner_{x:+.2f}', (x, y - 0.10, z), (r * 1.7, 0.06, r * 1.3),
-               mats['dark'], collection=coll)
+        # Thrust-vectoring / rectangular nozzle: shroud + dark throat +
+        # vanes, grouped under an anim_nozzle_l/r empty whose pivot sits
+        # at the nozzle front root so the runtime can pitch/yaw the group.
+        tag = 'r' if x > 0 else 'l'
+        root = ml.empty(f'anim_nozzle_{tag}', (x, y + 0.45, z), collection=coll)
+        parts = [
+            ml.box(f'nozzle_{x:+.2f}', (x, y + 0.22, z),
+                   (r * 2.1, 0.62, r * 1.7), mats['nozzle'], bevel=0.05,
+                   collection=coll),
+            ml.box(f'nozzle_inner_{x:+.2f}', (x, y - 0.10, z),
+                   (r * 1.7, 0.06, r * 1.3), mats['dark'], collection=coll),
+        ]
         for i, dz in enumerate((-r * 0.95, r * 0.95)):
-            ml.box(f'tvc_vane_{x:+.2f}_{i}', (x, y - 0.16, z + dz),
-                   (r * 1.8, 0.24, 0.05), mats['steel'],
-                   rot=(math.radians(12 if i else -12), 0, 0), collection=coll)
+            parts.append(ml.box(
+                f'tvc_vane_{x:+.2f}_{i}', (x, y - 0.16, z + dz),
+                (r * 1.8, 0.24, 0.05), mats['steel'],
+                rot=(math.radians(12 if i else -12), 0, 0), collection=coll))
+        for part in parts:
+            ml.parent_to(part, root)
         return
     ml.cylinder(f'nozzle_{x:+.2f}', (x, y + 0.28, z), r, 0.62, mats['nozzle'],
                 radius2=r * 0.82, vertices=20, collection=coll)
@@ -170,12 +181,15 @@ def nozzle(coll, mats, x, y=-4.35, z=0.0, r=0.34, petals=12, square=False):
 
 
 def nav_lights(coll, mats, span, y, z):
-    ml.sphere('nav_light_l', (-span, y, z), (0.06, 0.06, 0.06), mats['nav_red'],
-              collection=coll)
-    ml.sphere('nav_light_r', (span, y, z), (0.06, 0.06, 0.06), mats['nav_green'],
-              collection=coll)
+    lights = {
+        'l': ml.sphere('nav_light_l', (-span, y, z), (0.06, 0.06, 0.06),
+                       mats['nav_red'], collection=coll),
+        'r': ml.sphere('nav_light_r', (span, y, z), (0.06, 0.06, 0.06),
+                       mats['nav_green'], collection=coll),
+    }
     ml.sphere('tail_light', (0, -4.5, 0.1), (0.05, 0.05, 0.05), mats['nav_white'],
               collection=coll)
+    return lights
 
 
 def base_mats(prefix, body_hex, accent_hex, seed, serrated=False,
@@ -672,8 +686,12 @@ def build_aircraft(coll, spec):
     # ---- wings ---------------------------------------------------------
     w = spec['wing']
     span = w['span']
+    wing_anim_nodes = {}  # tag -> (node, pivot_x) for sweep/fold
     for side in (-1, 1):
         tag = 'r' if side > 0 else 'l'
+        # D7 animation group for this side's outer wing (sweep / fold);
+        # aileron and roundel are parented into it below.
+        wing_anim = None
         if spec.get('variable_sweep'):
             # Fixed glove + pivot fairing + highly swept outer panel (the
             # schedule mid-position baked in, matching the physics trait).
@@ -683,9 +701,15 @@ def build_aircraft(coll, spec):
             ml.cylinder(f'sweep_pivot_{tag}', (side * 1.28, -0.55, w['z']),
                         0.30, 0.20, mats['accent'], rot=(0, 0, 0), vertices=18,
                         collection=coll)
-            ml.wing(f'wing_{tag}', side, 0.05, 1.55, -1.95, 0.72, span,
-                    w['z'] + 0.02, thickness=0.10, dihedral=w['dihedral'],
-                    mat=mats['body'], collection=coll, root_x=1.15)
+            outer = ml.wing(f'wing_{tag}', side, 0.05, 1.55, -1.95, 0.72,
+                            span, w['z'] + 0.02, thickness=0.10,
+                            dihedral=w['dihedral'], mat=mats['body'],
+                            collection=coll, root_x=1.15)
+            # Sweep pivot empty at the existing sweep_pivot fairing centre.
+            wing_anim = ml.empty(f'anim_wing_sweep_{tag}',
+                                 (side * 1.28, -0.55, w['z']), collection=coll)
+            wing_anim_nodes[tag] = (wing_anim, 1.28)
+            ml.parent_to(outer, wing_anim)
         elif spec.get('folding'):
             fold_x = span * 0.58
             fold_le = w['root_le'] + (w['tip_le'] - w['root_le']) * 0.58
@@ -694,10 +718,19 @@ def build_aircraft(coll, spec):
                     fold_chord, fold_x, w['z'], thickness=w['thickness'],
                     dihedral=w['dihedral'], mat=mats['body'], collection=coll,
                     root_x=w.get('root_x', 0.45))
-            ml.wing(f'wing_outer_{tag}', side, fold_le, fold_chord, w['tip_le'],
-                    w['tip_chord'], span, w['z'] + w['dihedral'] * fold_x,
-                    thickness=w['thickness'] * 0.8, dihedral=w['dihedral'] + 0.05,
-                    mat=mats['body'], collection=coll, root_x=fold_x)
+            outer = ml.wing(f'wing_outer_{tag}', side, fold_le, fold_chord,
+                            w['tip_le'], w['tip_chord'], span,
+                            w['z'] + w['dihedral'] * fold_x,
+                            thickness=w['thickness'] * 0.8,
+                            dihedral=w['dihedral'] + 0.05, mat=mats['body'],
+                            collection=coll, root_x=fold_x)
+            # Fold hinge empty on the fold line (mid-chord, wing height).
+            wing_anim = ml.empty(
+                f'anim_wing_fold_{tag}',
+                (side * fold_x, fold_le - fold_chord / 2,
+                 w['z'] + w['dihedral'] * fold_x), collection=coll)
+            wing_anim_nodes[tag] = (wing_anim, fold_x)
+            ml.parent_to(outer, wing_anim)
             ml.box(f'fold_hinge_{tag}', (side * fold_x, fold_le - fold_chord / 2,
                                          w['z'] + w['dihedral'] * fold_x + 0.05),
                    (0.10, fold_chord * 0.8, 0.06), mats['accent'], collection=coll)
@@ -710,13 +743,23 @@ def build_aircraft(coll, spec):
         # Aileron / flaperon on the outer trailing edge.
         ail_root_le = w['root_le'] - w['root_chord'] * 0.80
         ail_tip_le = w['tip_le'] - w['tip_chord'] * 0.72
+        if spec.get('folding'):
+            # Aileron lives entirely outboard of the fold line so it can
+            # ride the anim_wing_fold group without straddling the hinge.
+            ail_root_x = span * 0.58 + 0.04
+            ail_t = ail_root_x / span
+        else:
+            ail_root_x = span * 0.45
+            ail_t = 0.35
         ail = ml.wing(f'anim_aileron_{tag}', side,
-                      ail_root_le + (ail_tip_le - ail_root_le) * 0.35, 0.46,
+                      ail_root_le + (ail_tip_le - ail_root_le) * ail_t, 0.46,
                       ail_tip_le, 0.34, span * 0.99, w['z'] + 0.01,
                       thickness=0.065, dihedral=w['dihedral'],
                       mat=mats['accent'] if spec.get('accent_aileron') else mats['body'],
-                      collection=coll, root_x=span * 0.45)
+                      collection=coll, root_x=ail_root_x)
         ml.set_pivot(ail, (side * span * 0.7, (ail_root_le + ail_tip_le) / 2, w['z']))
+        if wing_anim is not None:
+            ml.parent_to(ail, wing_anim)
         if spec.get('canard'):
             c = spec['canard']
             ml.wing(f'canard_{tag}', side, c[0], c[1], c[2], c[3], c[4],
@@ -728,16 +771,21 @@ def build_aircraft(coll, spec):
                                            w['z'] + w['dihedral'] * span),
                    (0.10, 1.1, 0.12), mats['steel'], collection=coll)
         if spec.get('roundel', True):
-            ml.cylinder(f'roundel_{tag}', (side * span * 0.66,
-                                           w['tip_le'] + 0.25,
-                                           w['z'] + w['dihedral'] * span * 0.66 + 0.075),
-                        0.23, 0.012, mats['accent'], rot=(0, 0, 0), vertices=20,
-                        collection=coll, smooth=False)
+            roundel = ml.cylinder(
+                f'roundel_{tag}', (side * span * 0.66, w['tip_le'] + 0.25,
+                                   w['z'] + w['dihedral'] * span * 0.66 + 0.075),
+                0.23, 0.012, mats['accent'], rot=(0, 0, 0), vertices=20,
+                collection=coll, smooth=False)
+            if wing_anim is not None:
+                ml.parent_to(roundel, wing_anim)
         for i in range(spec.get('pylons', 2)):
             px = span * (0.42 + 0.24 * i)
             py = w['root_le'] + (w['tip_le'] - w['root_le']) * (px / span) - 0.75
-            ml.box(f'pylon_{tag}_{i}', (side * px, py, w['z'] - 0.20),
-                   (0.08, 0.95, 0.24), mats['dark'], collection=coll)
+            pylon = ml.box(f'pylon_{tag}_{i}', (side * px, py, w['z'] - 0.20),
+                           (0.08, 0.95, 0.24), mats['dark'], collection=coll)
+            # Pylons outboard of a sweep/fold pivot ride the anim group.
+            if tag in wing_anim_nodes and px > wing_anim_nodes[tag][1]:
+                ml.parent_to(pylon, wing_anim_nodes[tag][0])
     # ---- tail ----------------------------------------------------------
     tail = spec.get('tail', 'twin')
     fin_h = spec.get('fin_h', 1.5)
@@ -808,8 +856,12 @@ def build_aircraft(coll, spec):
                  main_y=gear.get('main_y', -0.85),
                  main_x=gear.get('main_x', 1.02),
                  ground_z=gear.get('ground_z', -1.55))
-    nav_lights(coll, mats, span + 0.05, w['tip_le'] - w['tip_chord'] / 2,
-               w['z'] + w['dihedral'] * span)
+    lights = nav_lights(coll, mats, span + 0.05,
+                        w['tip_le'] - w['tip_chord'] / 2,
+                        w['z'] + w['dihedral'] * span)
+    # Wingtip nav lights ride the sweep/fold group.
+    for tag, (node, _pivot_x) in wing_anim_nodes.items():
+        ml.parent_to(lights[tag], node)
     return mats
 
 
@@ -951,6 +1003,8 @@ BUILDERS = {
     **{model_id: _fleet(spec) for model_id, spec in FLEET_SPECS.items()},
     # D4: remaining 14 missiles + 4 pods + 16 per-airframe cannons.
     **store_builders.STORE_BUILDERS,
+    # D7: first-person cockpit interior (body-origin, layout-aligned).
+    'cockpit': cockpit_builders.build_cockpit,
 }
 
 

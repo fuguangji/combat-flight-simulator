@@ -68,11 +68,19 @@ export function animNodeRotations(c: FlightModelControls): Record<string, AnimRo
     anim_stab_r: { x: pitch * 0.38, y: 0, z: 0 },
     anim_rudder_l: { x: 0, y: yaw * 0.42, z: 0 },
     anim_rudder_r: { x: 0, y: yaw * 0.42, z: 0 },
-    // Forward-compatible nodes (D3 models do not carry these yet).
-    anim_wing_sweep_l: { x: 0, y: -sweep * 0.65, z: 0 },
-    anim_wing_sweep_r: { x: 0, y: sweep * 0.65, z: 0 },
-    anim_wing_fold_l: { x: 0, y: 0, z: fold * 1.85 },
-    anim_wing_fold_r: { x: 0, y: 0, z: -fold * 1.85 },
+    // Wing sweep/fold (D7 nodes on foehn-4 / pelagia-9 / vespa-18).
+    // glTF local axes: X right / Y up / Z backward, so the right tip
+    // sits at +X and the left at -X.  Sweep=1 must move tips backward
+    // (+Z): rotation about Y sends (1,0,0) to z=-sin, so the right
+    // hinge takes a negative angle and the left (tip -X, z=+sin) a
+    // positive one.  Fold=1 must move tips up (+Y): rotation about Z
+    // sends (1,0,0) to y=+sin, so the right hinge is positive and the
+    // left negative.  (D3 shipped both pairs inverted; geometry-checked
+    // in D7.)
+    anim_wing_sweep_l: { x: 0, y: sweep * 0.65, z: 0 },
+    anim_wing_sweep_r: { x: 0, y: -sweep * 0.65, z: 0 },
+    anim_wing_fold_l: { x: 0, y: 0, z: -fold * 1.85 },
+    anim_wing_fold_r: { x: 0, y: 0, z: fold * 1.85 },
     anim_nozzle_l: { x: pitch * 0.22, y: yaw * 0.12, z: 0 },
     anim_nozzle_r: { x: pitch * 0.22, y: yaw * 0.12, z: 0 },
   };

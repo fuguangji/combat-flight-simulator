@@ -10,6 +10,9 @@ import { AircraftEquipmentEntities, type RuntimeMount, type WorldEquipmentEntity
 import type { Vec3 } from '../core/math';
 import type { Renderer } from '../rendering/Renderer';
 import { RealisticFlightModel, calibrateNozzles } from '../models/flightModel';
+import { realisticModelFor } from '../models/manifest';
+import { cloneRealisticShared, loadBodyTemplate } from '../models/realisticModel';
+import { isProceduralCockpitMesh, stickRotation, throttleRotation } from './cockpitAsset';
 import { WorldScene, type GroundSiteVisual } from '../world/worldScene';
 import {
   EFFECTS_QUALITY_PRESETS, contrailParameters, loadEffectsQuality,
@@ -52,6 +55,14 @@ export class AircraftView {
   private crashActive = false;
   private equipmentEntities: AircraftEquipmentEntities | null = null;
   private cockpitControlGroups: THREE.Group[] = [];
+  /** D7 Blender cockpit clone (shared buffers; never dispose geometry). */
+  private cockpitAsset: THREE.Group | null = null;
+  private cockpitStick: THREE.Object3D | null = null;
+  private cockpitThrottle: THREE.Object3D | null = null;
+  /** Bumped on every model swap so a late cockpit load cannot re-attach. */
+  private cockpitLoadToken = 0;
+  /** Latest stick input from setControls, for the cockpit_stick pivot. */
+  private lastStick = { pitch: 0, roll: 0 };
   private readonly mfd = new CockpitMfd();
   private readonly cockpitRaycaster = new THREE.Raycaster();
   private readonly cockpitPointer = new THREE.Vector2();
@@ -153,6 +164,7 @@ export class AircraftView {
     this.crashActive = false;
     this.attachCockpitControls();
     this.attachMfd();
+    this.attachCockpitAsset(loaded.model);
     this.controller = new AircraftModelController(loaded.model, loaded.config.components);
     this.equipmentEntities = new AircraftEquipmentEntities(this.flightModel.root);
     this.attachDamageSmoke();
@@ -416,8 +428,72 @@ export class AircraftView {
     this.model.updateMatrixWorld(true);
   }
 
+  /**
+   * D7: async-swap the Blender physical cockpit in.  The asset is true
+   * body scale with the origin on the body origin, so the shared clone
+   * joins this.model at the same level as the physical buttons/MFD and
+   * nothing moves; only then are the procedural cockpit-* parts hidden.
+   * The template is cached, so aircraft swaps after the first load
+   * re-attach without refetching.  Any failure keeps the procedural
+   * cockpit — never a blank one.
+   */
+  private attachCockpitAsset(proceduralModel: THREE.Group): void {
+    const entry = realisticModelFor('cockpit', 'cockpit');
+    const modelRoot = this.model;
+    if (!entry || !modelRoot) return;
+    const token = ++this.cockpitLoadToken;
+    loadBodyTemplate(entry)
+      .then((template) => {
+        if (this.disposed || token !== this.cockpitLoadToken || this.model !== modelRoot) return;
+        const clone = cloneRealisticShared(template);
+        clone.name = 'cockpit-asset';
+        proceduralModel.traverse((object) => {
+          if (isProceduralCockpitMesh(object.name)) object.visible = false;
+        });
+        modelRoot.add(clone);
+        this.cockpitAsset = clone;
+        this.syncRuntimeThrottleVisibility();
+        this.cockpitStick = clone.getObjectByName('cockpit_stick') ?? null;
+        this.cockpitThrottle = clone.getObjectByName('cockpit_throttle') ?? null;
+        this.applyCockpitAssetControls();
+      })
+      .catch((error: unknown) => {
+        console.warn(`[CockpitAsset] cockpit 載入失敗，保留程序座艙：${
+          error instanceof Error ? error.message : String(error)}`);
+      });
+  }
+
+  /** Drive the cockpit_stick / cockpit_throttle pivots (glTF local axes). */
+  private applyCockpitAssetControls(): void {
+    if (!this.cockpitAsset) return; // procedural cockpit still showing
+    if (this.cockpitStick) {
+      const r = stickRotation(this.lastStick.pitch, this.lastStick.roll);
+      this.cockpitStick.rotation.set(r.x, r.y, r.z);
+    }
+    if (this.cockpitThrottle) {
+      const r = throttleRotation(this.playerSnapshot?.throttle ?? 0);
+      this.cockpitThrottle.rotation.set(r.x, r.y, r.z);
+    }
+  }
+
+  /**
+   * The Blender cockpit carries its own throttle lever; hide the runtime
+   * lever's visible assembly (group 'cockpit-throttle-lever') while the
+   * asset shows so the two grips do not interpenetrate.  The hit proxy
+   * and highlight frame are wrapper siblings, so dragging still works.
+   */
+  private syncRuntimeThrottleVisibility(): void {
+    const showRuntime = !this.cockpitAsset;
+    for (const group of this.cockpitControlGroups) {
+      group.traverse((object) => {
+        if (object.name === 'cockpit-throttle-lever') object.visible = showRuntime;
+      });
+    }
+  }
+
   private attachCockpitControls(): void {
     if (!this.model) return;
+    this.syncRuntimeThrottleVisibility();
     // Layout coordinates are absolute body-frame metres (src/cockpit/layout.ts);
     // attach to the model root so no component rotation can shift the controls.
     for (const group of this.cockpitControlGroups) {
@@ -428,6 +504,9 @@ export class AircraftView {
   }
 
   setControls(input: { pitch?: number; roll?: number; yaw?: number; gear?: number; flaps?: number; canopy?: number }): void {
+    if (typeof input.pitch === 'number' && Number.isFinite(input.pitch)) this.lastStick.pitch = input.pitch;
+    if (typeof input.roll === 'number' && Number.isFinite(input.roll)) this.lastStick.roll = input.roll;
+    this.applyCockpitAssetControls();
     this.controller?.setControls(input);
     this.flightModel?.setControls(input);
   }
@@ -459,6 +538,9 @@ export class AircraftView {
       });
     }
     this.flightModel?.update(deltaSeconds);
+    // Throttle lever follows the snapshot every frame (stick input is
+    // stored by setControls); both pivots are cheap rotation sets.
+    this.applyCockpitAssetControls();
     this.updateDamageSmoke(deltaSeconds);
     if (this.playerSnapshot) {
       this.playerExhaust?.update(this.playerSnapshot, deltaSeconds);
@@ -641,6 +723,14 @@ export class AircraftView {
   }
 
   private disposeModel(): void {
+    // Invalidate any in-flight cockpit load and drop the shared clone's
+    // references; its geometry/materials belong to the cached template
+    // (meshes flagged userData.shared, skipped by the traverse below).
+    this.cockpitLoadToken += 1;
+    this.cockpitAsset = null;
+    this.syncRuntimeThrottleVisibility();
+    this.cockpitStick = null;
+    this.cockpitThrottle = null;
     if (!this.model) return;
     this.scene.remove(this.model);
     this.flightModel?.dispose();

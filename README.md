@@ -125,6 +125,12 @@ requestAnimationFrame (60+ Hz)             setInterval(5 ms) + FixedStepper (30 
 
 ## 變更紀錄
 
+### 批次 D7：駕駛艙 Blender 細化＋動畫節點補齊（2026-12-19，九項完成）
+
+- **Blender 駕駛艙資產**（`scripts/blender/cockpit_builders.py`，287 KB／5,648 面）：儀表板/遮光罩、MFD 邊框、側控台磨損紋理、彈射座椅、操縱桿、油門、HUD 玻璃與投影儀、座艙罩框架；body 座標真實比例對齊實體按鈕版面（31 顆按鈕互動不變），async 載入失敗保留程序座艙，桿/油門隨操縱驅動。60 件模型全進 manifest，總量約 10.93 MB、預算 11.9 MB（lazy 載入）。
+- **動畫節點補齊**：Foehn-4 可變後掠、Pelagia-9/Vespa-18 艦載折疊翼、Aquila-22/Pallas-S 向量噴嘴節點進模型並由飛行映射驅動（含 sweep/fold 符號幾何修正）。
+- **九項目標全數完成**（批次 A 防禦/超速/毀損/掛載、B 頭盔機炮/莢艙/新飛彈、C 圖鑑視覺化、D1–D7 Blender 全部模型寫實化：戰機/飛彈/莢艙/機炮/地形場景/尾焰特效/駕駛艙）。詳見 [docs/MODELS.md](docs/MODELS.md)。
+
 ### 批次 D6：尾焰／尾煙／爆炸特效 Blender 細化（2026-12-19）
 
 - **Blender 特效資產 2 件**（`scripts/blender/effects_builders.py`）：`fx-plume` 三層羽流錐＋5 個馬赫盤（漸層貼圖、emissive）、`fx-explosion` 火球（雙殼）＋衝擊波環＋煙團＋碎片；59 件模型全進 manifest，總量約 10.65 MB、預算 11.4 MB（lazy 載入、shared clone）。

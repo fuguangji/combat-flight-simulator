@@ -51,12 +51,15 @@ describe('anim node rotation mapping (D3)', () => {
     expect(r.anim_rudder_l.y).toBeLessThan(0);
   });
 
-  it('sweep/fold/nozzle nodes are forward-compatible and clamped', () => {
+  it('sweep tips go backward, fold tips go up, inputs clamped (D7 signs)', () => {
+    // glTF local X right / Y up / Z backward: right tip +X, left tip -X.
+    // Sweep=1 -> tips +Z needs sweep_r.y<0, sweep_l.y>0; fold=1 -> tips
+    // +Y needs fold_r.z>0, fold_l.z<0.
     const r = animNodeRotations({ sweep: 2, fold: 1, pitch: 1 });
-    expect(r.anim_wing_sweep_r.y).toBeCloseTo(0.65);
-    expect(r.anim_wing_sweep_l.y).toBeCloseTo(-0.65);
-    expect(r.anim_wing_fold_l.z).toBeGreaterThan(1.8);
-    expect(r.anim_wing_fold_r.z).toBeLessThan(-1.8);
+    expect(r.anim_wing_sweep_r.y).toBeCloseTo(-0.65);
+    expect(r.anim_wing_sweep_l.y).toBeCloseTo(0.65);
+    expect(r.anim_wing_fold_r.z).toBeGreaterThan(1.8);
+    expect(r.anim_wing_fold_l.z).toBeLessThan(-1.8);
     expect(r.anim_nozzle_l.x).toBeGreaterThan(0);
     expect(animNodeRotations({ pitch: Number.NaN }).anim_stab_l.x).toBe(0);
   });
