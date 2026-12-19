@@ -61,7 +61,9 @@
   程序化 Three.js 幾何＋CanvasTexture 標籤。落差：面板材質單色、無磨損。
 - 場景：程序化地形/海洋（`src/terrain/` shader）、機場建築與航艦
   （`src/world/sites.ts` 的 `airportBuildings()`/`carrierParts()` 方塊陣列，
-  在 WebGPU/WebGL shader 場景中渲染）。落差：建築與航艦為無紋理方塊。
+  在 WebGPU/WebGL shader 場景中渲染）。**D5 已細化**（第 7 節）：近場
+  地形網格＋機場/航艦/地面陣地 glTF＋道具散佈，shader 方塊退為遠距
+  LOD 與載入後備。
 
 ## 2. Blender 資產管線（D1 建立）
 
@@ -72,6 +74,8 @@
 | `scripts/blender/model_lib.py` | 共用程序建模函式庫（放樣機身、翼面、垂尾、PBR 材質、面板紋理產生） |
 | `scripts/blender/build_flagships.py` | 旗艦 builder＋D2 參數化機隊 builder（`FLEET_SPECS` 逐型參數表）＋匯出 |
 | `scripts/blender/store_builders.py` | D4 參數化掛載物 builder（`MISSILE_SPECS`／莢艙／`CANNON_SPECS`） |
+| `scripts/blender/scene_builders.py` | D5 場景 builder（機場／航艦／地面陣地／地形道具，`--only`/`--render`） |
+| `src/world/worldScene.ts` | D5 場景層：地形 patch、場景 glTF 放置/LOD、道具散佈、地面目標模型 |
 | `scripts/blender/render_previews.py` | Cycles CPU 工作室渲染（多角度預覽圖，QA 用） |
 | `public/models/<id>.gltf` | 交付資產：自包含文字 glTF（base64 內嵌 buffer/紋理） |
 | `src/models/manifest.ts` | 寫實模型註冊表＋體積/面數預算（測試強制） |
@@ -121,12 +125,12 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
 
 - 戰機 ≤ 450 KB、≤ 12,000 三角面；掛載物 ≤ 250 KB、≤ 6,000 面
   （D2 收緊：旗艦重建後 Crotalus-21 346 KB、Umbra-35 305 KB）。
-- 寫實資產總量 ≤ 9.6 MB（D4 實際約 9.03 MB／53 件：D2 的 5.42 MB
-  ＋34 件掛載物約 3.61 MB，掛載物 56–197 KB/件、平均約 106 KB，
-  旋轉機炮最大）。載入是逐模型 lazy async-swap，只有正在看的
-  圖鑑/機庫條目、實際掛載的掛載物或發射的飛彈會下載，總量是
-  repo/Pages 體積守門、不是首載成本；後續階段擴充時需同步調整
-  並說明，不能默默膨脹。
+- 寫實資產總量 ≤ 11.0 MB（D5 實際約 10.50 MB／57 件：D4 的
+  9.03 MB／53 件＋4 件場景資產約 1.47 MB；場景件預算機場/航艦
+  ≤600 KB/28,000 面、地面陣地/道具 ≤350 KB/14,000 面）。載入是
+  逐模型 lazy async-swap，只有正在看的圖鑑/機庫條目、實際掛載的
+  掛載物、發射的飛彈或近距場景會下載，總量是 repo/Pages 體積
+  守門、不是首載成本；後續階段擴充時需同步調整並說明，不能默默膨脹。
 - 紋理 256×256 程序面板紋理（D1 為 384²，D2 降解析度＋球/環/圓柱
   分段瘦身，幾何 buffer 才是體積主因）；量化色階避免 PNG 噪點膨脹；
   PBR 金屬度/粗糙度以材質參數表達，bump 由紋理衍生。
@@ -233,7 +237,49 @@ GLTF_EMBEDDED 匯出選項。因此腳本匯出 GLTF_SEPARATE 後自行把 .bin 
   換裝需實機確認；裝備頁本身無 3D 預覽，掛載外觀在圖鑑與飛行中呈現；
   機炮僅圖鑑模型，飛行中炮口仍為內建位置。
 
-## 7. 後續階段路線圖
+## 7. D5 成果（地形／機場／航艦／場景物件細化）
+
+- Blender 場景資產 4 件（`scripts/blender/scene_builders.py`，原點即
+  判定錨點、真實公尺、Y-up，不縮放不置中）：
+  `scene-airport`（527 KB/5,996 面：跑道 2400×68 標線/邊燈/進近燈/
+  PAPI、平行滑行道/聯絡道/停機坪、塔台、3 座弧頂機庫、航站＋空橋、
+  貨運棚、消防站、油庫 4 槽、雷達站、車輛、風向袋，建築包覆既有
+  shader 方塊）、`scene-carrier`（381 KB/4,107 面：艦艏 +Z、甲板
+  380×84 頂面恰 y=24、斜角甲板標線、攔阻索 4 道、彈射器 2 條、
+  升降機 2 部、艦島包覆 x 42..58/z −66..−50 至 y≈48、CIWS、尾跡）、
+  `scene-ground-site`（334 KB/3,265 面：雷達車、飛彈發射車×2、指揮
+  方艙、土堤環、偽裝網、桅杆、圍欄，半徑約 58 m）、
+  `scene-terrain-props`（224 KB/1,120 面：`prop_pine/broadleaf/rock/
+  bush/turbine` 五個命名節點）。
+- 地形網格：`src/world/worldScene.ts` 以與判定同一 `sampleTerrain`
+  高度函數生成近場 12 km×12 km patch（75 m 格距、51,200 面、單一
+  draw call），頂點高度即判定高度；vertex color 依 biome/高度/坡度
+  分層海岸沙/草地/森林/沙漠/岩層/雪線，水面壓 `SEA_LEVEL`，機場
+  周邊 blend 壓平至跑道判定面 y=0、航艦周邊壓海平面，邊緣 1.4 km
+  alpha 淡出露出 shader 地面；跟隨玩家 snap（>400 m 重算）。
+  Blender 道具以 InstancedMesh 確定性 hash 散佈（90 m cell、半徑
+  4.5 km、上限 2500 instance、僅陸地、避機場區/航艦/陡坡）。
+- 整合：機場/航艦 glTF shared clone 近距顯示（<16 km、>18 km 隱藏
+  回 shader 方塊，遲滯防閃爍），機場建築側別依 `sites.ts` 既有規則
+  rotY π 鏡像；地面目標接觸點（`kind='ground'`）顯示防空陣地模型、
+  擊毀隱藏，視覺基底貼齊地形、判定點不動；載入失敗保留 shader
+  後備、永不空白。材質 PBR＋程序紋理、emissive 僅燈光，日夜光照
+  由場景燈光決定、不寫死。
+- 判定不變證明：`sites.ts`/ILS/LANDING 零改動，`tests/worldScene.test.ts`
+  凍結跑道 1200/34、航艦 190/42/deckY 24/艦島 (50,−58,half 8,H 48)、
+  LANDING 全值、決斷高度 60/45 m，並驗證 patch 高度一致性與壓平、
+  LOD 遲滯、側別鏡像、散佈確定性/上限/避機場、後備不 throw。
+- 體積：57 件總量約 10.50 MB（預算 11.0 MB，理由見 2.4）。
+  Cycles 預覽 6 張（機場鳥瞰/塔台、航艦鳥瞰/甲板、地面陣地、地形）
+  存 `~/workspace/goals/combat-flight-simulator/files/scene-*.png`
+  並目視檢查。
+- 已知限制：Three overlay 與 shader 世界無共享深度，glTF 輪廓外
+  可能露出底下 shader 方塊邊角；patch 邊緣淡出帶與平面 shader 地面
+  有高度/色差；patch snap 重算冷啟動約 90 ms、高速飛行可能掉幀；
+  跑道邊燈間距 150 m（體積取捨）；未瀏覽器目視驗證，貼合/光照/
+  效能需實機確認。
+
+## 8. 後續階段路線圖
 
 使用者 2026-12-19 追加：「繼續將地形、飛彈、尾焰等模型也全部使用
 Blender 細化」——後續階段據此擴充如下。
@@ -243,7 +289,7 @@ Blender 細化」——後續階段據此擴充如下。
 | D2 | ~~其餘 14 型戰機參數化寫實化~~ **已完成**（見第 4 節） | 16 型全數進 manifest；逐型渲染檢查；總體積預算調整並說明 |
 | D3 | ~~飛行整合：玩家機/僚機/AI 換 glTF、anim_* 分件、LOD~~ **已完成**（見第 5 節） | 飛行中動畫不壞、座艙互動不壞；載入失敗後備 |
 | D4 | ~~其餘 14 種飛彈＋4 種莢艙＋逐機型機炮 Blender 細化；飛行投射物與掛載模型換 glTF~~ **已完成**（見第 6 節） | 圖鑑/飛行掛載/投射物一致；尋標頭/鰭面/色帶細節 |
-| D5 | 地形/機場/航艦/場景物件 Blender 細化：地形網格與材質、跑道/滑行道標線與燈光、機場建築（塔台/機棚）、航艦甲板/艦島/升降機、地面目標（雷達站/車輛/艦船） | 盲降/著艦判定不變；效能預算內；遠距 LOD |
+| D5 | ~~地形/機場/航艦/場景物件 Blender 細化~~ **已完成**（見第 7 節） | 盲降/著艦判定不變；效能預算內；遠距 LOD |
 | D6 | 特效模型細化：尾焰/後燃器羽流（Blender 羽流幾何＋shader）、飛彈尾煙、機炮曳光、爆炸/煙火/損傷煙粒子、干擾絲/熱焰彈視覺 | 與物理/警告時序一致；粒子預算有上限；不遮擋 HUD |
 | D7 | 駕駛艙寫實化：面板材質、磨損紋理、MFD 邊框、座椅/操縱桿/油門細節、sweep/fold/nozzle 動畫節點補齊 | 實體按鈕互動不變、標籤可讀 |
 

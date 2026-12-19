@@ -980,7 +980,19 @@ export class ArcadeProjectileSystem {
     for (const [id, wreck] of this.crashedAirVisuals) {
       if (wreck.expiresAt <= now) this.crashedAirVisuals.delete(id);
     }
-    window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', { detail: { traffic: trafficVisuals } }));
+    // D5: ground targets ride the same event so the overlay world scene
+    // can place scene-ground-site clones; judgement/spawn logic is
+    // untouched, dead sites stay listed with alive=false to hide them.
+    const groundSites = this.simulation.contacts
+      .filter((contact) => contact.kind === 'ground')
+      .map((contact) => ({
+        id: contact.id,
+        position: [...contact.position] as Vec3,
+        alive: contact.alive,
+      }));
+    window.dispatchEvent(new CustomEvent('cfs:aircraft-traffic-visuals', {
+      detail: { traffic: trafficVisuals, groundSites },
+    }));
   }
 
   private publishRadarState(): void {

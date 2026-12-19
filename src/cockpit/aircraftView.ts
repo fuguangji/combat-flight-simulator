@@ -10,6 +10,7 @@ import { AircraftEquipmentEntities, type RuntimeMount, type WorldEquipmentEntity
 import type { Vec3 } from '../core/math';
 import type { Renderer } from '../rendering/Renderer';
 import { RealisticFlightModel, calibrateNozzles } from '../models/flightModel';
+import { WorldScene, type GroundSiteVisual } from '../world/worldScene';
 
 /**
  * Renders the editor-authored aircraft hierarchy around the pilot's actual eye point.
@@ -27,6 +28,9 @@ export class AircraftView {
   private readonly trafficRoot = new THREE.Group();
   private readonly trafficModels = new Map<string, { root: THREE.Group; controller: AircraftModelController; flightModel: RealisticFlightModel; exhaust: AircraftExhaustEffect | null; crash: AircraftCrashEffect; crashAge: number | null }>();
   private trafficSnapshots: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot; visualControls?: { gear?: number; flaps?: number } }> = [];
+  private groundSiteVisuals: GroundSiteVisual[] = [];
+  /** D5 set pieces + terrain patch in the same overlay scene. */
+  private readonly worldScene: WorldScene;
   private readonly retiredTrafficIds = new Set<string>();
   private playerSnapshot: AircraftSnapshot | null = null;
   private model: THREE.Group | null = null;
@@ -81,6 +85,7 @@ export class AircraftView {
     fill.position.set(-5, 2, -6);
     this.scene.add(fill);
     this.scene.add(this.trafficRoot);
+    this.worldScene = new WorldScene(this.scene);
     this.camera.position.set(0, 0, 0);
     this.resize();
     new ResizeObserver(() => this.resize()).observe(host);
@@ -267,8 +272,9 @@ export class AircraftView {
     if (event.detail?.snapshot) this.playerSnapshot = event.detail.snapshot;
   };
 
-  private onTrafficVisuals = (event: CustomEvent<{ traffic?: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot; visualControls?: { gear?: number; flaps?: number } }> }>): void => {
+  private onTrafficVisuals = (event: CustomEvent<{ traffic?: Array<{ id: string; aircraftKey: string; snapshot: AircraftSnapshot; visualControls?: { gear?: number; flaps?: number } }>; groundSites?: GroundSiteVisual[] }>): void => {
     this.trafficSnapshots = event.detail?.traffic ?? [];
+    this.groundSiteVisuals = event.detail?.groundSites ?? [];
   };
 
   private updateTrafficModels(deltaSeconds: number): void {
@@ -460,6 +466,9 @@ export class AircraftView {
     }
     this.crashEffect?.update(deltaSeconds);
     this.updateTrafficModels(deltaSeconds);
+    if (this.playerSnapshot) {
+      this.worldScene.update(this.playerSnapshot, this.groundSiteVisuals);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -477,6 +486,7 @@ export class AircraftView {
     window.removeEventListener('cfs:aircraft-traffic-visuals', this.onTrafficVisuals as EventListener);
     window.removeEventListener('cfs:player-damage', this.onPlayerDamage as EventListener);
     for (const [id, visual] of [...this.trafficModels]) this.disposeTrafficModel(id, visual);
+    this.worldScene.dispose();
     this.canvas.remove();
   }
 

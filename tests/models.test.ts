@@ -42,7 +42,7 @@ function triangleCount(doc: GltfDoc): number {
   return tris;
 }
 
-describe('realistic model manifest (batch D1–D4)', () => {
+describe('realistic model manifest (batch D1–D5)', () => {
   it('covers all 16 aircraft and every store, with unique ids', () => {
     const keys = REALISTIC_MODELS.map((e) => `${e.kind}:${e.id}`);
     expect(new Set(keys).size).toBe(keys.length);
@@ -61,7 +61,9 @@ describe('realistic model manifest (batch D1–D4)', () => {
     const cannonIds = REALISTIC_MODELS.filter((e) => e.kind === 'cannon')
       .map((e) => e.id).sort();
     expect(cannonIds).toEqual(Object.keys(CANNON_CATALOG).sort());
-    expect(REALISTIC_MODELS).toHaveLength(53);
+    // D5: + 4 scene set pieces (airport/carrier/ground-site/props).
+    expect(REALISTIC_MODELS.filter((e) => e.kind === 'scene')).toHaveLength(4);
+    expect(REALISTIC_MODELS).toHaveLength(57);
     expect(realisticModelFor('missile', 'emberfall09')).toBeDefined();
     expect(realisticModelFor('pod', 'ew-pod')).toBeDefined();
     expect(realisticModelFor('cannon', 'brontide-97')?.path)
@@ -118,8 +120,12 @@ describe('realistic model manifest (batch D1–D4)', () => {
         expect(item.uri?.startsWith('data:'), `${entry.id} external uri`).toBe(true);
       }
       expect(triangleCount(doc), entry.id).toBeLessThanOrEqual(entry.maxTriangles);
-      expect(triangleCount(doc), entry.id).toBeGreaterThan(500);
-      expect((doc.materials ?? []).length, entry.id).toBeGreaterThanOrEqual(4);
+      // Scene pieces get their own checks in tests/worldScene.test.ts;
+      // the detail floors below are for aircraft/stores.
+      if (entry.kind !== 'scene') {
+        expect(triangleCount(doc), entry.id).toBeGreaterThan(500);
+        expect((doc.materials ?? []).length, entry.id).toBeGreaterThanOrEqual(4);
+      }
     }
     expect(total).toBeLessThanOrEqual(REALISTIC_TOTAL_MAX_BYTES);
   });

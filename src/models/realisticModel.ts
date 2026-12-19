@@ -63,6 +63,36 @@ export function loadRealisticTemplate(entry: RealisticModelEntry): Promise<THREE
   return pending;
 }
 
+const sceneCache = new Map<string, Promise<THREE.Group>>();
+
+/**
+ * Cached parsed template for D5 scene assets, returned exactly as
+ * authored: true world scale, Y-up, origin on the sites.ts judgement
+ * anchor.  Unlike loadRealisticTemplate this applies no rotation, no
+ * display-length scaling and no centring — the anchor contract is the
+ * whole point.  Callers clone with cloneRealisticShared and place the
+ * clone on the anchor; a rejected promise means "keep the shader block
+ * scenery" and must never blank the world.
+ */
+export function loadSceneTemplate(entry: RealisticModelEntry): Promise<THREE.Group> {
+  const key = `${entry.kind}:${entry.id}`;
+  let pending = sceneCache.get(key);
+  if (!pending) {
+    loader ??= new GLTFLoader();
+    pending = Promise.resolve()
+      .then(() => loader!.loadAsync(modelUrl(entry)))
+      .then((gltf) => {
+        const scene = gltf.scene;
+        scene.name = `scene-template-${entry.id}`;
+        return scene;
+      });
+    // A failed load must not poison the cache for the whole session.
+    pending.catch(() => sceneCache.delete(key));
+    sceneCache.set(key, pending);
+  }
+  return pending;
+}
+
 function cloneForUse(template: THREE.Group): THREE.Group {
   const clone = template.clone(true);
   clone.traverse((object) => {
@@ -152,6 +182,7 @@ export function cloneRealisticShared(template: THREE.Group): THREE.Group {
 /** Test hook: forget cached templates. */
 export function clearRealisticModelCache(): void {
   cache.clear();
+  sceneCache.clear();
 }
 
 /** Dispose geometry/materials under root, skipping shared-template meshes. */

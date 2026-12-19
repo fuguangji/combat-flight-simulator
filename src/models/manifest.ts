@@ -19,8 +19,19 @@
  * encyclopedia/hangar entry being viewed, the carried stores, or a
  * launched missile is fetched, async-swap), so the total is a
  * repository/Pages size guard, not an initial-load cost.
+ *
+ * D5 adds four 'scene' assets (airport / carrier / ground site / terrain
+ * props).  Unlike aircraft and stores they are authored at true world
+ * scale with the origin on the judgement anchor in src/world/sites.ts
+ * (runway centre, carrier deck centre at sea level, ground-site centre,
+ * prop ground point), Y-up, runway/deck along Z.  The scene loader
+ * therefore applies NO scaling and NO centring; displayLength below is
+ * only the nominal authored span, recorded for reference.  Scene assets
+ * load lazily once, are shared-cloned across every site of their kind,
+ * and only render inside near-range LOD (see src/world/worldScene.ts);
+ * a failed load keeps the shader block scenery, never a blank world.
  */
-export type RealisticModelKind = 'aircraft' | 'missile' | 'pod' | 'cannon';
+export type RealisticModelKind = 'aircraft' | 'missile' | 'pod' | 'cannon' | 'scene';
 
 export interface RealisticModelEntry {
   kind: RealisticModelKind;
@@ -52,6 +63,19 @@ const store = (
 const cannon = (aircraftKey: string, displayLength = 6.5): RealisticModelEntry => ({
   kind: 'cannon', id: aircraftKey, path: `models/cannon-${aircraftKey}.gltf`,
   displayLength, maxBytes: 250_000, maxTriangles: 6_000,
+});
+
+/**
+ * D5 scene assets: true world scale, origin on the sites.ts anchor, never
+ * rescaled or centred by the loader (displayLength = nominal span only).
+ * Airport/carrier are the two big set pieces (<= 600 KB / 28k triangles);
+ * the ground site and the prop kit are smaller (<= 350 KB / 14k).
+ */
+const scene = (
+  id: string, nominalSpan: number, maxBytes: number, maxTriangles: number,
+): RealisticModelEntry => ({
+  kind: 'scene', id, path: `models/${id}.gltf`,
+  displayLength: nominalSpan, maxBytes, maxTriangles,
 });
 
 export const REALISTIC_MODELS: readonly RealisticModelEntry[] = [
@@ -111,19 +135,32 @@ export const REALISTIC_MODELS: readonly RealisticModelEntry[] = [
   cannon('vespa-18'),
   cannon('noctua-12'),
   cannon('helios-keep-37', 5.9),
+  // D5 scene set pieces.  Anchors mirror sites.ts exactly and must not
+  // drift: airport origin = runway centre (2400x68 m along Z, buildings
+  // on +X), carrier origin = deck centre at sea level (380x84 m deck,
+  // top y=24, island at +50,-58), ground site ~60 m radius, terrain
+  // props as named nodes prop_pine/prop_broadleaf/prop_rock/prop_bush/
+  // prop_turbine for instancing.
+  scene('scene-airport', 2400, 600_000, 28_000),
+  scene('scene-carrier', 380, 600_000, 28_000),
+  scene('scene-ground-site', 120, 350_000, 14_000),
+  scene('scene-terrain-props', 60, 350_000, 14_000),
 ];
 
 /**
  * Whole-set disk budget.  D2 actual: ~5.42 MB for 19 models.  D4 adds the
  * remaining 14 missiles + 4 pods + 16 cannons (34 stores averaging
  * ~105 KB; rotary cannons are the largest at ~180–197 KB) for an actual
- * total of ~9.03 MB across 53 models, so the guard rises to 9.6 MB.
- * Loading stays lazy per model (encyclopedia entry, carried store or
- * launched missile), so this remains a repository/Pages size guard, not
- * an initial-load cost; raising it further needs a stated reason in
+ * total of ~9.03 MB across 53 models, so the guard rose to 9.6 MB.
+ * D5 adds the four scene set pieces (per-file caps sum to 1.9 MB), so
+ * the guard rises to 11.0 MB.  Loading stays lazy: aircraft/stores load
+ * per encyclopedia entry, carried store or launched missile, and the
+ * scene pieces load once and only render inside near-range LOD around
+ * the player, so this remains a repository/Pages size guard, not an
+ * initial-load cost; raising it further needs a stated reason in
  * docs/MODELS.md, not a silent bump.
  */
-export const REALISTIC_TOTAL_MAX_BYTES = 9_600_000;
+export const REALISTIC_TOTAL_MAX_BYTES = 11_000_000;
 
 export function realisticModelFor(kind: RealisticModelKind, id: string): RealisticModelEntry | undefined {
   return REALISTIC_MODELS.find((entry) => entry.kind === kind && entry.id === id);
