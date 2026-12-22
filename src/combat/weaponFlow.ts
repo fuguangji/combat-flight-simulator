@@ -239,18 +239,21 @@ export function nextStep(state: FlowState): NextStep {
       weaponId: effective?.id,
     };
   }
+  // Cooldown before auto-switch: when every in-envelope missile is still
+  // cooling, promising "Space auto-switches and fires" would switch the
+  // equipment and then be denied by the launch cooldown check.
+  if (effective && effective.cooldownSec > 0 && recommended.inEnvelope) {
+    return {
+      code: 'wait-cooldown',
+      message: `${effective.name} 冷卻 ${effective.cooldownSec.toFixed(1)} s · 稍候按 ${fireKey}${needsSwitch ? ' 自動換彈發射' : ' 發射'}`,
+      weaponId: effective.id,
+    };
+  }
   if (needsSwitch && recommended.inEnvelope) {
     return {
       code: 'switch-weapon',
       message: `目前 ${current?.name ?? '無'} 不適用 · 按 ${fireKey} 自動換 ${effective?.name} 並發射（或 ${cycleKey} 手動切）`,
       weaponId: effective?.id,
-    };
-  }
-  if (effective && effective.cooldownSec > 0 && recommended.inEnvelope) {
-    return {
-      code: 'wait-cooldown',
-      message: `${effective.name} 冷卻 ${effective.cooldownSec.toFixed(1)} s · 稍候按 ${fireKey}`,
-      weaponId: effective.id,
     };
   }
   if (!recommended.inEnvelope) {

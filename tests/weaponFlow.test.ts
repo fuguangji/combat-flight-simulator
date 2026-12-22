@@ -119,6 +119,24 @@ describe('nextStep 下一步提示', () => {
     expect(step.message).toContain('自動換');
   });
 
+  it('recommended missile still cooling: wait, do not promise auto-switch fire', () => {
+    // Current missile is the wrong kind; the only in-envelope air missile
+    // is cooling down. The hint must not say "Space auto-switches and
+    // fires" — launchChecked would switch, then deny with 裝備冷卻中.
+    const coolingIr = weapon({ ...shortIr, cooldownSec: 1.2 });
+    const step = nextStep(state({
+      locked: true, lockRequested: true, current: ag, candidates: [coolingIr, ag],
+    }));
+    expect(step.code).toBe('wait-cooldown');
+    expect(step.weaponId).toBe('ir');
+    expect(step.message).toContain('冷卻 1.2 s');
+    expect(step.message).toContain('自動換');
+    // Same for the current missile itself cooling while suitable.
+    expect(nextStep(state({
+      locked: true, current: coolingIr, candidates: [coolingIr, ag],
+    })).code).toBe('wait-cooldown');
+  });
+
   it('lock-optional missile may fire without a lock', () => {
     const loal = weapon({ id: 'loal', name: 'LOAL', lockOptional: true });
     const step = nextStep(state({ current: loal, candidates: [loal] }));
@@ -162,6 +180,15 @@ describe('smartLaunchPlan 一鍵發射', () => {
     const plan = smartLaunchPlan(
       state({ locked: true, lockRequested: true, target: far }), [far]);
     expect(plan).toMatchObject({ action: 'launch', weaponId: 'bvr' });
+  });
+
+  it('does not launch into a cooling missile via auto-switch', () => {
+    const coolingIr = weapon({ ...shortIr, cooldownSec: 1.2 });
+    const plan = smartLaunchPlan(state({
+      locked: true, lockRequested: true, current: ag, candidates: [coolingIr, ag],
+    }), [target({})]);
+    expect(plan.action).toBe('blocked');
+    expect(plan.message).toContain('冷卻');
   });
 
   it('with nothing selected, selects the nearest hostile and requests lock', () => {
