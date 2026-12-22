@@ -527,11 +527,14 @@ export class ArcadeProjectileSystem {
       rangeM: this.latestSnapshot
         ? distanceBetween(contact.position, this.latestSnapshot.position) : 0,
       withinRadar: this.withinRadarRange(contact),
+      radarEmitting: contact.radarEmitting,
     }));
   }
 
   private weaponCandidates(): WeaponCandidate[] {
     const wingman = this.wingmanAvailable();
+    const contact = this.selectedContact();
+    const sensorFactor = this.playerEffects().irLockRangeFactor;
     return weaponCatalog.map((weapon) => {
       const definition = getMissileDefinition(weapon.id);
       return {
@@ -543,6 +546,9 @@ export class ArcadeProjectileSystem {
         minRangeM: definition.minRangeM,
         maxRangeM: definition.maxRangeM,
         lockOptional: isLockOptionalMode(definition.seekerModel.mode, wingman),
+        seekerMode: definition.seekerModel.mode,
+        launchOffBoresightDeg: definition.seekerModel.launchOffBoresightDeg,
+        irLockRangeM: irLockRangeM(definition, contact?.heatSignature ?? 1, sensorFactor),
       };
     });
   }
@@ -550,11 +556,24 @@ export class ArcadeProjectileSystem {
   private flowState(): FlowState {
     const candidates = this.weaponCandidates();
     const target = this.flowTargets().find((t) => t.id === this.selectedTargetId) ?? null;
+    const contact = this.selectedContact();
+    let offBoresightDeg: number | undefined;
+    if (contact && this.latestSnapshot) {
+      const forward = quatRotate(this.latestSnapshot.orientation, [1, 0, 0]);
+      const los = relative(contact.position, this.latestSnapshot.position);
+      const len = Math.hypot(los[0], los[1], los[2]) || 1;
+      offBoresightDeg = (Math.acos(clamp(
+        (forward[0] * los[0] + forward[1] * los[1] + forward[2] * los[2]) / len, -1, 1,
+      )) * 180) / Math.PI;
+    }
     return {
       mode: this.weaponMode,
       radarPower: this.radarPower,
       target,
       hostileExists: this.simulation.contacts.some((c) => c.alive && c.faction === 'hostile'),
+      hostileWithinRadar: this.simulation.contacts.some(
+        (c) => c.alive && c.faction === 'hostile' && this.withinRadarRange(c)),
+      offBoresightDeg,
       lockRequested: this.lockRequested,
       locked: this.focused,
       lockQuality01: this.lockState?.quality ?? 0,

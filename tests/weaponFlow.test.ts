@@ -168,6 +168,71 @@ describe('nextStep 下一步提示', () => {
   });
 });
 
+describe('nextStep 不承諾會被 launchChecked 拒絕的發射', () => {
+  it('off-boresight beyond the seeker limit: turn first, do not say press Space', () => {
+    const limited = weapon({ ...shortIr, launchOffBoresightDeg: 45 });
+    const step = nextStep(state({
+      locked: true, lockRequested: true, current: limited, candidates: [limited],
+      offBoresightDeg: 80,
+    }));
+    expect(step.code).toBe('off-boresight');
+    expect(step.message).toContain('離軸角');
+    expect(step.message).not.toContain('按 Space 發射 IR短程');
+    // Inside the limit the same state still promises fire.
+    expect(nextStep(state({
+      locked: true, current: limited, candidates: [limited], offBoresightDeg: 30,
+    })).code).toBe('fire');
+  });
+
+  it('anti-radiation missile vs a silent radar: no emission, no fire promise', () => {
+    const arm = weapon({
+      id: 'arm', name: '反輻射彈', lockOptional: true,
+      seekerMode: 'passive-radiation', maxRangeM: 14000,
+    });
+    const silent = target({ radarEmitting: false, rangeM: 9000 });
+    const step = nextStep(state({ current: arm, candidates: [arm], target: silent }));
+    expect(step.code).toBe('no-emission');
+    expect(step.message).toContain('雷達未開機');
+    // Emitting target: fire as before.
+    expect(nextStep(state({
+      current: arm, candidates: [arm], target: target({ radarEmitting: true, rangeM: 9000 }),
+    })).code).toBe('fire');
+    // Auto-select prefers a missile that can actually launch on a silent target.
+    expect(recommendWeapon([arm, bvr], silent)?.weaponId).toBe('bvr');
+  });
+
+  it('IR LOBL locked beyond IR lock range: approach, do not promise fire', () => {
+    const irLobl = weapon({
+      ...shortIr, seekerMode: 'ir-lobl', irLockRangeM: 900, maxRangeM: 2500,
+    });
+    const step = nextStep(state({
+      locked: true, lockRequested: true, current: irLobl, candidates: [irLobl],
+      target: target({ rangeM: 1500 }),
+    }));
+    expect(step.code).toBe('ir-range');
+    expect(step.message).toContain('紅外鎖定距離不足');
+  });
+
+  it('hostiles exist but all outside radar: T would be denied, say approach first', () => {
+    const step = nextStep(state({ target: null, hostileWithinRadar: false }));
+    expect(step.message).toContain('雷達範圍外');
+    expect(step.message).not.toContain('一鍵鎖定最近敵機');
+    const friendly = nextStep(state({
+      target: target({ faction: 'friendly' }), hostileWithinRadar: false,
+    }));
+    expect(friendly.message).toContain('雷達範圍外');
+  });
+
+  it('smartLaunchPlan blocks instead of launching into a seeker denial', () => {
+    const limited = weapon({ ...shortIr, launchOffBoresightDeg: 45 });
+    const plan = smartLaunchPlan(state({
+      locked: true, current: limited, candidates: [limited], offBoresightDeg: 80,
+    }), [target({})]);
+    expect(plan.action).toBe('blocked');
+    expect(plan.message).toContain('離軸角');
+  });
+});
+
 describe('smartLaunchPlan 一鍵發射', () => {
   it('fires immediately when locked and suitable, keeping the current missile', () => {
     const plan = smartLaunchPlan(state({ locked: true, lockRequested: true }), [target({})]);

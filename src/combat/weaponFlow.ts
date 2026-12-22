@@ -28,6 +28,12 @@ export interface WeaponCandidate {
   maxRangeM: number;
   /** Guidance may launch without the shooter's own established lock. */
   lockOptional: boolean;
+  /** Seeker mode id (missileCatalog), for launch-denial checks. */
+  seekerMode?: string;
+  /** Max launch off-boresight angle, degrees. */
+  launchOffBoresightDeg?: number;
+  /** Effective IR lock range vs the selected target, metres (IR LOBL). */
+  irLockRangeM?: number;
 }
 
 export interface FlowTarget {
@@ -37,6 +43,8 @@ export interface FlowTarget {
   alive: boolean;
   rangeM: number;
   withinRadar: boolean;
+  /** Target radar is emitting (anti-radiation seekers need this). */
+  radarEmitting?: boolean;
 }
 
 export type WeaponIssue =
@@ -77,8 +85,15 @@ export function recommendWeapon(
   candidates: readonly WeaponCandidate[],
   target: FlowTarget,
 ): WeaponRecommendation | null {
-  const usable = candidates.filter((w) => w.ammo > 0 && w.kind === target.kind);
-  if (usable.length === 0) return null;
+  const loaded = candidates.filter((w) => w.ammo > 0 && w.kind === target.kind);
+  if (loaded.length === 0) return null;
+  // An anti-radiation missile cannot launch on a silent radar; prefer any
+  // other loaded missile, but keep it as the pick when it is the only one
+  // so nextStep can explain the missing emission instead of "no missile".
+  const launchable = loaded.filter(
+    (w) => w.seekerMode !== 'passive-radiation' || target.radarEmitting !== false,
+  );
+  const usable = launchable.length > 0 ? launchable : loaded;
   const inEnvelope = usable.filter(
     (w) => target.rangeM >= w.minRangeM && target.rangeM <= w.maxRangeM,
   );
@@ -155,7 +170,8 @@ export function toggleWeaponMode(mode: WeaponMode): WeaponMode {
 export type NextStepCode =
   | 'fire' | 'fire-cannon' | 'lock' | 'locking' | 'select-target'
   | 'switch-weapon' | 'wait-cooldown' | 'approach' | 'back-off'
-  | 'friendly' | 'no-ammo' | 'radar-off' | 'no-target';
+  | 'friendly' | 'no-ammo' | 'radar-off' | 'no-target'
+  | 'off-boresight' | 'no-emission' | 'ir-range';
 
 export interface NextStep {
   code: NextStepCode;
@@ -171,6 +187,10 @@ export interface FlowState {
   target: FlowTarget | null;
   /** Any living hostile exists (even outside radar range). */
   hostileExists: boolean;
+  /** Any living hostile is inside radar range (T can actually grab one). */
+  hostileWithinRadar?: boolean;
+  /** Angle between nose and selected target, degrees. */
+  offBoresightDeg?: number;
   lockRequested: boolean;
   locked: boolean;
   lockQuality01: number;
@@ -201,12 +221,19 @@ export function nextStep(state: FlowState): NextStep {
   }
   const target = state.target;
   if (!target || !target.alive) {
-    return state.hostileExists
-      ? { code: 'select-target', message: `按 ${lockKey} 一鍵鎖定最近敵機` }
-      : { code: 'no-target', message: '雷達上沒有敵對目標 · 接近戰區或等待接觸' };
+    if (!state.hostileExists) {
+      return { code: 'no-target', message: '雷達上沒有敵對目標 · 接近戰區或等待接觸' };
+    }
+    // T only grabs hostiles inside radar range; promising a one-key lock
+    // while every hostile is outside it would be denied on the press.
+    return state.hostileWithinRadar === false
+      ? { code: 'select-target', message: `敵機都在雷達範圍外 · 接近後按 ${lockKey} 一鍵鎖定` }
+      : { code: 'select-target', message: `按 ${lockKey} 一鍵鎖定最近敵機` };
   }
   if (target.faction === 'friendly') {
-    return { code: 'friendly', message: `友軍 ${target.id} 禁止發射 · 按 ${lockKey} 改鎖最近敵機` };
+    return state.hostileWithinRadar === false
+      ? { code: 'friendly', message: `友軍 ${target.id} 禁止發射 · 敵機都在雷達範圍外，接近後按 ${lockKey} 改鎖` }
+      : { code: 'friendly', message: `友軍 ${target.id} 禁止發射 · 按 ${lockKey} 改鎖最近敵機` };
   }
   if (!target.withinRadar) {
     return { code: 'approach', message: `${target.id} 在雷達範圍外（${km(target.rangeM)}）· 接近後按 ${lockKey} 鎖定` };
@@ -238,6 +265,37 @@ export function nextStep(state: FlowState): NextStep {
       message: `按 ${lockKey} 鎖定 ${target.id}（${km(target.rangeM)}）${needsSwitch ? ` · 將自動選彈 ${effective?.name}` : ''}`,
       weaponId: effective?.id,
     };
+  }
+  // Seeker launch checks (checkLaunchLock) deny the shot even when locked
+  // and in envelope; the hint must name that step instead of promising
+  // Space fires. Checked before cooldown: turning/closing is actionable
+  // while the missile cools.
+  if (effective && recommended.inEnvelope) {
+    if (state.offBoresightDeg !== undefined
+      && effective.launchOffBoresightDeg !== undefined
+      && state.offBoresightDeg > effective.launchOffBoresightDeg) {
+      return {
+        code: 'off-boresight',
+        message: `目標離軸角 ${Math.round(state.offBoresightDeg)}° 超過 ${effective.name} 上限 ${effective.launchOffBoresightDeg}° · 轉向對準 ${target.id} 後按 ${fireKey} 發射`,
+        weaponId: effective.id,
+      };
+    }
+    if (effective.seekerMode === 'passive-radiation' && target.radarEmitting === false) {
+      return {
+        code: 'no-emission',
+        message: `${effective.name} 需目標雷達輻射 · ${target.id} 雷達未開機 · 等待開機或按 ${cycleKey} 切換彈種`,
+        weaponId: effective.id,
+      };
+    }
+    if ((effective.seekerMode === 'ir-lobl' || effective.seekerMode === 'training-ir')
+      && effective.irLockRangeM !== undefined
+      && target.rangeM > effective.irLockRangeM) {
+      return {
+        code: 'ir-range',
+        message: `${effective.name} 紅外鎖定距離不足（上限 ${km(effective.irLockRangeM)}）· 接近 ${target.id} 後按 ${fireKey} 發射`,
+        weaponId: effective.id,
+      };
+    }
   }
   // Cooldown before auto-switch: when every in-envelope missile is still
   // cooling, promising "Space auto-switches and fires" would switch the
