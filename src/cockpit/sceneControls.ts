@@ -6,6 +6,7 @@ import { cockpitControl, type CockpitControlSpec } from './controls';
 import { aimNdc, isDrag, isTap, knobDragValue, knobStep, shouldSuppressClick } from './interaction';
 import { knobAngle } from './knob';
 import { MFD_RIGHT_PAGES, type MfdPage } from './mfd';
+import { isGameKeyEvent } from '../ui/input';
 
 /**
  * Physical cockpit controls + reliable pointer model.
@@ -1255,10 +1256,8 @@ export class CockpitSceneControls {
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (event.code !== 'KeyE' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code !== 'KeyE' || event.repeat || !isGameKeyEvent(event)) return;
     if (!this.flying) return;
-    const target = event.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
     const { control, mfdLabel } = this.locked
       ? this.pickAt(0, 0)
       : { control: this.hover, mfdLabel: this.hoverMfdLabel };

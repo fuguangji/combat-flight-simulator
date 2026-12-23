@@ -103,3 +103,47 @@ describe('keymap layout', () => {
     expect(keyLabel('Backquote')).toBe('`');
   });
 });
+
+describe('MFD page keys agree across handler, keymap and copy', () => {
+  it('MFD_KEY_PAGES matches the keymap mfd-* actions for every code', async () => {
+    const { MFD_KEY_PAGES } = await import('../src/cockpit/mfd');
+    // Crossed legacy letters are the point: V=map page, M=pod page, B=radar.
+    expect(MFD_KEY_PAGES.KeyV).toBe('map');
+    expect(MFD_KEY_PAGES.KeyM).toBe('pod');
+    expect(MFD_KEY_PAGES.KeyB).toBe('radar');
+    for (const [code, page] of Object.entries(MFD_KEY_PAGES)) {
+      expect(actionsForCode(code), code).toContain(`mfd-${page}`);
+    }
+  });
+
+  it('index.html help/settings describe V=map, M=pod, B=radar (not the intuitive swap)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    expect(html).toContain('V 左 MFD 地圖頁');
+    expect(html).toContain('M 左 MFD 莢艙頁');
+    expect(html).toContain('B 右 MFD 雷達頁');
+    expect(html).not.toContain('左 MFD 地圖 MAP（M）');
+    expect(html).not.toContain('左側顯示器固定顯示導航地圖');
+  });
+
+  it('help overlay guards restart/skip like pause/confirm already did', async () => {
+    const { readFileSync } = await import('node:fs');
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    expect(main).toMatch(/input\.onReset = \(\) => \{\s*\n\s*if \(helpOpen\) return;/);
+    expect(main).toMatch(/input\.onSkip = \(\) => \{\s*\n\s*if \(helpOpen\) return;/);
+  });
+
+  it('panel/MFD/E key handlers share the form-field guard', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['../src/ui/panelToggles.ts', '../src/cockpit/mfd.ts', '../src/cockpit/sceneControls.ts']) {
+      const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+      expect(src, f).toMatch(/isGameKeyEvent\((event|e)\)/);
+    }
+    const { isGameKeyEvent } = await import('../src/ui/input');
+    expect(isGameKeyEvent({ target: { tagName: 'SELECT' } })).toBe(false);
+    expect(isGameKeyEvent({ target: { tagName: 'INPUT' } })).toBe(false);
+    expect(isGameKeyEvent({ target: { isContentEditable: true } })).toBe(false);
+    expect(isGameKeyEvent({ ctrlKey: true })).toBe(false);
+    expect(isGameKeyEvent({})).toBe(true);
+  });
+});

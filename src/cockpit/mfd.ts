@@ -5,6 +5,7 @@ import type { CameraState } from '../rendering/Renderer';
 import type { Renderer } from '../rendering/Renderer';
 import type { AircraftDefinition } from '../aircraft/registry';
 import { layoutFor } from './layout';
+import { isGameKeyEvent } from '../ui/input';
 import { POD_STATE_EVENT, type PodStateEventDetail, type PodUnitSnapshot } from '../aircraft/podSystems';
 import {
   DISPLAY_SETTINGS_EVENT, displaySettingsFromEvent, isMfdZoomKey,
@@ -38,6 +39,19 @@ type RightMode = 'RADAR' | 'FLIGHT' | 'STORES' | 'ILS' | 'SYS';
 
 /** MFD page ids shared with the physical bezel soft keys ('cfs:mfd-page'). */
 export type MfdPage = 'map' | 'pod' | 'radar' | 'flight' | 'stores' | 'ils' | 'sys';
+
+/**
+ * Keyboard → MFD page. Note the crossed legacy letters: V (nav panel) shows
+ * the left-MFD map page and M (map panel) shows the left-MFD pod page; B is
+ * the right-MFD radar page. Digits 1-7 are the direct page keys. Tutorial,
+ * settings and help copy must describe this mapping, not the intuitive one
+ * (regression-tested against keymap.ts).
+ */
+export const MFD_KEY_PAGES: Readonly<Record<string, MfdPage>> = {
+  Digit1: 'map', KeyV: 'map', Digit2: 'pod', KeyM: 'pod',
+  Digit3: 'radar', KeyB: 'radar', Digit4: 'flight',
+  Digit5: 'stores', Digit6: 'ils', Digit7: 'sys',
+};
 export const MFD_RIGHT_PAGES: readonly MfdPage[] = ['radar', 'flight', 'stores', 'ils', 'sys'];
 
 type FlightEventDetail = { snapshot?: AircraftSnapshot; heading?: number };
@@ -395,19 +409,14 @@ export class CockpitMfd {
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+    // Shared game-key guard: form fields (incl. SELECT / contentEditable)
+    // and browser/OS chords never switch MFD pages.
+    if (event.repeat || !isGameKeyEvent(event)) return;
     if (isMfdZoomKey(event.code, event)) {
       this.toggleZoom(nextMfdZoomOpen(this.zoomOpen, event.code, event));
       return;
     }
-    const pages: Record<string, MfdPage> = {
-      Digit1: 'map', KeyV: 'map', Digit2: 'pod', KeyM: 'pod',
-      Digit3: 'radar', KeyB: 'radar', Digit4: 'flight',
-      Digit5: 'stores', Digit6: 'ils', Digit7: 'sys',
-    };
-    const page = pages[event.code];
+    const page = MFD_KEY_PAGES[event.code];
     if (!page) return;
     this.setPage(page);
   };

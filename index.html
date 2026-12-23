@@ -13,7 +13,7 @@
     <canvas id="hud"></canvas>
     <pre id="status"></pre>
     <div id="help">
-      ↑/↓ 俯仰 · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · T 一鍵鎖定 · Space 一鍵發射（自動選彈）· Q 切換彈種 · ` 機炮/飛彈模式 · 按住 Shift 機炮 · X 干擾絲 · Z 熱焰彈 · L MFD 放大 · ? 按鍵說明 · M/V/B MFD 頁 · 準星對準實體按鈕點擊或按 E · C 回正 · Esc 暫停 · 舊鍵 F/Tab/G 仍可用
+      ↑/↓ 俯仰 · ←/→ 滾轉 · A/D 方向舵 · W/S 油門 · T 一鍵鎖定 · Space 一鍵發射（自動選彈）· Q 切換彈種 · ` 機炮/飛彈模式 · 按住 Shift 機炮 · X 干擾絲 · Z 熱焰彈 · L MFD 放大 · ? 按鍵說明 · V 左 MFD 地圖頁 · M 左 MFD 莢艙頁 · B 右 MFD 雷達頁 · 1–7 MFD 頁 · 準星對準實體按鈕點擊或按 E · C 回正 · Esc 暫停 · 舊鍵 F/Tab/G 仍可用
     </div>
 
     <!-- 主頁 -->
@@ -60,10 +60,10 @@
         </section>
         <section id="settings-page" class="selection-page" hidden>
           <div class="page-heading"><p class="eyebrow">SETTINGS</p><h2>設定 / SETTINGS</h2><p>座艙／MFD 亮度、音效音量、MFD 頁面預設與操作說明。飛行中的雷達範圍／靈敏度、自動駕駛目標等都在實體駕駛艙旋鈕與 MFD 軟鍵調整，不再有懸浮面板。</p></div>
-          <div class="settings-panels" aria-label="MFD 頁面預設">
-            <label><input type="checkbox" data-panel-toggle="map" /> 左 MFD 地圖 MAP（M）</label>
-            <label><input type="checkbox" data-panel-toggle="nav" /> 飛行資料 NAV（V）</label>
-            <label><input type="checkbox" data-panel-toggle="radar" /> 右 MFD 雷達 RADAR（B）</label>
+          <div class="settings-panels" aria-label="面板指示預設">
+            <label><input type="checkbox" data-panel-toggle="map" /> 地圖指示 MAP（M；M 鍵同時切左 MFD 莢艙頁）</label>
+            <label><input type="checkbox" data-panel-toggle="nav" /> 導航指示 NAV（V；V 鍵同時切左 MFD 地圖頁）</label>
+            <label><input type="checkbox" data-panel-toggle="radar" /> 雷達指示 RADAR（B；B 鍵同時切右 MFD 雷達頁）</label>
           </div>
           <fieldset class="settings-audio settings-display" aria-label="顯示亮度設定">
             <legend>座艙與顯示器 / DISPLAY</legend>
@@ -99,14 +99,14 @@
             <tr><th>A / D</th><td>方向舵（左 / 右）</td></tr>
             <tr><th>W / S</th><td>油門增加 / 減少</td></tr>
             <tr><th>B / RADAR</th><td>右 MFD 切到雷達頁；按實體 TGT 切目標、LOCK 鎖定。Tab 可循環切換目標。雷達範圍（RNG）與靈敏度（SENS）用實體旋鈕調整。</td></tr>
-            <tr><th>T 鎖定 · Space 發射</th><td>按 T 自動選最近敵機並鎖定（自動選彈），鎖定後按 Space 一鍵發射；條件不滿足會顯示原因與下一步。` 切換機炮／飛彈模式，Shift 按住機炮連發，? 開按鍵說明，L 放大 MFD。舊鍵 F 發射、Tab 切目標、G 機炮仍可用。也可按駕駛艙 FIRE。空對空／空對地裝備只能攻擊對應類別，並受最小／最大射程限制（規格射程以 1 km = 100 m 縮放）；傷害依彈頭重量，輕型飛彈可能需要多次命中。</td></tr>
+            <tr><th>T 鎖定 · Space 發射</th><td>按 T 自動選最近敵機並鎖定（自動選彈），鎖定後按 Space 一鍵發射；條件不滿足會顯示原因與下一步。` 切換機炮／飛彈模式，左 Shift 按住機炮連發，? 開按鍵說明，L 放大 MFD。舊鍵 F 發射、Tab 切目標、G 機炮仍可用。也可按駕駛艙 FIRE。空對空／空對地裝備只能攻擊對應類別，並受最小／最大射程限制（規格射程以 1 km = 100 m 縮放）；傷害依彈頭重量，輕型飛彈可能需要多次命中。</td></tr>
             <tr><th>X / CHAFF · Z / FLARE</th><td>X 施放干擾絲（反雷達／反輻射／雙模尋標頭），Z 施放熱焰彈（反紅外線／雙模）；也可按實體 CHAFF／FLARE 按鈕。存量依機型配給與裝備頁選配並有冷卻；來襲訓練導彈會在 HUD／MFD 警告並發出警告音並提示該用哪一種。AI 航空器被攻擊時也會自動施放誘餌。</td></tr>
             <tr><th>Q 切換彈種</th><td>切換目前選用的已掛載彈種（裝備頁選配的飛彈）；也可按實體 WPN 按鈕。</td></tr>
-            <tr><th>Shift / G 機炮</th><td>按住 Shift（或舊鍵 G）持續射擊；實體 GUN 按鈕會射出短點放。機炮型式與彈藥量依機型與裝備頁選配，需將機首瞄準空中目標。</td></tr>
+            <tr><th>左 Shift / G 機炮</th><td>按住左 Shift（或舊鍵 G）持續射擊；實體 GUN 按鈕會射出短點放。機炮型式與彈藥量依機型與裝備頁選配，需將機首瞄準空中目標。</td></tr>
             <tr><th>地形破壞</th><td>以空對地裝備鎖定橘色地面站點並發射；命中會摧毀站點並留下持續可見的地面撞擊痕跡。訓練目標與命中判定皆為虛構遊戲機制。</td></tr>
             <tr><th>AUTO / 自動駕駛</th><td>切換巡航輔助。</td></tr>
             <tr><th>滑鼠／實體按鈕</th><td>未鎖定時游標移到實體按鈕會高亮，點擊觸發；點擊飛行畫面鎖定滑鼠後移動環顧，把螢幕中央準星對準按鈕（高亮＋顯示名稱）再點擊或按 E。旋鈕可拖曳，或準星對準後滾輪調整；其餘滾輪縮放視角。C 或中鍵回正，Esc 暫停。</td></tr>
-            <tr><th>V / M / B 或 1 / 2 / 3</th><td>切換座艙右側 3D 多功能顯示器：飛行資料、系統狀態、感測器狀態。左側顯示器固定顯示導航地圖。也可按 MFD 邊框實體軟鍵切頁。</td></tr>
+            <tr><th>V / M / B 或 1–7</th><td>切換座艙 3D 多功能顯示器：V＝左 MFD 地圖頁、M＝左 MFD 莢艙頁、B＝右 MFD 雷達頁；1 地圖、2 莢艙、3 雷達、4 飛行、5 武器、6 ILS、7 系統。也可按 MFD 邊框實體軟鍵切頁。M／V／B 同時開關對應面板指示（飛行中資訊以實體 MFD 為準）。</td></tr>
             <tr><th>C / 滑鼠中鍵</th><td>視角回正</td></tr>
             <tr><th>Esc / P</th><td>暫停</td></tr>
             <tr><th>觸控</th><td>左下四個方向鈕＝▲ 壓機頭 / ▼ 拉機頭 / ◀ ▶ 左右滾轉（按住越久動作越大）、右側滑桿＝油門（頂端＝後燃器）、拖曳畫面＝環顧（放開保持）、直接點按實體按鈕觸發（點按不轉視角、拖曳不誤觸）、右上 ❚❚＝暫停</td></tr>

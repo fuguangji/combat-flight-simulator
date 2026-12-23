@@ -30,7 +30,8 @@ export interface GameKeyEventLike {
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
-  target?: { tagName?: string; isContentEditable?: boolean } | null;
+  /** A real KeyboardEvent target, or the minimal shape in tests. */
+  target?: { tagName?: string; isContentEditable?: boolean } | EventTarget | null;
 }
 
 /**
@@ -46,7 +47,7 @@ export interface GameKeyEventLike {
  */
 export function isGameKeyEvent(event: GameKeyEventLike): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
-  const target = event.target;
+  const target = event.target as { tagName?: string; isContentEditable?: boolean } | null | undefined;
   if (target?.isContentEditable) return false;
   const tag = target?.tagName;
   return tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT';

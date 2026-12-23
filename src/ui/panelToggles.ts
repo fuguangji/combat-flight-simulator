@@ -3,6 +3,8 @@
  * them has to cover the view. State lives on <body> (`data-show-map|nav|radar` = "0" | "1"), which
  * the panels' CSS reads; it is remembered between sessions.
  */
+import { isGameKeyEvent } from './input';
+
 export type PanelId = 'map' | 'nav' | 'radar';
 
 export const PANELS: readonly { id: PanelId; key: string; code: string; label: string; en: string }[] = [
@@ -70,7 +72,10 @@ export class PanelToggles {
     }
     document.body.append(this.root);
     window.addEventListener('keydown', (e) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Same guard as every other game key: typing m/v/b in a form field
+      // (encyclopedia search, setup inputs) must not toggle panels, and
+      // browser/OS chords never drive the game.
+      if (e.repeat || !isGameKeyEvent(e)) return;
       const p = PANELS.find((x) => x.code === e.code);
       if (p) this.toggle(p.id);
     });

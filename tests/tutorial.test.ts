@@ -431,3 +431,58 @@ describe('real-state checkpoints (snapshot / flags / lock / ILS)', () => {
     expect(feed(t, 0, 3, { warnMask: 1 << 7, altitude: 2000 }).done).toBe(true);
   });
 });
+
+describe('key/prompt truthfulness (M/V/B pages, touch hints, tour alternatives)', () => {
+  const ctx = (flags: string[] = []) => ({
+    s: snap(0), seen: new Set(), flags: new Set(flags), waypoint: null,
+    lock: null, ils: null, autolandBlockers: [], controls: new Set(),
+  }) as never;
+  const one = (chapter: string, id: string) => stepById(chapter, id)[0];
+
+  it('map-on instructs NAV/V (not M, not MFD-glass tap) and passes on either flag', () => {
+    const s = one('navigation', 'map-on');
+    const text = [s.objective, ...(s.procedure ?? []), s.touchHint ?? ''].join(' ');
+    expect(text).toContain('NAV');
+    expect(text).toContain('V');
+    expect(text).not.toContain('按 M');
+    expect(s.touchHint).toContain('NAV');
+    // V sets the nav flag, NAV sets both; either must satisfy the step.
+    expect(s.test(ctx(['nav']))).toBe(true);
+    expect(s.test(ctx(['map']))).toBe(true);
+    expect(s.test(ctx([]))).toBe(false);
+  });
+
+  it('radar-on touch hint presses the RADAR switch; B is page-only in the copy', () => {
+    const s = one('radar-lock', 'radar-on');
+    expect(s.touchHint).toContain('RADAR 實體開關');
+    expect((s.procedure ?? []).join(' ')).toContain('不開電源');
+    expect(s.test(ctx(['radar']))).toBe(true);
+  });
+
+  it('contact step never promises tapping MFD contacts (glass has no contact tap)', () => {
+    const s = one('radar-lock', 'contact');
+    const text = [s.objective, ...(s.procedure ?? []), s.touchHint ?? ''].join(' ');
+    expect(text).toContain('不能點選');
+    expect(s.touchHint).toContain('TGT');
+  });
+
+  it('panels-off correction names only the lit indicator (toggle keys)', () => {
+    const s = one('navigation', 'panels-off');
+    expect(s.correction?.(ctx(['map']))).toContain('按 M 關閉');
+    expect(s.correction?.(ctx(['map']))).not.toContain('按 B');
+    expect(s.correction?.(ctx(['radar']))).toContain('按 B 關閉');
+    expect(s.correction?.(ctx([]))).toBeNull();
+    expect(s.test(ctx([]))).toBe(true);
+    expect(s.test(ctx(['map']))).toBe(false);
+  });
+
+  it('cockpit tour copy says the physical press is required, keyboard is flight-only', () => {
+    const tour = steps(byId('cockpit-tour'));
+    const nav = tour.find((s) => s.id === 'control-nav')!;
+    expect((nav.procedure ?? []).join(' ')).toContain('本步要真的按實體按鈕');
+    expect((nav.mistakes ?? []).join(' ')).toContain('M 是左 MFD 莢艙頁');
+    const wpn = tour.find((s) => s.id === 'control-wpn')!;
+    expect(wpn.objective).not.toContain('或鍵盤');
+    expect((wpn.procedure ?? []).join(' ')).toContain('本步要真的按實體按鈕');
+  });
+});

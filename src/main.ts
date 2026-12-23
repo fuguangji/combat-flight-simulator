@@ -2033,12 +2033,14 @@ async function boot(): Promise<void> {
     if (canLook()) look.recenter();
   };
   input.onSkip = () => {
+    if (helpOpen) return; // 說明開著時 N 不得在浮層下略過教學步驟
     if (tutorialOn && mode === 'flying') tutorial.skip();
   };
   // R: on the menu it must not bypass the play-setup page (it used to drop
   // straight into a runway flight); in flight / pause / crash it restarts
   // the current selection. Modifier chords never reach here (input guard).
   input.onReset = () => {
+    if (helpOpen) return; // 說明開著時 R 不得在浮層下重新開始（關閉說明應恢復原飛行）
     if (mode === 'menu') openSubpage(playSetupPage);
     else startFlight(true);
   };
