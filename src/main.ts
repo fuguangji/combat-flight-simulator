@@ -406,6 +406,8 @@ async function boot(): Promise<void> {
   let missionElapsedSec = 0;
   let playPlan: PlaySetupPlan | null = null;
   let playState: PlaySetupState | null = null;
+  /** Play-setup run with objectives: settlement card replaces the crash card. */
+  const playSettlementActive = (): boolean => Boolean(playPlan?.hasWinCondition);
   let playElapsedSec = 0;
   let missionRunId = 0;
   let missionResultShown = false;
@@ -1195,7 +1197,9 @@ async function boot(): Promise<void> {
   window.addEventListener('cfs:player-destroyed', (event) => {
     if (mode !== 'flying') return;
     const source = (event as CustomEvent<{ source?: string }>).detail?.source;
-    if (activeMission) missionPlayerDown = true;
+    // Combat-layer destruction never sets snap.crashed, so the settlement
+    // state machine only learns the player is down through this flag.
+    if (activeMission || playSettlementActive()) missionPlayerDown = true;
     physics.pause();
     audio.silence();
     autopilot.enabled = false;
@@ -1208,7 +1212,8 @@ async function boot(): Promise<void> {
       `<dt>飛行時間</dt><dd>${lastSnap?.time.toFixed(1) ?? '—'} s</dd>` +
       `<dt>最大速度</dt><dd>${stats.maxKt.toFixed(0)} KT</dd>` +
       `<dt>最大過載</dt><dd>${stats.maxG.toFixed(1)} G</dd>`;
-    if (!activeMission) showOverlay('crash');
+    // In a mission / objective play-setup run the settlement card replaces it.
+    if (!activeMission && !playSettlementActive()) showOverlay('crash');
   });
 
   /** "Next page" on a reading step, or "next chapter" once the chapter is finished. */
@@ -1692,7 +1697,7 @@ async function boot(): Promise<void> {
 
   window.addEventListener('cfs:aircraft-collision', () => {
     if (mode !== 'flying') return;
-    if (activeMission) missionPlayerDown = true;
+    if (activeMission || playSettlementActive()) missionPlayerDown = true;
     physics.pause();
     audio.silence();
     autopilot.enabled = false;
@@ -1705,8 +1710,8 @@ async function boot(): Promise<void> {
       `<dt>飛行時間</dt><dd>${lastSnap?.time.toFixed(1) ?? '—'} s</dd>` +
       `<dt>撞擊前速度</dt><dd>${stats.preCrashKt.toFixed(0)} KT</dd>` +
       `<dt>最大過載</dt><dd>${stats.maxG.toFixed(1)} G</dd>`;
-    // In a mission the settlement card replaces the crash card.
-    if (!activeMission) showOverlay('crash');
+    // In a mission / objective play-setup run the settlement card replaces it.
+    if (!activeMission && !playSettlementActive()) showOverlay('crash');
   });
 
   // ---- mission runtime: objective evaluation, HUD panel, settlement -------------------------
@@ -1842,6 +1847,9 @@ async function boot(): Promise<void> {
     });
     if (playState.phase !== 'running' && playPlan.hasWinCondition) {
       const ok = playState.phase === 'succeeded';
+      // Same latch as finishMission: blocks the delayed crash card from
+      // overwriting this settlement and Esc/Enter from resuming a finished run.
+      missionResultShown = true;
       missionPanelEl.hidden = true;
       $<HTMLElement>('mission-result-title').textContent = ok ? '目標完成' : '目標失敗';
       $<HTMLElement>('mission-result-text').textContent = ok ? playPlan.winText : '未達成遊玩目標。';

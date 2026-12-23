@@ -1327,7 +1327,9 @@ export class ArcadeProjectileSystem {
         entity.pause();
         continue;
       }
-      const spawn = this.activeMission ? this.missionSpawnById.get(id) : undefined;
+      // Play-setup spawns live in the same map: without this, escort-mode
+      // interceptors ignore interceptTargetId and chase the player instead.
+      const spawn = (this.activeMission || this.playPlan) ? this.missionSpawnById.get(id) : undefined;
       const nearby = traffic.filter((item) =>
         item.id !== contact.id && item.id !== spawn?.interceptTargetId);
       const playerTerrain = this.latestSnapshot

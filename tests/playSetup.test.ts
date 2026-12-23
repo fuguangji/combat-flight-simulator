@@ -280,3 +280,39 @@ describe('play setup start pose', () => {
     expect(pose.throttle).toBeGreaterThan(0);
   });
 });
+
+describe('play setup wiring regressions', () => {
+  // main.ts / arcadeProjectiles.ts are DOM wiring with no node test harness;
+  // these source assertions pin the exact branches that silently broke
+  // (same pattern as tests/keymap.test.ts).
+  it('AI update looks up play-setup spawns so escort interceptors target the escort', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/combat/arcadeProjectiles.ts', import.meta.url), 'utf8');
+    // Both spawn lookups (startAirEntities + updateAirEntities) must include
+    // playPlan; an activeMission-only lookup drops interceptTargetId and
+    // escort-mode interceptors chase the player instead of PS-ESCORT.
+    expect(src).not.toMatch(/this\.activeMission \? this\.missionSpawnById/);
+    expect(src.match(/\(this\.activeMission \|\| this\.playPlan\) \? this\.missionSpawnById/g))
+      .toHaveLength(2);
+  });
+
+  it('player destroyed / collision feed the play-setup settlement, not just missions', async () => {
+    const { readFileSync } = await import('node:fs');
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    // Combat-layer destruction never sets snap.crashed; without the flag the
+    // settlement never fires in 自由戰鬥 and only the crash card shows.
+    expect(main.match(/if \(activeMission \|\| playSettlementActive\(\)\) missionPlayerDown = true;/g))
+      .toHaveLength(2);
+    expect(main.match(/if \(!activeMission && !playSettlementActive\(\)\) showOverlay\('crash'\);/g))
+      .toHaveLength(2);
+  });
+
+  it('play-setup settlement latches missionResultShown like finishMission', async () => {
+    const { readFileSync } = await import('node:fs');
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    // Without the latch the delayed crash card overwrites a crash/landing
+    // settlement, and Esc/Enter resumes the already-finished run.
+    expect(main).toMatch(
+      /playState\.phase !== 'running' && playPlan\.hasWinCondition\) \{[\s\S]{0,400}?missionResultShown = true;/);
+  });
+});
