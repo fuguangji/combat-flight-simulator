@@ -1,7 +1,7 @@
 import { CARRIER, LANDING, RUNWAYS, SITE_MARKERS, type SiteMarker } from '../world/sites';
 import type { Vec3 } from '../core/math';
 import { carrierLandingTolerance, type AircraftTraits } from '../aircraft/traits';
-import { evaluateIls, type IlsState } from './ils';
+import { evaluateIls, glideAimDistance, type IlsState } from './ils';
 
 export type { IlsState } from './ils';
 
@@ -95,7 +95,11 @@ export function calculateLandingGuidance(approach: LandingApproach, state: Landi
   const dz = state.position[2] - approach.thresholdZ;
   const distanceAlong = -(dx * approach.inboundX + dz * approach.inboundZ);
   const lateralError = dx * approach.rightX + dz * approach.rightZ;
-  const targetAltitude = approach.surfaceHeight + Math.max(0, distanceAlong) * Math.tan(GLIDE_ANGLE);
+  // The glide path aims at the touchdown zone past the threshold — the
+  // same origin the autoland law flies (ils.ts glideAimDistance), so the
+  // needles, stability and go-around judge the path actually being flown.
+  const targetAltitude = approach.surfaceHeight
+    + Math.max(0, distanceAlong + glideAimDistance(approach.site.kind)) * Math.tan(GLIDE_ANGLE);
   const distanceToThreshold = Math.hypot(dx, dz);
   const phase: LandingGuidance['phase'] = distanceAlong > FINAL_DISTANCE
     ? 'INTERCEPT'

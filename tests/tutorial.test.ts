@@ -155,6 +155,12 @@ describe('course structure', () => {
       .toEqual({ chapter: 'radar-lock', index: 0, done: false, migratedFrom: 'sensors' });
     expect(migrateTutorialProgress({ chapter: 'weapons', index: 3, done: false }))
       .toEqual({ chapter: 'weapons', index: 3, done: false });
+    // Resume position: stepId survives migration for current chapters (the
+    // chapter page jumps by id), legacy positions restart without one.
+    expect(migrateTutorialProgress({ chapter: 'weapons', index: 3, done: false, stepId: 'fire' }))
+      .toEqual({ chapter: 'weapons', index: 3, done: false, stepId: 'fire' });
+    expect(migrateTutorialProgress({ chapter: 'sensors', index: 7, done: false, stepId: 'old' }))
+      .toEqual({ chapter: 'radar-lock', index: 0, done: false, migratedFrom: 'sensors' });
     expect(migrateTutorialProgress(null)).toBeNull();
   });
 

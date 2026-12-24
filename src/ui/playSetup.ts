@@ -446,7 +446,10 @@ export function buildPlaySetupPlan(
       escortId: 'PS-ESCORT', arrivalRadiusM: 1200,
     });
   }
-  if (hostileAirIds.length > 0 && config.mode !== 'strike') {
+  // Strike patrols and escort interceptors are obstacles, not objectives:
+  // strike wins on ground targets alone, escort on arrival alone (the
+  // mode's winText promises exactly that; custom keeps the combination).
+  if (hostileAirIds.length > 0 && config.mode !== 'strike' && config.mode !== 'escort') {
     objectives.push({
       kind: 'destroy-air',
       label: waves > 1 ? `擊落敵機（${waves} 波次）` : '擊落敵機',
@@ -457,23 +460,32 @@ export function buildPlaySetupPlan(
     objectives.push({ kind: 'destroy-ground', label: '摧毀地面目標', targetIds: groundIds });
   }
 
-  const timeLimitSec = freeFlight || config.mode === 'custom'
+  // Zeroed-out counts (combat with 0 enemies, strike with 0 ground
+  // targets, custom with nothing) leave no objectives: say so and drop
+  // the time limit instead of promising a win condition that can never
+  // settle (hasWinCondition is already false in that case).
+  const noObjectives = objectives.length === 0 && !freeFlight;
+  const timeLimitSec = freeFlight || config.mode === 'custom' || noObjectives
     ? null
     : config.mode === 'escort'
       ? 600
       : 300 + hostileAirIds.length * 60 + groundIds.length * 60;
 
-  const objectiveText = objectives.length === 0
-    ? definition.objectiveText
-    : objectives.map((objective) => objective.kind === 'escort'
-      ? objective.label
-      : `${objective.label} × ${objective.targetIds.length}`).join('；') + '。';
+  const objectiveText = noObjectives
+    ? '無任務目標（數量調為 0）：同純粹飛行，自由飛行與起降練習。'
+    : objectives.length === 0
+      ? definition.objectiveText
+      : objectives.map((objective) => objective.kind === 'escort'
+        ? objective.label
+        : `${objective.label} × ${objective.targetIds.length}`).join('；') + '。';
 
   return {
     mode: config.mode,
     title: definition.label,
     objectiveText,
-    winText: definition.winText,
+    winText: noObjectives
+      ? '無勝負條件；降落或墜毀即結束本次飛行。'
+      : definition.winText,
     hasWinCondition: objectives.length > 0,
     spawns,
     objectives,

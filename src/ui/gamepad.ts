@@ -74,7 +74,7 @@ export class GamepadPoller {
       this.raf = requestAnimationFrame(loop);
       const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0;
       this.last = now;
-      this.poll(dt);
+      this.pollOnce(dt);
     };
     this.raf = requestAnimationFrame(loop);
   }
@@ -82,22 +82,35 @@ export class GamepadPoller {
   stop(): void {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    this.releaseAll();
+  }
+
+  /** Emit release edges for every held button. Without this a disconnect
+   *  (or pad swap) while the cannon button is held leaves the consumer's
+   *  held-state stuck on, and it resumes firing on reconnect. */
+  private releaseAll(): void {
+    for (const index of this.pressed) {
+      const action = GAMEPAD_BUTTONS[index];
+      if (action) this.handlers.onAction(action, false);
+    }
     this.pressed.clear();
   }
 
-  private poll(dt: number): void {
+  /** One poll step; public so tests can drive disconnect/reconnect. */
+  pollOnce(dt: number): void {
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads
       ? navigator.getGamepads() : [];
     const pad = [...pads].find((p): p is Gamepad => Boolean(p?.connected));
     if (!pad) {
       if (this.connectedId) {
         this.connectedId = null;
-        this.pressed.clear();
+        this.releaseAll();
         this.handlers.onAxes({ pitch: 0, roll: 0, yaw: 0, throttleDelta: 0 }, dt);
       }
       return;
     }
     if (this.connectedId !== pad.id) {
+      if (this.connectedId) this.releaseAll(); // swapped pads mid-hold
       this.connectedId = pad.id;
       this.handlers.onConnected?.(pad.id);
     }

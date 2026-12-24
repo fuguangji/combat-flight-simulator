@@ -44,7 +44,8 @@ import { emitSound, installAudioUnlock, loadAudioSettings, saveAudioSettings, ty
 import { EFFECTS_QUALITY_KEY, loadEffectsQuality, saveEffectsQuality, type EffectsQuality } from './rendering/effectsModel';
 import {
   COCKPIT_CONTROL_COCKPIT_ID, TUTORIAL_CHAPTERS, Tutorial, chapterCheckpointCount, chapterSteps,
-  migrateTutorialDoneIds, type TutorialFlag, type TutorialView,
+  migrateTutorialDoneIds, migrateTutorialProgress,
+  type TutorialFlag, type TutorialProgressSave, type TutorialView,
 } from './ui/tutorial';
 import { FreeLook, LOOK_SENSITIVITY } from './ui/look';
 import { TouchControls, isTouchDevice } from './ui/touch';
@@ -1380,7 +1381,7 @@ async function boot(): Promise<void> {
     // Persist where the pilot is so the chapter page can offer 繼續/重看.
     try {
       localStorage.setItem('cfs.tutorial.progress', JSON.stringify({
-        chapter: chapter.id, index: v.index, done: v.done,
+        chapter: chapter.id, index: v.index, done: v.done, stepId: v.stepId ?? undefined,
       }));
     } catch { /* storage optional */ }
     if (v.done && !doneChapters.has(chapter.id)) {
@@ -1484,6 +1485,13 @@ async function boot(): Promise<void> {
     visualGear = pose ? (pose.gearDown ? 1 : 0) : 1;
     visualCanopy = 0;
     document.body.dataset.canopyOpen = 'false';
+    // Gear indication (MFD SYS page + GEAR switch LED read the dataset)
+    // and the tutorial flags must match the fresh start pose, not the
+    // previous flight's end state. No cfs:gear-state event: that would
+    // play the gear hydraulic sound on every restart.
+    document.body.dataset.gearDown = String(visualGear > 0.5);
+    setTutorialFlag('gearDown', visualGear > 0.5);
+    setTutorialFlag('autoland', false);
     aircraftView?.setControls({ pitch: 0, roll: 0, yaw: 0, gear: visualGear, flaps: 0, canopy: visualCanopy });
     // Drop keyboard focus from any menu/setup field or button so flight
     // keys (T/Space/L/?…) reach the game handlers instead of a hidden
@@ -1502,6 +1510,7 @@ async function boot(): Promise<void> {
     autopilot.mode = 'hold';
     autopilot.targetId = null;
     publishAutopilotState();
+    publishAutoland('off', '');
     input.reset(pose?.throttle ?? 0); // runway start idle; carrier/air starts carry speed
     lastSent = { ...input.state, throttle: -1 };
     rig.reset();
@@ -1905,9 +1914,20 @@ async function boot(): Promise<void> {
     onBack: closeSubpage,
   });
   startBtn.addEventListener('click', () => openSubpage(playSetupPage));
-  tutorialBtn.addEventListener('click', () => openSubpage(tutorialPage));
+  tutorialBtn.addEventListener('click', () => {
+    renderTutorialPage(); // refresh ✓ marks and the 繼續 resume button
+    openSubpage(tutorialPage);
+  });
   const renderTutorialPage = (): void => {
     tutorialGrid.replaceChildren();
+    // Saved mid-lesson position (written by renderTutorial): offer 繼續 on
+    // that chapter instead of always restarting from step 1.
+    const savedProgress = ((): ReturnType<typeof migrateTutorialProgress> => {
+      try {
+        const raw = localStorage.getItem('cfs.tutorial.progress');
+        return migrateTutorialProgress(raw ? JSON.parse(raw) as TutorialProgressSave : null);
+      } catch { return null; }
+    })();
     TUTORIAL_CHAPTERS.forEach((chapter, i) => {
       const card = document.createElement('article');
       card.className = 'selection-card';
@@ -1925,6 +1945,29 @@ async function boot(): Promise<void> {
         enterImmersive();
         startTutorial(i);
       });
+      // Resume button for the chapter the pilot left mid-lesson. Step id
+      // wins over the saved index (step lists vary by device/aircraft);
+      // old saves without a stepId fall back to the index.
+      let resumeBtn: HTMLButtonElement | null = null;
+      if (savedProgress && savedProgress.chapter === chapter.id && !savedProgress.done
+        && !doneChapters.has(chapter.id) && savedProgress.index > 0) {
+        const steps = chapterSteps(chapter, {
+          afterburner: aircraft.hasAfterburner, touch: touchMode, gamepad: gamepadConnected,
+        });
+        const resumeStep = (savedProgress.stepId
+          ? steps.find((s) => s.id === savedProgress.stepId)
+          : undefined) ?? steps[Math.min(savedProgress.index, steps.length - 1)];
+        if (resumeStep) {
+          resumeBtn = document.createElement('button');
+          resumeBtn.type = 'button';
+          resumeBtn.className = 'primary';
+          resumeBtn.textContent = `繼續（第 ${steps.indexOf(resumeStep) + 1} 步：${resumeStep.title}）`;
+          resumeBtn.addEventListener('click', () => {
+            enterImmersive();
+            startTutorial(i, resumeStep.id);
+          });
+        }
+      }
       const jump = document.createElement('details');
       jump.className = 'tutorial-jump';
       const jumpSummary = document.createElement('summary');
@@ -1941,7 +1984,7 @@ async function boot(): Promise<void> {
         });
         jump.append(stepBtn);
       }
-      card.append(title, desc, note, go, jump);
+      card.append(title, desc, note, ...(resumeBtn ? [resumeBtn] : []), go, jump);
       tutorialGrid.append(card);
     });
   };
@@ -2087,19 +2130,28 @@ async function boot(): Promise<void> {
     },
     onAction: (action: GamepadAction, pressed: boolean) => {
       if (action === 'cannon') {
+        // Release always lands (disconnect synthesis); the trigger itself
+        // only fires in flight, never under the help overlay.
         gamepadCannonHeld = pressed;
-        if (pressed) window.dispatchEvent(new Event('cfs:cannon-trigger'));
+        if (pressed && mode === 'flying' && !helpOpen) {
+          window.dispatchEvent(new Event('cfs:cannon-trigger'));
+        }
         return;
       }
       if (!pressed) return;
+      if (helpOpen) return; // 說明開著時手把不得在浮層下恢復飛行/切目標（比照鍵盤守衛）
       tutorial.note('gamepad');
       switch (action) {
         case 'fire': window.dispatchEvent(new Event('cfs:missile-launch')); break;
         case 'cycle-weapon': window.dispatchEvent(new Event('cfs:weapon-cycle')); break;
         case 'chaff': window.dispatchEvent(new CustomEvent('cfs:countermeasure-request', { detail: { kind: 'chaff' } })); break;
         case 'flare': window.dispatchEvent(new CustomEvent('cfs:countermeasure-request', { detail: { kind: 'flare' } })); break;
-        case 'cycle-target': window.dispatchEvent(new Event('cfs:cycle-target')); break;
-        case 'lock': document.querySelector<HTMLButtonElement>('#focus-state')?.click(); break;
+        case 'cycle-target':
+          if (mode === 'flying') window.dispatchEvent(new Event('cfs:cycle-target'));
+          break;
+        case 'lock':
+          if (mode === 'flying') document.querySelector<HTMLButtonElement>('#focus-state')?.click();
+          break;
         case 'pause':
           if (mode === 'flying') pauseFlight();
           else if (mode === 'paused') resumeFlight();
@@ -2114,6 +2166,7 @@ async function boot(): Promise<void> {
   window.addEventListener('gamepadconnected', () => { gamepadConnected = true; });
   window.addEventListener('gamepaddisconnected', () => {
     gamepadConnected = false;
+    gamepadCannonHeld = false;
     input.gamepad = null;
   });
 

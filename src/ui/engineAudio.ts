@@ -163,11 +163,19 @@ export class EngineAudio {
     const level = this.channelLevel();
     if (!snap || !this.audible()) {
       this.engine.volume = 0;
+      // One-shots too: mute / volume 0 must silence a spool or afterburner
+      // clip already playing, not just the loop.
+      this.spool.volume = 0;
+      this.afterburner.volume = 0;
       if (this.fallback) {
         this.fallback.gain.gain.setTargetAtTime(0, this.fallback.ctx.currentTime, 0.12);
       }
       return;
     }
+    // Keep playing one-shots on the live channel level (slider/mute/duck),
+    // not the level captured when they triggered.
+    this.spool.volume = clamp(level * 0.8, 0, 1);
+    this.afterburner.volume = clamp(level * 0.9, 0, 1);
     if (this.spoolPending) {
       this.spoolPending = false;
       this.spool.currentTime = 0;

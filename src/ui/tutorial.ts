@@ -242,6 +242,9 @@ export interface TutorialProgressSave {
   chapter: string;
   index: number;
   done: boolean;
+  /** Step id at save time; preferred over `index` when resuming because
+   *  the step list varies with device (touch/gamepad) and afterburner. */
+  stepId?: string;
 }
 
 /**
@@ -255,7 +258,14 @@ export function migrateTutorialProgress(
   if (!saved || typeof saved.chapter !== 'string') return null;
   const chapter = migrateTutorialChapterId(saved.chapter);
   if (!chapter) return null;
-  if (chapter === saved.chapter) return { chapter, index: saved.index, done: saved.done };
+  if (chapter === saved.chapter) {
+    return {
+      chapter,
+      index: typeof saved.index === 'number' && Number.isFinite(saved.index) ? saved.index : 0,
+      done: Boolean(saved.done),
+      ...(typeof saved.stepId === 'string' ? { stepId: saved.stepId } : {}),
+    };
+  }
   return { chapter, index: 0, done: false, migratedFrom: saved.chapter };
 }
 

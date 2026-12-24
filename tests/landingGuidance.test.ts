@@ -24,7 +24,8 @@ describe('landing guidance', () => {
 
   it('accounts for carrier deck height and gives LOC, glide, heading and sink-rate cues', () => {
     const approach = createLandingApproach(carrier, [CARRIER.cx, 1500, CARRIER.cz - 12_000], 0);
-    const altitude = approach.surfaceHeight + 5000 * Math.tan(3 * Math.PI / 180) + 40;
+    // Glide path aims 110 m past the carrier threshold (touchdown zone).
+    const altitude = approach.surfaceHeight + (5000 + 110) * Math.tan(3 * Math.PI / 180) + 40;
     const state = {
       position: [CARRIER.cx + 100, altitude, approach.thresholdZ - 5000] as [number, number, number],
       heading: approach.course + 0.1,
@@ -42,5 +43,27 @@ describe('landing guidance', () => {
     expect(guidance.targetSinkRate).toBeCloseTo(-80 * Math.sin(3 * Math.PI / 180));
     expect(landingAdvice(guidance)).toContain('CORRECT RIGHT');
     expect(landingAdvice({ ...guidance, lateralError: 0 })).toContain('ABOVE GLIDE PATH');
+  });
+
+  it('an aircraft exactly on the autoland glide path is stable at decision height', () => {
+    // Regression: autoland aims 300 m (airport) / 110 m (carrier) past the
+    // threshold; the ILS needles must judge that same path, or a perfect
+    // autoland reads ~2 dots high at DH and goes around on itself.
+    for (const [site, aim, dh] of [[alpha, 300, 60], [carrier, 110, 45]] as const) {
+      const approach = createLandingApproach(site, [site.x, 1500, site.z - 12_000], 0);
+      const distanceAlong = dh / Math.tan(3 * Math.PI / 180) - aim;
+      const altitude = approach.surfaceHeight + dh;
+      const guidance = calculateLandingGuidance(approach, {
+        position: [approach.thresholdX, altitude, approach.thresholdZ - distanceAlong],
+        heading: approach.course,
+        altitude,
+        speed: 80,
+        verticalSpeed: -80 * Math.sin(3 * Math.PI / 180),
+      });
+      expect(guidance.glideError).toBeCloseTo(0, 6);
+      expect(Math.abs(guidance.ils.gsDots)).toBeLessThan(0.01);
+      expect(guidance.ils.stable).toBe(true);
+      expect(guidance.ils.goAroundReasons).toEqual([]);
+    }
   });
 });

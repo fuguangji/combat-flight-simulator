@@ -212,7 +212,7 @@ export function renderLoadoutPage(
   const note = document.createElement('p');
   note.className = 'loadout-note';
   note.textContent = '飛行中按 Q 切換已掛載彈種，F 發射。內彈艙掛載不增加阻力；翼下／莢艙掛載增加重量與阻力並影響物理。'
-    + (traits.stealth ? '匿蹤機翼下內側可外掛重載（上限 1,000 kg），外側掛點僅限輕型空對空。' : '')
+    + (traits.stealth ? '匿蹤機翼下內側可外掛重載（上限 1,000 kg），外側掛點僅限輕型空對空與輕型莢艙（上限 300 kg）。' : '')
     + '選配依機型自動保存。';
   root.append(note);
 }

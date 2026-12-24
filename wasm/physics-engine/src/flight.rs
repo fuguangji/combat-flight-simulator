@@ -285,6 +285,12 @@ impl Default for Derived {
 
 pub struct Sim {
     pub params: AircraftParams,
+    /// Pristine parameters as installed. `set_stores` (drop-tank jettison)
+    /// mutates `params` in place for the current flight; `reset` restores
+    /// this copy so a restart starts with the tanks — and their fuel
+    /// capacity, mass and drag — back on, instead of compounding the
+    /// jettison subtraction every flight.
+    base_params: AircraftParams,
     pub state: BodyState,
     pub controls: Controls,
     /// Open canopy adds parasite drag; reset always closes it.
@@ -388,6 +394,7 @@ impl Sim {
     pub fn new(params: AircraftParams) -> Sim {
         let mut s = Sim {
             params,
+            base_params: params,
             state: BodyState {
                 position: Vec3::ZERO,
                 velocity: Vec3::ZERO,
@@ -470,6 +477,10 @@ impl Sim {
     }
 
     pub fn reset(&mut self) {
+        // Undo any in-flight store change (jettisoned drop tanks) so the
+        // next flight starts from the installed parameters, full fuel
+        // capacity included.
+        self.params = self.base_params;
         let p = self.params;
         let heading = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), std::f64::consts::FRAC_PI_2);
         let pitch = Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), p.start_alpha);
@@ -1570,6 +1581,25 @@ mod tests {
         assert_eq!(s.params.cd0, 0.005);
         assert_eq!(s.state.fuel, 0.0);
         assert_eq!(s.params.fuel_capacity, 0.0);
+    }
+
+    #[test]
+    fn reset_restores_jettisoned_store_parameters() {
+        // Restarting after a drop-tank jettison must bring the tanks back:
+        // mass, drag and fuel capacity return to the installed values
+        // instead of subtracting again on every flight.
+        let mut s = fighter();
+        let empty0 = s.params.empty_mass;
+        let cd00 = s.params.cd0;
+        let capacity0 = s.params.fuel_capacity;
+        for _ in 0..3 {
+            s.set_stores(-180.0, -0.006, 1_400.0);
+            s.reset();
+            assert_eq!(s.params.empty_mass, empty0);
+            assert_eq!(s.params.cd0, cd00);
+            assert_eq!(s.params.fuel_capacity, capacity0);
+            assert_eq!(s.state.fuel, capacity0);
+        }
     }
 
     #[test]

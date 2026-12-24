@@ -132,7 +132,9 @@ describe('play setup spawn plan', () => {
     expect(escort?.routeDestination).toBeDefined();
     const hostiles = plan.spawns.filter((s) => s.faction === 'hostile');
     expect(hostiles.every((s) => s.interceptTargetId === 'PS-ESCORT')).toBe(true);
-    expect(plan.objectives.map((o) => o.kind)).toEqual(['escort', 'destroy-air']);
+    // Arrival alone wins (winText promise); interceptors are obstacles,
+    // not a second objective. Custom mode keeps the combination.
+    expect(plan.objectives.map((o) => o.kind)).toEqual(['escort']);
   });
 
   it('strike objectives are ground-only; patrols loiter', () => {
@@ -222,7 +224,8 @@ describe('play setup settlement', () => {
   });
 
   it('escort arrival latches, escort down fails', () => {
-    const plan = buildPlaySetupPlan(config({ mode: 'escort', enemyCount: 0 }));
+    // With interceptors still alive: arrival alone settles the run.
+    const plan = buildPlaySetupPlan(config({ mode: 'escort', enemyCount: 3 }));
     let state = initialPlaySetupState(plan);
     state = evaluatePlaySetup(plan, state, observation({ escortDistanceM: 5000 }));
     expect(state.phase).toBe('running');
@@ -246,6 +249,21 @@ describe('play setup settlement', () => {
     expect(state.phase).toBe('running');
     state = evaluatePlaySetup(free, state, observation({ playerDown: true }));
     expect(state).toMatchObject({ phase: 'failed', failureReason: 'player-down' });
+  });
+
+  it('zeroed-out counts promise no win condition and no time limit', () => {
+    for (const cfg of [
+      config({ mode: 'combat', enemyCount: 0 }),
+      config({ mode: 'strike', groundTargets: 0, enemyCount: 2 }),
+      config({ mode: 'custom', enemyCount: 0, groundTargets: 0, escort: false }),
+    ]) {
+      const plan = buildPlaySetupPlan(cfg);
+      expect(plan.objectives).toEqual([]);
+      expect(plan.hasWinCondition).toBe(false);
+      expect(plan.timeLimitSec).toBeNull();
+      expect(plan.objectiveText).toContain('無任務目標');
+      expect(plan.winText).toContain('無勝負條件');
+    }
   });
 });
 

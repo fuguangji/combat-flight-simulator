@@ -1,4 +1,7 @@
 import { LANDING } from '../world/sites';
+import { CARRIER_AIM_DISTANCE, RUNWAY_AIM_DISTANCE } from './ils';
+
+export { CARRIER_AIM_DISTANCE, RUNWAY_AIM_DISTANCE };
 
 /**
  * Autoland ("blind landing"): flies the 3° approach computed by landingGuidance.ts down to a flare,
@@ -16,10 +19,6 @@ export const APPROACH_SPEED_RATIO = 1.18;
 export const APPROACH_SPEED_CAP = 94;
 /** Heavier than this (stall speed, m/s) the aircraft cannot meet the touchdown speed limit reliably. */
 export const MAX_AUTOLAND_STALL_SPEED = 80;
-/** Where on the runway the glide path aims (metres past the threshold). */
-export const RUNWAY_AIM_DISTANCE = 300;
-export const CARRIER_AIM_DISTANCE = 110;
-
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 

@@ -15,6 +15,16 @@ export const ILS_MAX_DOTS = 2;
  * approach must go around instead of continuing blind. */
 export const DECISION_HEIGHT_AIRPORT_M = 60;
 export const DECISION_HEIGHT_CARRIER_M = 45;
+/** Where past the threshold the 3° glide path aims (touchdown zone, m).
+ *  Shared by landingGuidance (ILS needles / stability / go-around) and the
+ *  autoland control law: if the two used different origins, an autoland
+ *  flying its own path perfectly would read ~2 dots high at decision
+ *  height and go around on itself. */
+export const RUNWAY_AIM_DISTANCE = 300;
+export const CARRIER_AIM_DISTANCE = 110;
+export function glideAimDistance(siteKind: 'airport' | 'carrier'): number {
+  return siteKind === 'carrier' ? CARRIER_AIM_DISTANCE : RUNWAY_AIM_DISTANCE;
+}
 
 const DEG = Math.PI / 180;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));

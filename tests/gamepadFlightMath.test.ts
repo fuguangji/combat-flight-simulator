@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { GAMEPAD_BUTTONS, applyDeadzone, mapGamepadAxes } from '../src/ui/gamepad';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  GAMEPAD_BUTTONS, GamepadPoller, applyDeadzone, mapGamepadAxes, type GamepadAction,
+} from '../src/ui/gamepad';
 import {
   answerWithin, approachSpeedMps, fuelEnduranceMin, fuelRangeKm, glideHeightM,
   glideHeightApproxM, glideSinkMps, kmhToMs, ktToMs, missileGameRangeM,
@@ -26,6 +28,36 @@ describe('gamepad mapping', () => {
     expect(GAMEPAD_BUTTONS[4]).toBe('chaff');
     expect(GAMEPAD_BUTTONS[5]).toBe('flare');
     expect(GAMEPAD_BUTTONS[9]).toBe('pause');
+  });
+
+  it('disconnect while the cannon button is held synthesises its release', () => {
+    const events: [GamepadAction, boolean][] = [];
+    const poller = new GamepadPoller({
+      onAxes: () => undefined,
+      onAction: (action, pressed) => events.push([action, pressed]),
+    });
+    const buttons = Array.from({ length: 12 }, (_, i) => ({
+      pressed: i === 2, touched: i === 2, value: i === 2 ? 1 : 0,
+    }));
+    const pad = { id: 'pad-1', connected: true, axes: [0, 0, 0, 0], buttons };
+    vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+    try {
+      poller.pollOnce(0.016);
+      expect(events).toEqual([['cannon', true]]);
+      // Cable pulled mid-hold, then reconnected with nothing pressed: the
+      // consumer must see the release, or its held-state sticks and the
+      // cannon resumes firing by itself.
+      vi.stubGlobal('navigator', { getGamepads: () => [] });
+      poller.pollOnce(0.016);
+      expect(events).toEqual([['cannon', true], ['cannon', false]]);
+      vi.stubGlobal('navigator', {
+        getGamepads: () => [{ ...pad, buttons: buttons.map(() => ({ pressed: false, touched: false, value: 0 })) }],
+      });
+      poller.pollOnce(0.016);
+      expect(events).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

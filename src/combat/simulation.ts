@@ -13,6 +13,7 @@ import {
   decoyTimingWindow, timeToImpactSec, type DecoyTimingWindow,
 } from './defense';
 import { DEFAULT_CANNON, type CannonDefinition } from './cannonCatalog';
+import { aiDamageFactors } from './damage';
 import { getAircraftTraits } from '../aircraft/traits';
 import { resolveAircraftEffects } from '../aircraft/pods';
 
@@ -784,17 +785,19 @@ export class CombatSimulation {
       const decoy = missile.seducedDecoyId === null
         ? undefined
         : this.decoys.find((d) => d.id === missile.seducedDecoyId);
-      if (missile.seducedDecoyId !== null && !decoy) {
-        // Decoy burnt out: seeker keeps flying straight (lock lost for good).
-        missile.seekerLocked = false;
-      }
+      // Decoy burnt out before the missile reached it: the seeker committed
+      // to the decoy, so the lock is lost for good and the missile flies
+      // straight. (stepSeeker knows nothing about seduction and would
+      // happily re-guide onto the target — and incomingMissiles() already
+      // dropped the warning — so guidance must stay off here.)
+      const lockLost = missile.seducedDecoyId !== null && !decoy;
       const aimPosition = decoy ? decoy.position : seeker.aimPosition;
       const aimVelocity = decoy ? decoy.velocity : seeker.aimVelocity;
       missile.seekerLocked = missile.seducedDecoyId === null
         && seeker.guiding && seeker.state.phase === 'terminal';
 
       let desired = currentDirection;
-      if (decoy || seeker.guiding) {
+      if (decoy || (seeker.guiding && !lockLost)) {
         desired = guideMissileFor(missile.equipmentId, {
           position: missile.position,
           velocity: missile.velocity,
@@ -1135,13 +1138,17 @@ export class CombatSimulation {
         return tti !== null && tti <= 3.8;
       });
       if (!threat) continue;
+      // Battle damage slows the countermeasure response cadence
+      // (aiDamageFactors().dispenseFactor, damage.ts).
+      const healthFraction = contact.maxHealth > 0 ? contact.health / contact.maxHealth : 1;
+      const responseInterval = 1.1 / aiDamageFactors(healthFraction).dispenseFactor;
       const threatDefinition = getMissileDefinition(threat.equipmentId);
       if (threatDefinition.seeker === 'anti-radiation') {
         // Decoys do not work on a passive seeker: shut the radar down and
         // let the missile fly to its GPS memory coordinate instead.
         contact.radarEmitting = false;
         this.radarOffUntil.set(contact.id, this.elapsedSeconds + 4);
-        this.aiDispenseTimer.set(contact.id, 1.1);
+        this.aiDispenseTimer.set(contact.id, responseInterval);
         continue;
       }
       const kind = decoyKindFor(threatDefinition.seeker);
@@ -1150,7 +1157,7 @@ export class CombatSimulation {
       for (const k of kinds) {
         if (this.dispense(contact.id, k, contact.position, contact.velocity)) dispensed = true;
       }
-      if (dispensed) this.aiDispenseTimer.set(contact.id, 1.1);
+      if (dispensed) this.aiDispenseTimer.set(contact.id, responseInterval);
     }
   }
 
