@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clearEffectsQuality,
   contrailParameters,
   decoyVisualParameters,
   defaultEffectsQuality,
@@ -16,6 +17,7 @@ import {
   plumeParameters,
   resolveEffectsQuality,
   saveEffectsQuality,
+  storedEffectsQuality,
   type EffectsQualityStorage,
 } from '../src/rendering/effectsModel';
 
@@ -25,6 +27,7 @@ const fakeStorage = (initial: Record<string, string> = {}): EffectsQualityStorag
     data,
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => { data.set(key, value); },
+    removeItem: (key) => { data.delete(key); },
   };
 };
 
@@ -102,6 +105,28 @@ describe('effects quality resolution and persistence', () => {
     const storage = fakeStorage();
     expect(saveEffectsQuality('ultra' as never, storage)).toBe('medium');
     expect(loadEffectsQuality(storage)).toBe('medium');
+  });
+
+  it('stored/clear report the explicit tier (auto = null) and never throw', () => {
+    const storage = fakeStorage();
+    expect(storedEffectsQuality(storage)).toBeNull();
+    saveEffectsQuality('high', storage);
+    expect(storedEffectsQuality(storage)).toBe('high');
+    clearEffectsQuality(storage);
+    expect(storedEffectsQuality(storage)).toBeNull();
+    expect(storage.data.has(EFFECTS_QUALITY_KEY)).toBe(false);
+    expect(storedEffectsQuality(fakeStorage({ [EFFECTS_QUALITY_KEY]: 'garbage' }))).toBeNull();
+    const broken: EffectsQualityStorage = {
+      getItem: () => { throw new Error('denied'); },
+      setItem: () => { throw new Error('denied'); },
+      removeItem: () => { throw new Error('denied'); },
+    };
+    // Regression: main.ts touched window.localStorage directly here, so a
+    // privacy-mode throw broke the settings page wiring.
+    expect(storedEffectsQuality(broken)).toBeNull();
+    expect(() => clearEffectsQuality(broken)).not.toThrow();
+    expect(storedEffectsQuality(null)).toBeNull();
+    expect(() => clearEffectsQuality(null)).not.toThrow();
   });
 
   it('estimates the first-run tier from cores / pixel ratio / mobile hints', () => {

@@ -220,11 +220,69 @@ export function clearRealisticModelCache(): void {
   bodyCache.clear();
 }
 
-/** Dispose geometry/materials under root, skipping shared-template meshes. */
-export function disposeModelResources(root: THREE.Object3D): void {
-  root.traverse((object) => {
+/**
+ * Walk `root`, tracking whether each node sits inside a shared subtree.
+ * `userData.shared` is set on kit groups (modelKit.instantiate) and on
+ * shared-template meshes (cloneRealisticShared) — but a placeholder root
+ * wrapping a shared kit child is NOT itself flagged, so checking only the
+ * root (or only each mesh) misses the shared resources underneath.
+ */
+function walkShared(
+  root: THREE.Object3D,
+  visit: (object: THREE.Object3D, shared: boolean) => void,
+): void {
+  const recurse = (object: THREE.Object3D, inheritedShared: boolean): void => {
+    const shared = inheritedShared || Boolean(object.userData.shared);
+    visit(object, shared);
+    for (const child of object.children) recurse(child, shared);
+  };
+  recurse(root, false);
+}
+
+/** True when any node in the subtree carries kit/template-shared resources. */
+export function hasSharedResources(root: THREE.Object3D): boolean {
+  let found = false;
+  walkShared(root, (_object, shared) => { if (shared) found = true; });
+  return found;
+}
+
+/**
+ * Clone the materials of every mesh/line inside a shared subtree so a
+ * viewer can mutate them (wireframe toggle) without polluting the kit
+ * cache shared by other entries and flight stores. Clones are appended to
+ * `sink` for later disposal; already-cloned meshes are left alone, so this
+ * is safe to call again after an async realistic swap. Returns how many
+ * materials were cloned.
+ */
+export function cloneSharedMaterials(
+  root: THREE.Object3D,
+  sink: THREE.Material[],
+): number {
+  let cloned = 0;
+  walkShared(root, (object, shared) => {
+    if (!shared || object.userData.materialCloned) return;
     const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh || mesh.userData.shared || root.userData.shared) return;
+    if (!mesh.material) return;
+    const cloneOne = (material: THREE.Material): THREE.Material => {
+      const clone = material.clone();
+      sink.push(clone);
+      cloned += 1;
+      return clone;
+    };
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(cloneOne)
+      : cloneOne(mesh.material);
+    object.userData.materialCloned = true;
+  });
+  return cloned;
+}
+
+/** Dispose geometry/materials under root, skipping shared subtrees. */
+export function disposeModelResources(root: THREE.Object3D): void {
+  walkShared(root, (object, shared) => {
+    if (shared) return;
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh && !(object as THREE.LineSegments).isLineSegments) return;
     mesh.geometry?.dispose();
     if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
     else mesh.material?.dispose();

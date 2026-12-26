@@ -11,6 +11,7 @@ import {
   parseAudioSettings,
   saveAudioSettings,
   serializeAudioSettings,
+  shouldDuckForWarning,
   shouldPlaySound,
   SoundThrottle,
   volumeToGain,
@@ -180,5 +181,17 @@ describe('installAudioUnlock', () => {
     fire('pointerdown');
     fire('visibilitychange');
     expect(a).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('warning ducking gate', () => {
+  it('ducks only for an audible warning (warnings/master 0 or muted: no duck)', () => {
+    const base = { ...DEFAULT_AUDIO_SETTINGS };
+    expect(shouldDuckForWarning(0.06, base)).toBe(true);
+    expect(shouldDuckForWarning(0, base)).toBe(false);
+    // Regression: warnings volume 0 still ducked effects/engine buses.
+    expect(shouldDuckForWarning(0.06, { ...base, warnings: 0 })).toBe(false);
+    expect(shouldDuckForWarning(0.06, { ...base, master: 0 })).toBe(false);
+    expect(shouldDuckForWarning(0.06, { ...base, muted: true })).toBe(false);
   });
 });

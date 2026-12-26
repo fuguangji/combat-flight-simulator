@@ -3,6 +3,7 @@ import {
   channelGain,
   clampAudioSettings,
   DEFAULT_AUDIO_SETTINGS,
+  shouldDuckForWarning,
   type AudioSettings,
 } from './audioSettings';
 
@@ -100,7 +101,8 @@ export class WarningAudio {
           break;
       }
       // Ask effects/engine buses to duck under an audible warning (throttled).
-      if (level > 0 && nowMs - this.lastDuckAt >= 400) {
+      // shouldDuckForWarning: warnings volume 0 must not duck anything.
+      if (shouldDuckForWarning(level, this.settings) && nowMs - this.lastDuckAt >= 400) {
         this.lastDuckAt = nowMs;
         window.dispatchEvent(new CustomEvent('cfs:audio-duck', { detail: { source: 'warning' } }));
       }

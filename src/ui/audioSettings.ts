@@ -164,6 +164,15 @@ export function lockBeepFrequencyHz(quality: number): number {
 
 /** Ducking: non-warning buses drop to this factor while a warning sounds, then recover. */
 export const DUCK_FACTOR = 0.35;
+
+/**
+ * May an audible warning at `level` ask other buses to duck? Only when the
+ * warning itself is actually audible: with warnings (or master) at 0, or
+ * muted, ducking would just pump the other buses for a silent warning.
+ */
+export function shouldDuckForWarning(level: number, settings: AudioSettings): boolean {
+  return level > 0 && channelGain(settings, 'warnings') > 0;
+}
 export const DUCK_HOLD_MS = 650;
 
 /** Sound names accepted by the `cfs:sound` event (detail: { name, variant?, kind?, severity? }). */
@@ -183,6 +192,12 @@ export interface SoundDetail {
   kind?: 'chaff' | 'flare' | string;
   /** ils-deviation severity 0..1 (or dot deviation; clamped). */
   severity?: number;
+  /**
+   * Settings-page audition: play even while CombatAudio is disabled outside
+   * a flight (menu/pause). Only the enabled gate is bypassed — mute and the
+   * channel volumes still apply, and no other combat sound is let through.
+   */
+  preview?: boolean;
 }
 
 /** Dispatch a `cfs:sound` one-shot. Safe no-op outside a browser. */

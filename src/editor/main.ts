@@ -24,6 +24,11 @@ import {
   type AircraftVisualExhaust,
 } from '../aircraft/builder/modularAircraft';
 import { validateEditorImportPayload } from './exportValidation';
+import {
+  SAMPLE_SLOT, SCRATCH_SLOT, createEditorHistory, independentSlot,
+  persistEditorConfig, pushEditorHistory, readLastActiveSlot,
+  redoEditorHistory, undoEditorHistory, type EditorHistory,
+} from './persistence';
 import { duplicateComponentSubtree } from './componentDuplicate';
 import './style.css';
 
@@ -65,8 +70,9 @@ let previewController: AircraftModelController | MissileVisualController | null 
 let previewExhaust: AircraftExhaustEffect | null = null;
 let selectedId: string | null = null;
 let selectedComponentId = ROOT_COMPONENT_ID;
-let history: AircraftVisualConfig[] = [];
-let historyIndex = -1;
+let historyState: EditorHistory<AircraftVisualConfig> = createEditorHistory(clone(config));
+/** Autosave slot for the model being edited (see persistence.ts). */
+let persistSlot: string = SCRATCH_SLOT;
 let toastTimer = 0;
 let booleanOperation: 'union' | 'subtract' | 'intersect' | null = null;
 let booleanFirstId: string | null = null;
@@ -132,24 +138,30 @@ const uniqueId = (base: string): string => {
 };
 
 const saveHistory = (): void => {
-  history = history.slice(0, historyIndex + 1);
-  history.push(clone(config));
-  if (history.length > 60) history.shift();
-  historyIndex = history.length - 1;
+  pushEditorHistory(historyState, clone(config));
+  updateHistoryButtons();
+};
+/** Loading a model starts a fresh history: undo must never cross models. */
+const resetHistory = (): void => {
+  historyState = createEditorHistory(clone(config));
   updateHistoryButtons();
 };
 const updateHistoryButtons = (): void => {
-  ($('undo') as HTMLButtonElement).disabled = historyIndex <= 0;
-  ($('redo') as HTMLButtonElement).disabled = historyIndex >= history.length - 1;
+  ($('undo') as HTMLButtonElement).disabled = historyState.index <= 0;
+  ($('redo') as HTMLButtonElement).disabled = historyState.index >= historyState.entries.length - 1;
 };
 const persist = (): void => {
+  // persistEditorConfig validates first: an out-of-range value must not
+  // overwrite the last good autosave (the model would vanish on reload).
+  let result: ReturnType<typeof persistEditorConfig>;
   try {
-    const storageKey = `${STORAGE_KEY}:${IS_MISSILE_EDITOR ? activeMissileId : activeAircraft?.key ?? 'scratch'}`;
-    localStorage.setItem(storageKey, JSON.stringify(config));
-    $('autosave-status').textContent = '已自動暫存於此瀏覽器';
+    result = persistEditorConfig(localStorage, STORAGE_KEY, persistSlot, config);
   } catch {
-    $('autosave-status').textContent = '本機儲存不可用；請記得匯出 JSON';
+    result = { ok: false, error: '本機儲存不可用；請記得匯出 JSON' };
   }
+  $('autosave-status').textContent = result.ok
+    ? `已自動暫存於此瀏覽器（${persistSlot}）`
+    : `未暫存：${result.error}；已保留上一份有效暫存，修正後會自動暫存`;
 };
 const notify = (message: string): void => {
   toast.textContent = message;
@@ -514,10 +526,10 @@ const commitEdit = (): void => {
   part.width = Math.max(.01, readNumber('dim-width', 1));
   part.height = Math.max(.01, readNumber('dim-height', 1));
   part.depth = Math.max(.01, readNumber('dim-depth', .12));
-  part.radius = Math.max(.01, readNumber('dim-radius', .5));
-  part.innerRadius = Math.max(.01, Math.min(part.radius - .01, readNumber('dim-inner-radius', part.radius * .65)));
-  part.radiusTop = Math.max(0, readNumber('dim-radius-top', .3));
-  part.radiusBottom = Math.max(0, readNumber('dim-radius-bottom', .3));
+  part.radius = Math.max(.02, readNumber('dim-radius', .5));
+  part.innerRadius = Math.min(part.radius - .01, Math.max(.01, readNumber('dim-inner-radius', part.radius * .65)));
+  part.radiusTop = Math.max(.01, readNumber('dim-radius-top', .3));
+  part.radiusBottom = Math.max(.01, readNumber('dim-radius-bottom', .3));
   part.tube = Math.max(.01, readNumber('dim-tube', .05));
   part.radialSegments = Math.max(3, Math.min(96, Math.round(readNumber('dim-segments', 16))));
   part.tubularSegments = part.radialSegments;
@@ -768,7 +780,7 @@ const deleteSelected = (): void => {
   saveHistory(); persist(); selectComponent(selectedComponentId);
   notify('已刪除組件及其所有子組件與細節');
 };
-const loadConfig = (input: AircraftVisualInput, message: string): void => {
+const loadConfig = (input: AircraftVisualInput, message: string, slot?: string): void => {
   const next = normalizeAircraftVisualConfig(input);
   const testModel = createModularAircraft(next);
   testModel.traverse((object) => {
@@ -780,7 +792,10 @@ const loadConfig = (input: AircraftVisualInput, message: string): void => {
   config = clone(next);
   selectedId = null;
   selectedComponentId = config.components.find((component) => !component.parent)!.id;
-  saveHistory(); persist();
+  persistSlot = slot ?? (IS_MISSILE_EDITOR
+    ? activeMissileId
+    : activeAircraft?.key ?? independentSlot(config.aircraftKey));
+  resetHistory(); persist();
   renderPartsList(); fillInspector(); renderModel();
   notify(message);
 };
@@ -957,19 +972,36 @@ $('clear-model').addEventListener('click', () => {
   persist();
   selectPart(null);
 });
-$('load-sample').addEventListener('click', () => { if (IS_MISSILE_EDITOR) return; activeAircraft = null; loadConfig(sampleAircraft as AircraftVisualInput, '已載入獨立 Crotalus-21 範例（非註冊機型資料）'); });
+$('load-sample').addEventListener('click', () => {
+  if (IS_MISSILE_EDITOR) return;
+  activeAircraft = null;
+  try {
+    // The example edits autosave under their own slot; restore them instead
+    // of silently overwriting with the pristine sample. An emptied model
+    // (clear-model) counts as "no save", so the sample can be reset.
+    const stored = storedVisual(SAMPLE_SLOT);
+    const restored = stored
+      ? normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput)
+      : null;
+    if (restored && restored.parts.length > 0) {
+      loadConfig(restored, '已恢復獨立 Crotalus-21 範例的本機暫存（清空模型後再載入可重置範例）', SAMPLE_SLOT);
+      return;
+    }
+  } catch { /* corrupt sample save: fall through to the pristine sample */ }
+  loadConfig(sampleAircraft as AircraftVisualInput, '已載入獨立 Crotalus-21 範例（非註冊機型資料）', SAMPLE_SLOT);
+});
 $('undo').addEventListener('click', () => {
-  if (historyIndex <= 0) return;
-  historyIndex--;
-  config = clone(history[historyIndex]);
+  const entry = undoEditorHistory(historyState);
+  if (!entry) return;
+  config = clone(entry);
   selectedId = config.parts.find((part) => part.id === selectedId)?.id ?? null;
   selectedComponentId = config.components.find((component) => component.id === selectedComponentId)?.id ?? config.components[0]?.id ?? ROOT_COMPONENT_ID;
   renderPartsList(); fillInspector(); renderModel(); persist(); updateHistoryButtons();
 });
 $('redo').addEventListener('click', () => {
-  if (historyIndex >= history.length - 1) return;
-  historyIndex++;
-  config = clone(history[historyIndex]);
+  const entry = redoEditorHistory(historyState);
+  if (!entry) return;
+  config = clone(entry);
   selectedId = config.parts.find((part) => part.id === selectedId)?.id ?? null;
   selectedComponentId = config.components.find((component) => component.id === selectedComponentId)?.id ?? config.components[0]?.id ?? ROOT_COMPONENT_ID;
   renderPartsList(); fillInspector(); renderModel(); persist(); updateHistoryButtons();
@@ -1050,6 +1082,7 @@ $('model-key-input').addEventListener('change', () => {
   if (activeAircraft) { notify('正式機型 Key 請透過上方機型選擇器切換'); setValue('model-key-input', activeAircraft.key); return; }
   if (key) config.aircraftKey = key;
   else delete config.aircraftKey;
+  persistSlot = independentSlot(key || undefined);
   saveHistory();
   persist();
 });
@@ -1137,18 +1170,36 @@ populateMissileSelector('stellarine17');
 if (IS_MISSILE_EDITOR) {
   document.title = '導彈外觀編輯器'; document.querySelector('.brand strong')!.textContent = '導彈外觀編輯器'; document.querySelector('.brand small')!.textContent = 'MISSILE VISUAL WORKBENCH'; $('editor-switch').textContent = '飛機模型編輯器 ↗'; ($('editor-switch') as HTMLAnchorElement).href = '?mode=aircraft'; $('export').textContent = '匯出導彈外觀 JSON'; $('data-mode-label').textContent = '導彈外觀資料'; $('aircraft-data-tools').setAttribute('hidden', ''); $('missile-data-tools').removeAttribute('hidden'); $('aircraft-animation-tools').setAttribute('hidden', ''); $('aircraft-animation-axis-tools').setAttribute('hidden', ''); $('aircraft-animation-range-tools').setAttribute('hidden', ''); $('aircraft-animation-sliders').setAttribute('hidden', ''); $('missile-animation-tools').removeAttribute('hidden'); $('missile-animation-axis-tools').removeAttribute('hidden'); $('missile-animation-sliders').removeAttribute('hidden'); $('add-cockpit').setAttribute('hidden', ''); $('add-cannon').setAttribute('hidden', ''); $('load-sample').setAttribute('hidden', ''); $('model-key-input').setAttribute('hidden', ''); document.querySelector('.modeling-notice ul')!.innerHTML = '<li><b>座標：</b>+X 前方、+Y 上方、+Z 右側；僅供外觀建模。</li><li><b>動畫：</b>旋轉、脈動、微振僅為外觀預覽。</li><li><b>資料：</b>僅匯入／匯出 missile-visual v1 外觀 JSON。</li><li><b>隔離：</b>不讀取或修改導引、飛行、武器系統資料。</li>'; activeMissileId = 'stellarine17'; const defaultWeapon = weaponCatalog.find((weapon) => weapon.id === activeMissileId)!; try { const missileStored = storedVisual(activeMissileId); config = missileStored ? normalizeAircraftVisualConfig(JSON.parse(missileStored) as AircraftVisualInput) : buildWeaponVisualConfig(defaultWeapon.id, defaultWeapon.color, defaultWeapon.name); } catch (error) { config = buildWeaponVisualConfig(defaultWeapon.id, defaultWeapon.color, defaultWeapon.name); notify(error instanceof Error ? `本機模型載入失敗：${error.message}` : '本機模型載入失敗'); } config.name = config.name || defaultWeapon.name; missileSelect.value = activeMissileId;
 } else try {
-  const initialAircraft = aircraftDataByKey.get(aircraftRegistry.default.key)!;
-  activeAircraft = clone(initialAircraft);
-  const stored = storedVisual(initialAircraft.key);
-  config = stored
-    ? applyLegacyAircraftExhaust(normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput), initialAircraft)
-    : makeAircraftVisual(initialAircraft);
-  config.aircraftKey = initialAircraft.key;
+  // Restore whatever was being edited last session — a registered aircraft,
+  // or an independent model (範例/匯入/自訂 Key) under its own slot, which
+  // previously persisted to :scratch and was never read back.
+  const lastSlot = readLastActiveSlot(localStorage, STORAGE_KEY);
+  const lastAircraft = lastSlot ? aircraftDataByKey.get(lastSlot) : undefined;
+  const independentStored = lastSlot && !lastAircraft ? storedVisual(lastSlot) : null;
+  if (lastSlot && independentStored) {
+    activeAircraft = null;
+    config = normalizeAircraftVisualConfig(JSON.parse(independentStored) as AircraftVisualInput);
+    persistSlot = lastSlot;
+  } else {
+    const initialAircraft = lastAircraft
+      ?? aircraftDataByKey.get(aircraftRegistry.default.key)!;
+    activeAircraft = clone(initialAircraft);
+    const stored = storedVisual(initialAircraft.key);
+    config = stored
+      ? applyLegacyAircraftExhaust(normalizeAircraftVisualConfig(JSON.parse(stored) as AircraftVisualInput), initialAircraft)
+      : makeAircraftVisual(initialAircraft);
+    config.aircraftKey = initialAircraft.key;
+    persistSlot = initialAircraft.key;
+    aircraftSelect.value = initialAircraft.key;
+  }
 } catch (error) {
   config = clone(defaultConfig());
+  activeAircraft = null;
+  persistSlot = SCRATCH_SLOT;
   notify(error instanceof Error ? `本機模型載入失敗：${error.message}` : '本機模型載入失敗');
 }
-saveHistory();
+if (IS_MISSILE_EDITOR) persistSlot = activeMissileId;
+resetHistory();
 selectedId = null;
 selectedComponentId = config.components.find((component) => !component.parent)?.id ?? ROOT_COMPONENT_ID;
 renderPartsList();

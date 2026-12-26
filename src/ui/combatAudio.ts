@@ -89,7 +89,13 @@ export class CombatAudio {
     const on = (name: string, fn: (detail: any) => void): void => {
       window.addEventListener(name, (e) => { if (this.ready()) fn((e as CustomEvent).detail); });
     };
-    on('cfs:sound', (d: SoundDetail) => this.namedSound(d));
+    // cfs:sound is the one channel with a preview escape hatch (settings
+    // audition in the menu); every other combat event stays gated on
+    // enabled, so nothing else sounds outside a flight.
+    window.addEventListener('cfs:sound', (e) => {
+      const detail = (e as CustomEvent<SoundDetail>).detail;
+      if (this.ready() || (detail?.preview && this.previewReady())) this.namedSound(detail);
+    });
     on('cfs:equipment-fire', (d: { id?: string }) => this.missileLaunch(d?.id));
     on('cfs:pod-event', (d: { type?: string }) => this.podEvent(d?.type));
     on('cfs:missiles-active', (d: { count?: number }) => this.setMotor(d?.count ?? 0));
@@ -216,7 +222,10 @@ export class CombatAudio {
       }
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
-    this.enabled = true;
+    // Deliberately NOT enabled here: unlock fires on every gesture
+    // (installAudioUnlock), so enabling would resurrect combat sounds in
+    // the menu / while paused. setEnabled(true) on flight start/resume is
+    // the only way in; the settings audition uses SoundDetail.preview.
   }
 
   setEnabled(enabled: boolean): void {
@@ -245,6 +254,11 @@ export class CombatAudio {
 
   private ready(): boolean {
     return Boolean(this.ctx && this.effectsBus && this.enabled && !this.settings.muted);
+  }
+
+  /** Preview (settings audition) needs a live context but not `enabled`. */
+  private previewReady(): boolean {
+    return Boolean(this.ctx && this.effectsBus && !this.settings.muted);
   }
 
   private applyVolumes(): void {

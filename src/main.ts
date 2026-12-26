@@ -41,7 +41,10 @@ import { EngineAudio } from './ui/engineAudio';
 import { EnvironmentAudio } from './ui/environmentAudio';
 import { CombatAudio } from './ui/combatAudio';
 import { emitSound, installAudioUnlock, loadAudioSettings, saveAudioSettings, type AudioSettings } from './ui/audioSettings';
-import { EFFECTS_QUALITY_KEY, loadEffectsQuality, saveEffectsQuality, type EffectsQuality } from './rendering/effectsModel';
+import {
+  clearEffectsQuality, loadEffectsQuality, saveEffectsQuality, storedEffectsQuality,
+  type EffectsQuality,
+} from './rendering/effectsModel';
 import {
   COCKPIT_CONTROL_COCKPIT_ID, TUTORIAL_CHAPTERS, Tutorial, chapterCheckpointCount, chapterSteps,
   migrateTutorialDoneIds, migrateTutorialProgress,
@@ -848,14 +851,15 @@ async function boot(): Promise<void> {
   // projectile scenes re-tier their particle budgets live.
   const effectsQualitySelect = document.querySelector<HTMLSelectElement>('[data-effects-quality]');
   if (effectsQualitySelect) {
-    const stored = window.localStorage.getItem(EFFECTS_QUALITY_KEY);
-    effectsQualitySelect.value = stored === 'low' || stored === 'medium' || stored === 'high' ? stored : 'auto';
+    // storedEffectsQuality/clearEffectsQuality swallow storage failures
+    // (privacy mode etc.) like every other persisted setting.
+    effectsQualitySelect.value = storedEffectsQuality() ?? 'auto';
     effectsQualitySelect.addEventListener('change', () => {
       const value = effectsQualitySelect.value;
       if (value === 'low' || value === 'medium' || value === 'high') {
         saveEffectsQuality(value as EffectsQuality);
       } else {
-        window.localStorage.removeItem(EFFECTS_QUALITY_KEY);
+        clearEffectsQuality();
       }
       window.dispatchEvent(new CustomEvent('cfs:effects-quality', { detail: { quality: loadEffectsQuality() } }));
     });
@@ -876,8 +880,10 @@ async function boot(): Promise<void> {
   }
   document.getElementById('btn-audio-test')?.addEventListener('click', () => {
     unlockAllAudio();
-    emitSound('decision-height');
-    emitSound('ui-confirm');
+    // preview: CombatAudio is disabled outside a flight, so a plain emit
+    // would be gated silent in the menu; preview bypasses only that gate.
+    emitSound('decision-height', { preview: true });
+    emitSound('ui-confirm', { preview: true });
   });
   window.addEventListener('cfs:incoming-missile', () => emitSound('incoming-warning'));
   const look = new FreeLook();
@@ -1423,6 +1429,7 @@ async function boot(): Promise<void> {
   };
 
   const beginFlight = (): void => {
+    closeCanopyConfirm(); // a hold-to-confirm overlay must not survive a restart
     // Publish the mission (or its absence) on the dataset channel the combat
     // layer reads, alongside dataset.loadout. Free flight publishes ''.
     document.body.dataset.mission = activeMission?.id ?? '';
@@ -1609,6 +1616,7 @@ async function boot(): Promise<void> {
 
   const goHome = (openMissions = false): void => {
     if (mode === 'menu' || mode === 'loading') return;
+    closeCanopyConfirm();
     helpPausedFlight = false;
     void withFade(() => {
       physics.pause();
@@ -1657,6 +1665,7 @@ async function boot(): Promise<void> {
     if (mode !== 'paused' || missionResultShown) return;
     physics.resume();
     engineAudio.setEnabled(true);
+    environmentAudio.setEnabled(true);
     combatAudio.setEnabled(true);
     showOverlay(null);
     setMode('flying');

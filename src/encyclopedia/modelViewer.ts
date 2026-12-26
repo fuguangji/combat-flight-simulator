@@ -6,9 +6,11 @@ import { getCannonDefinition } from '../combat/cannonCatalog';
 import { loadAircraftVisual } from '../aircraft/builder/visualRepository';
 import { buildWeaponModel, weaponAnchors } from './weaponModels';
 import { buildCannonModel, buildPodModel } from './storeModels';
-import { withRealisticModel } from '../models/realisticModel';
 import {
-  buildEncyclopediaEntries, filterEntries, stationDiagram,
+  cloneSharedMaterials, disposeModelResources, withRealisticModel,
+} from '../models/realisticModel';
+import {
+  buildEncyclopediaEntries, filterEntries, podCarrierAircraftKeys, stationDiagram,
   type EncyclopediaEntry, type EncyclopediaKind, type EncyclopediaSort,
 } from './data';
 import {
@@ -82,15 +84,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Dispose a model unless its geometry/materials are kit-shared. */
+/** Dispose a model, skipping kit-shared subtrees (see disposeModelResources). */
 function disposeModel(model: THREE.Object3D): void {
-  if (model.userData.shared) return;
-  model.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    mesh.geometry?.dispose();
-    if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-    else mesh.material?.dispose();
-  });
+  disposeModelResources(model);
 }
 
 /** Centre a model on the origin and scale its longest axis to `target`. */
@@ -249,7 +245,7 @@ export class EncyclopediaViewer {
     searchWrap.append(el('span', 'enc-field-label', '搜尋'));
     const search = el('input', 'enc-search');
     search.type = 'search';
-    search.placeholder = '名稱 / 角色 / 特性…';
+    search.placeholder = '名稱 / 角色 / 特性（空白分隔多關鍵字）…';
     search.setAttribute('aria-label', '搜尋圖鑑條目');
     search.addEventListener('input', () => {
       this.query = search.value.trim();
@@ -273,9 +269,12 @@ export class EncyclopediaViewer {
     sortWrap.append(el('span', 'enc-field-label', '排序'));
     const sortSelect = el('select', 'enc-select');
     sortSelect.setAttribute('aria-label', '排序方式');
+    // Speed/range/mass units differ per kind (Mach vs m/s, km vs kg…), so
+    // in the 全部 wall filterEntries groups by kind and sorts within each
+    // group instead of mixing units — the labels say so.
     const sortDefs: [string, string][] = [
-      ['', '預設'], ['name', '名稱'], ['speed', '速度'], ['range', '射程'],
-      ['mass-asc', '質量輕→重'], ['mass-desc', '質量重→輕'],
+      ['', '預設'], ['name', '名稱'], ['speed', '速度（分類內）'], ['range', '射程（分類內）'],
+      ['mass-asc', '質量輕→重（分類內）'], ['mass-desc', '質量重→輕（分類內）'],
     ];
     for (const [value, label] of sortDefs) {
       const option = el('option', undefined, label);
@@ -830,16 +829,23 @@ export class EncyclopediaViewer {
         const active = this.extraSection('主動功能');
         active.append(this.chipRow([{ icon: '⚙', label: pod.activeSummary }]));
         const compat = this.extraSection('相容機型');
-        if (!pod.compatibleKeys.length) {
-          compat.append(this.chipRow([{ icon: '✓', label: '通用（依機型掛點而定）' }]));
-        } else {
-          const row = el('div', 'enc-chips');
-          for (const aircraftKey of pod.compatibleKeys) {
-            const aircraftEntry = this.byKey.get(`aircraft:${aircraftKey}`);
-            if (aircraftEntry) row.append(this.jumpButton(aircraftEntry));
-          }
-          compat.append(row);
+        // compatibleKeys=[] only means "no airframe whitelist" — mount
+        // rules still exclude some airframes (e.g. the targeting pod fits
+        // 12/16), so list the actual carriers, never a blanket 通用.
+        const carrierKeys = podCarrierAircraftKeys(pod.id);
+        const totalAircraft = this.entries.filter((e) => e.kind === 'aircraft').length;
+        compat.append(this.chipRow([{
+          icon: '✓',
+          label: carrierKeys.length >= totalAircraft
+            ? `全部 ${totalAircraft} 型皆可掛載`
+            : `${carrierKeys.length} / ${totalAircraft} 型可掛載（依掛點而定）`,
+        }]));
+        const row = el('div', 'enc-chips');
+        for (const aircraftKey of carrierKeys) {
+          const aircraftEntry = this.byKey.get(`aircraft:${aircraftKey}`);
+          if (aircraftEntry) row.append(this.jumpButton(aircraftEntry));
         }
+        compat.append(row);
         const fx = pod.effects;
         const effectChips: { icon: string; label: string }[] = [];
         if (fx.ewStrength > 0) effectChips.push({ icon: '📡', label: `電戰強度 ${fx.ewStrength.toFixed(2)}` });
@@ -910,32 +916,16 @@ export class EncyclopediaViewer {
       // the source geometry of shared models must survive.
       for (const material of this.clonedMaterials) material.dispose();
       this.clonedMaterials = [];
-      if (source.userData.shared) {
-        // geometry/materials belong to the kit cache
-      } else {
-        disposeModel(source);
-      }
+      // disposeModel skips shared kit subtrees; the placeholder root itself
+      // is not flagged shared even when its procedural child is.
+      disposeModel(source);
       this.detailWrapper = null;
     }
     const model = this.buildEntryModel(entry);
-    if (model.userData.shared) {
-      // Clone materials so the wireframe toggle never mutates kit-shared ones.
-      model.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.material) return;
-        if (Array.isArray(mesh.material)) {
-          mesh.material = mesh.material.map((m) => {
-            const clone = m.clone();
-            this.clonedMaterials.push(clone);
-            return clone;
-          });
-        } else {
-          const clone = mesh.material.clone();
-          this.clonedMaterials.push(clone);
-          mesh.material = clone;
-        }
-      });
-    }
+    // Clone materials inside any shared subtree (the kit child under a
+    // realistic placeholder included) so the wireframe toggle never
+    // mutates kit-shared materials.
+    cloneSharedMaterials(model, this.clonedMaterials);
     this.pulseParts = [];
     model.traverse((object) => {
       const part = object.userData.part;
@@ -953,6 +943,9 @@ export class EncyclopediaViewer {
 
   private applyWireframe(): void {
     if (!this.detailWrapper) return;
+    // A realistic swap may have replaced the children since load; make sure
+    // no shared material is about to be mutated in place.
+    cloneSharedMaterials(this.detailWrapper, this.clonedMaterials);
     this.detailWrapper.traverse((object) => {
       if (String(object.userData.part ?? '').startsWith('exhaust-')) return;
       const mesh = object as THREE.Mesh;

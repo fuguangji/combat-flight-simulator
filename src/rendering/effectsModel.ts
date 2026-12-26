@@ -202,6 +202,7 @@ export function defaultEffectsQuality(hints?: EffectsQualityHints): EffectsQuali
 export interface EffectsQualityStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 const defaultStorage = (): EffectsQualityStorage | null => {
@@ -252,6 +253,35 @@ export function saveEffectsQuality(
     }
   }
   return resolved;
+}
+
+/**
+ * The explicitly persisted tier, or null when unset/invalid ('auto').
+ * Unlike loadEffectsQuality this never substitutes the device estimate, so
+ * a settings select can show 'auto' faithfully. Never throws.
+ */
+export function storedEffectsQuality(
+  storage: EffectsQualityStorage | null | undefined = undefined,
+): EffectsQuality | null {
+  const store = storage === undefined ? defaultStorage() : storage;
+  if (!store) return null;
+  try {
+    return parseEffectsQuality(store.getItem(EFFECTS_QUALITY_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Forget the persisted tier (back to 'auto'). Never throws. */
+export function clearEffectsQuality(
+  storage: EffectsQualityStorage | null | undefined = undefined,
+): void {
+  const store = storage === undefined ? defaultStorage() : storage;
+  try {
+    store?.removeItem?.(EFFECTS_QUALITY_KEY);
+  } catch {
+    // persistence is best-effort
+  }
 }
 
 // ---------------------------------------------------------------------------

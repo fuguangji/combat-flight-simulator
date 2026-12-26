@@ -503,11 +503,24 @@ function missileEntries(): RawEntry[] {
 // Pods
 // ---------------------------------------------------------------------------
 
-/** Aircraft that can legally carry this pod on at least one station. */
-function podCarrierNames(pod: PodDefinition): string[] {
+/**
+ * Aircraft keys that can legally carry this pod on at least one station.
+ * This is the ground truth for compatibility display: a pod's
+ * `compatibleKeys: []` only means "no whitelist", while mount rules still
+ * exclude airframes without a suitable station (targeting pod: 12/16).
+ */
+export function podCarrierAircraftKeys(podId: string): string[] {
   return aircraftRegistry.list()
     .filter((definition) => stationsFor(definition)
-      .some((station) => storeStationProblem(definition, station, pod.id) === null))
+      .some((station) => storeStationProblem(definition, station, podId) === null))
+    .map((definition) => definition.key);
+}
+
+/** Aircraft that can legally carry this pod on at least one station. */
+function podCarrierNames(pod: PodDefinition): string[] {
+  const keys = new Set(podCarrierAircraftKeys(pod.id));
+  return aircraftRegistry.list()
+    .filter((definition) => keys.has(definition.key))
     .map((definition) => definition.displayName);
 }
 
@@ -771,19 +784,38 @@ export function filterEntries(
     sort?: EncyclopediaSort;
   },
 ): EncyclopediaEntry[] {
-  const query = opts.query?.trim().toLowerCase() ?? '';
+  // Multi-keyword search: whitespace splits the query into tokens and every
+  // token must match (AND), so 「匿蹤 戰機」 narrows instead of requiring the
+  // literal two-word string to appear in searchText.
+  const tokens = (opts.query ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const tag = opts.tag?.trim().toLowerCase() ?? '';
   const filtered = entries.filter((entry) => {
     if (opts.kind && opts.kind !== 'all' && entry.kind !== opts.kind) return false;
-    if (query && !entry.searchText.includes(query)) return false;
+    if (!tokens.every((token) => entry.searchText.includes(token))) return false;
     if (tag && !entry.filterTags.some((candidate) => candidate.toLowerCase() === tag)) return false;
     return true;
   });
   if (!opts.sort) return filtered;
   const sort = opts.sort;
+  // The numeric sort keys are NOT unit-compatible across kinds: speed is
+  // Mach for aircraft/missiles but muzzle m/s for cannons (pods: 0), range
+  // is km for aircraft/missiles but metres for cannons and fuel-kg / effect
+  // score for pods, mass is kg except cannon caliber mm. Comparing those
+  // raw numbers in the 全部 wall would rank every cannon above every
+  // aircraft by "speed". So a mixed-kind result groups by kind (tab order)
+  // and sorts within each group; name sorting is unit-free and stays global.
+  const KIND_ORDER: Record<EncyclopediaKind, number> = {
+    aircraft: 0, missile: 1, pod: 2, cannon: 3,
+  };
+  const mixedKinds = new Set(filtered.map((entry) => entry.kind)).size > 1;
+  const groupByKind = mixedKinds && sort !== 'name';
   return filtered
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => {
+      if (groupByKind) {
+        const groupOrder = KIND_ORDER[a.entry.kind] - KIND_ORDER[b.entry.kind];
+        if (groupOrder) return groupOrder;
+      }
       let order = 0;
       switch (sort) {
         case 'name':

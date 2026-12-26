@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEncyclopediaEntries, compareEntries, filterEntries, launchFlow,
+  podCarrierAircraftKeys,
   missileEnvelope, normalizeValue, radarPoint, seekerSector, stationDiagram,
   type EncyclopediaEntry,
 } from '../src/encyclopedia/data';
@@ -238,6 +239,60 @@ describe('filterEntries', () => {
     expect(filterEntries(input, {})).toEqual(copy);
     filterEntries(input, { sort: 'mass-desc' });
     expect(input).toEqual(copy);
+  });
+});
+
+describe('filterEntries regressions (health check)', () => {
+  it('multi-keyword search ANDs whitespace tokens instead of one substring', () => {
+    // Neither entry contains the literal string 「匿蹤 戰機」 in order.
+    const both = filterEntries(entries, { query: '匿蹤 戰機' });
+    expect(both.map((entry) => entry.id).sort())
+      .toEqual(['aquila-22', 'cannon:aquila-22', 'cannon:umbra-35', 'umbra-35']);
+    // Token order and extra spacing do not matter; every token must match.
+    expect(filterEntries(entries, { query: '  戰機   匿蹤 ' }).map((e) => e.id).sort())
+      .toEqual(both.map((entry) => entry.id).sort());
+    expect(filterEntries(entries, { query: '匿蹤 飛彈' })).toHaveLength(0);
+    expect(filterEntries(entries, { query: '   ' })).toHaveLength(53);
+  });
+
+  it('mixed-kind numeric sorts group by kind instead of mixing units', () => {
+    // Cannon speed is muzzle m/s (~1000), aircraft/missile speed is Mach
+    // (~2): a raw global sort would put every cannon first.
+    const bySpeed = filterEntries(entries, { kind: 'all', sort: 'speed' });
+    expect(bySpeed).toHaveLength(53);
+    const kindRuns = bySpeed.map((entry) => entry.kind)
+      .filter((kind, i, all) => i === 0 || kind !== all[i - 1]);
+    expect(kindRuns).toEqual(['aircraft', 'missile', 'pod', 'cannon']);
+    for (const kind of ['aircraft', 'missile', 'pod', 'cannon'] as const) {
+      const group = bySpeed.filter((entry) => entry.kind === kind);
+      for (let i = 1; i < group.length; i++) {
+        expect(group[i - 1].sort.speed).toBeGreaterThanOrEqual(group[i].sort.speed);
+      }
+    }
+    // Mass: cannon caliber mm must not interleave with kg entries either.
+    const byMass = filterEntries(entries, { kind: 'all', sort: 'mass-asc' });
+    expect(byMass[byMass.length - 1].kind).toBe('cannon');
+    const firstCannon = byMass.findIndex((entry) => entry.kind === 'cannon');
+    expect(byMass.slice(firstCannon).every((entry) => entry.kind === 'cannon')).toBe(true);
+    // Name sort stays global (no units involved).
+    const byName = filterEntries(entries, { kind: 'all', sort: 'name' });
+    expect(new Set(byName.slice(0, 10).map((entry) => entry.kind)).size).toBeGreaterThan(1);
+  });
+
+  it('pod carriers come from mount rules, not the empty whitelist', () => {
+    // targeting-pod compatibleKeys is [] yet only 12/16 airframes can carry
+    // it; the detail page must not claim 通用.
+    expect(POD_CATALOG['targeting-pod'].compatibleKeys).toEqual([]);
+    const carriers = podCarrierAircraftKeys('targeting-pod');
+    expect(carriers).toHaveLength(12);
+    expect(aircraftRegistry.list()).toHaveLength(16);
+    const entry = byId('targeting-pod');
+    const spec = entry.specs.find((row) => row.label === '相容機型');
+    expect(spec?.value.startsWith('12 型：')).toBe(true);
+    for (const pod of Object.values(POD_CATALOG)) {
+      expect(podCarrierAircraftKeys(pod.id).length).toBeGreaterThan(0);
+      expect(podCarrierAircraftKeys(pod.id).length).toBeLessThanOrEqual(16);
+    }
   });
 });
 
